@@ -6,7 +6,7 @@ export interface ReleaseGroups { new: string[]; improved: string[]; fixed: strin
 export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
 export const releaseNotes: Record<string, ReleaseNote> = {
   "0.21.0": {
-    "date": "2026-12-17",
+    "date": "2026-12-25",
     "notes": {
       "en": {
         "new": [
@@ -25,6 +25,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Splitter: plainer wording (\"gap\", \"colour areas\"), and numbers follow the app language."
         ],
         "fixed": [
+          "Backup: a catalog whose folder is the root of a network share or drive can be restored again, and an unknown network folder is named as the reason.",
+          "Slicer reports: \"Also add to the catalog\" works again.",
           "Colour layers: loose small colour pieces that stand only on a point or an edge are marked for printing with supports, so OrcaSlicer no longer rejects the file with \"empty first layer\"; parts no longer lie over the plate border or on top of each other.",
           "\"Reset catalog\" always saves a backup of the catalog first and empties nothing if that backup fails.",
           "Settings window: Ctrl+W (Cmd+W on macOS) closes it, like Esc.",
@@ -49,6 +51,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Splitter: einfachere Begriffe („Spiel“, „Farbbereiche“), und Zahlen folgen der Sprache der App."
         ],
         "fixed": [
+          "Sicherung: Ein Katalog, dessen Ordner die Wurzel einer Netzwerkfreigabe oder eines Laufwerks ist, lässt sich wieder einspielen, und ein unbekannter Netzwerkordner wird als Grund genannt.",
+          "Slicer-Meldungen: „Auch in den Katalog aufnehmen“ funktioniert wieder.",
           "Farbschichten: Lose kleine Farbstücke, die nur auf einem Punkt oder einer Kante stehen, werden für den Druck mit Stützen markiert, sodass OrcaSlicer die Datei nicht mehr mit „leere erste Schicht“ ablehnt; Teile liegen nicht mehr über dem Plattenrand oder aufeinander.",
           "„Katalog zurücksetzen“ sichert den Katalog immer zuerst und leert nichts, wenn die Sicherung fehlschlägt.",
           "Einstellungsfenster: Strg+W (Cmd+W auf macOS) schließt es, wie Esc.",
@@ -73,6 +77,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Divisor: términos más sencillos («holgura», «zonas de color») y los números siguen el idioma de la aplicación."
         ],
         "fixed": [
+          "Copia de seguridad: un catálogo cuya carpeta es la raíz de un recurso de red o de una unidad vuelve a poder restaurarse, y se indica como motivo una carpeta de red desconocida.",
+          "Avisos del laminador: «Añadir también al catálogo» vuelve a funcionar.",
           "Capas de color: las piezas de color pequeñas y sueltas que solo se apoyan en un punto o un borde se marcan para imprimirse con soportes, de modo que OrcaSlicer ya no rechaza el archivo con «primera capa vacía»; las piezas ya no quedan sobre el borde de la placa ni unas sobre otras.",
           "«Restablecer catálogo» guarda siempre primero una copia de seguridad del catálogo y no vacía nada si esa copia falla.",
           "Ventana de ajustes: Ctrl+W (Cmd+W en macOS) la cierra, igual que Esc.",
@@ -97,6 +103,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Découpeur : termes plus simples (« jeu », « zones de couleur ») et les nombres suivent la langue de l’application."
         ],
         "fixed": [
+          "Sauvegarde : un catalogue dont le dossier est la racine d’un partage réseau ou d’un lecteur peut de nouveau être restauré, et un dossier réseau inconnu est indiqué comme motif.",
+          "Signalements du trancheur : « Ajouter aussi au catalogue » fonctionne de nouveau.",
           "Couches de couleur : les petites pièces de couleur libres qui ne reposent que sur un point ou une arête sont marquées pour être imprimées avec des supports, si bien qu’OrcaSlicer ne rejette plus le fichier avec « première couche vide » ; les pièces ne dépassent plus le bord du plateau et ne se chevauchent plus.",
           "« Réinitialiser le catalogue » enregistre toujours d’abord une sauvegarde du catalogue et ne vide rien si cette sauvegarde échoue.",
           "Fenêtre des réglages : Ctrl+W (Cmd+W sous macOS) la ferme, comme Échap.",

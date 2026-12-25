@@ -7,7 +7,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), versio
 
 Versioned retroactively on 2026-09-12: the project ran entirely under the scaffold version number `0.1.0` until then, without marked milestones. The following version boundaries were drawn afterward based on development days and natural feature completions (each at a documentation commit); none of them was actually tagged or released live at the time.
 
-## [0.21.0] - 2026-12-17
+## [0.21.0] - 2026-12-25
 
 > **Web version (browser and slim Docker image):** the following is **not** part of the web version in 0.21.0: the model splitter (including its AI access), AI access (MCP), opening models and bundle parts in the slicer, and optional picture packs. Entries that do not exist in the web version start with **Not in the web version:**.
 
@@ -66,6 +66,8 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Not in the web version:** **Backup of a catalog on a share or drive root (#228).** A backup of a catalog whose folder is the root of a network share or drive can be restored again. If a backup holds models in a network folder that the catalog does not know, the message now says so and what to do.
+- **Not in the web version:** **Slicer reports (#229).** "Also add to the catalog" works again; the report is linked only once its file has arrived and otherwise stays open.
 - **Tags:** the right-click menu now suggests existing tags when adding one, typing lists tags that start with the typed letters first, and built-in tag names such as "Box" or "Tool" are shown with a capital letter.
 - **Sturdier handling of damaged or manipulated files and backups.** Importing, unpacking and restoring now set tighter limits and skip entries that do not belong on this computer. Updating is recommended.
 - **Not in the web version:** **Model chooser and settings window stay in front (#210).** On Windows and macOS, both windows now stay above the main window when you click into it (on Linux they already did); they are still not modal and can no longer be minimized. The settings window now closes, saving first, when something in it opens in the main window (for example the Printer Manager, the keyboard tips or "What's new"), so it does not cover what opens there. In the splitter, the hover colour no longer stays on the model selection area after the chooser window has opened.
@@ -1156,7 +1158,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
-## [0.21.0] - 2026-12-17
+## [0.21.0] - 2026-12-25
 
 > **Web-Version (Browser und schlankes Docker-Image):** Folgendes ist in 0.21.0 **nicht** Teil der Web-Version: der Modell-Splitter (samt KI-Zugang), der KI-Zugang (MCP), das Öffnen von Modellen und Bündelteilen im Slicer und die optionalen Bilder-Pakete. Einträge, die es in der Web-Version nicht gibt, beginnen mit **Nicht in der Web-Version:**.
 
@@ -1211,6 +1213,8 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- **Nicht in der Web-Version:** **Sicherung eines Katalogs auf einer Freigabe- oder Laufwerkswurzel (#228).** Die Sicherung eines Katalogs, dessen Ordner die Wurzel einer Netzwerkfreigabe oder eines Laufwerks ist, lässt sich wieder einspielen. Enthält eine Sicherung Modelle in einem Netzwerkordner, den der Katalog nicht kennt, sagt die Meldung das jetzt und was zu tun ist.
+- **Nicht in der Web-Version:** **Slicer-Meldungen (#229).** „Auch in den Katalog aufnehmen“ funktioniert wieder; zugeordnet wird erst, wenn die Datei angekommen ist, sonst bleibt die Meldung offen.
 - **Tags:** Das Rechtsklick-Menü schlägt beim Hinzufügen jetzt vorhandene Tags vor, beim Tippen stehen Tags mit passendem Anfang vorne, und eingebaute Tag-Namen wie „Box“ oder „Werkzeug“ werden mit großem Anfangsbuchstaben angezeigt.
 - **Robuster gegenüber beschädigten oder manipulierten Dateien und Sicherungen.** Import, Entpacken und Wiederherstellen setzen jetzt engere Grenzen und lassen Einträge weg, die nicht auf diesen Rechner gehören. Ein Update wird empfohlen.
 - **Nicht in der Web-Version:** **Modellwahl und Einstellungsfenster bleiben vorne (#210).** Unter Windows und macOS bleiben beide Fenster jetzt über dem Hauptfenster, wenn du hineinklickst (unter Linux war das schon so); sie sperren es weiterhin nicht und lassen sich nicht mehr minimieren. Das Einstellungsfenster schließt sich jetzt, nachdem es gespeichert hat, wenn du daraus etwas im Hauptfenster öffnest (zum Beispiel den Printer Manager, die Tastenkürzel oder „Neuigkeiten“), damit es das Geöffnete nicht verdeckt. Im Splitter bleibt die Fläche zur Modellwahl nicht mehr farbig hervorgehoben, nachdem sich das Auswahlfenster geöffnet hat.

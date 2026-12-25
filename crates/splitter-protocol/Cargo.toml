@@ -1,6 +1,6 @@
 [package]
 name = "splitter-protocol"
-version = "0.21.0-7"
+version = "0.21.0"
 edition = "2021"
 license = "MIT"
 description = "Line protocol and process client between the 3MF Katalog Manager and the model splitter engine"

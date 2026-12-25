@@ -1,7 +1,7 @@
 [package]
 name = "splitter-repair"
 description = "Mesh check, repair, simplification and voxel remeshing for the model splitter"
-version = "0.21.0-7"
+version = "0.21.0"
 edition = "2021"
 license = "MIT"
 publish = false
