@@ -1813,10 +1813,9 @@ again" repeats the check any time.
    your version and your catalog are unchanged." and a "Try again" button. The app never
    installs an update without a successful backup first.
 
-**Package installs on Linux (`.deb`, `.rpm`) and other Linux runs outside an AppImage** can't replace themselves
+**Linux runs outside an AppImage** (for example a build you compiled yourself) can't replace themselves
 this way — only the AppImage can. There, the button reads "Go to download page" instead and
-opens the release on GitHub, where you install the new version the way you normally would for
-your package.
+opens the release on GitHub.
 
 Once an update has installed successfully, the Info tab shows a short note ("Updated on \<date\>
 · Backup: \<file\>") until the next update.
@@ -3899,10 +3898,9 @@ suchen“ die Prüfung jederzeit wiederholt.
    wurde nichts installiert, deine Version und dein Katalog sind unverändert.“ und einem Knopf
    „Erneut versuchen“. Ohne erfolgreiche Sicherung installiert die App nie ein Update.
 
-**Paket-Installationen unter Linux (`.deb`, `.rpm`) und andere Linux-Starts außerhalb einer AppImage** können sich nicht
+**Linux-Starts außerhalb einer AppImage** (zum Beispiel ein selbst kompilierter Stand) können sich nicht
 selbst ersetzen — das kann nur die AppImage. Dort steht statt „Jetzt aktualisieren“ der Knopf
-„Zur Download-Seite“, der das Release auf GitHub öffnet; dort installierst du die neue Version
-wie für dein Paket üblich.
+„Zur Download-Seite“, der das Release auf GitHub öffnet.
 
 Nach einem erfolgreichen Update zeigt der Info-Tab bis zum nächsten Update einen kurzen Hinweis
 („Aktualisiert am \<Datum\> · Sicherung: \<Datei\>“).
