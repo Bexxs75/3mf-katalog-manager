@@ -288,3 +288,11 @@ it('takes the confirmation from the server, so another tab does not ask again', 
   fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
   await waitFor(() => expect(screen.queryByLabelText('Passwort zur Bestätigung')).toBeNull());
 });
+it('does not send a half-typed password once the field is gone', async () => {
+  response = () => ({ kept_on_disk: false }); mount({ trash: true }); confirmed = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
+  fireEvent.change(screen.getByLabelText('Passwort zur Bestätigung'), { target: { value: 'hal' } });
+  await waitFor(() => expect(screen.queryByLabelText('Passwort zur Bestätigung')).toBeNull());
+  await confirm('Endgültig löschen');
+  expect(calls[0]).toEqual({ command: 'delete_file_permanently', args: { fileId: '7', confirm: true } });
+});

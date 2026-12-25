@@ -107,7 +107,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
   const labels = { rename: t('renameLabel'), move: c.move, trash: c.trashLabel, restore: t('restoreLabel'), permanent: t(keptOnDisk ? 'trashDropEntryLabel' : 'deletePermanentlyLabel'), empty: t('emptyTrashButton') };
   // While a run is active, closing means "stop before the next file/block"; the request already sent is never aborted.
   // The server alone knows whether this sign-in already gave the password (other tabs, aborted runs).
-  const refreshConfirmation = (value: Action) => { if (value === 'permanent' || value === 'empty') void getSession().catch(() => {}); };
+  const refreshConfirmation = (value: Action) => { if ((value === 'permanent' || value === 'empty') && getSnapshot().authenticated) void getSession().catch(() => {}); };
   const close = () => {
     if (submitting.current) { cancelRequested.current = true; setCancelling(true); return; }
     setAction(null); setPassword(''); onConfirmationClosed?.();
@@ -129,7 +129,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
   const submit = async () => {
     if (!action || submitting.current || !canManageFiles() || lockProps.disabled || (action === 'trash' && trashTick.blocked)) return;
     submitting.current = true; cancelRequested.current = false; setCancelling(false); setBusy(true); setError(null);
-    const secret = password; setPassword('');
+    const secret = needsPassword ? password : ''; setPassword('');
     try {
       if (action === 'rename') await fileOp('rename_file', { fileId: ids.current[0], name: base }, { labels: labelsOf() });
       if (action === 'move') await fileOpsBatch('move_files_to_folder', ids.current, { folderId: target }, () => cancelRequested.current, labelsOf());

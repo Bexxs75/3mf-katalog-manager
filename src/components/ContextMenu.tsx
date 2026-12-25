@@ -357,9 +357,14 @@ function ModelContextMenu({
           <button className={MENU_BUTTON} disabled={renaming} onClick={() => setView('menu')}>{t('cancel')}</button>
           {view === 'addTag' && organize && <form onSubmit={event => { event.preventDefault(); if (tag.trim()) void run(() => organize.onAddTag(canonicalTag(tag.trim()))); }}>
             <div>{t('bulkAddTagLabel')}</div>
-            <TagInput allTags={organize.allTags ?? []} tags={organize.sharedTags ?? []} value={tag} onChange={setTag} listInFlow
-              onAddTag={added => void run(() => organize.onAddTag(added))} inputClassName="w-full border border-[var(--line)] bg-[var(--panel)]" />
-            <button className={MENU_BUTTON} disabled={!tag.trim() || renaming}>{t('confirmSlicerName')}</button>
+            {/* The button sits beside the field: below it, it would jump when the list closes on the click. */}
+            <div className="flex items-start gap-1.5">
+              <div className="flex-1 min-w-0">
+                <TagInput allTags={organize.allTags ?? []} tags={organize.sharedTags ?? []} value={tag} onChange={setTag} listInFlow
+                  onAddTag={added => void run(() => organize.onAddTag(added))} inputClassName="w-full h-7 px-2 border border-[var(--line)] bg-[var(--panel)]" />
+              </div>
+              <button className="h-7 px-2.5 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer disabled:opacity-50" disabled={!tag.trim() || renaming}>{t('confirmSlicerName')}</button>
+            </div>
           </form>}
           {view === 'removeTag' && organize?.tags.map(tag => <button className={MENU_BUTTON} key={tag} disabled={renaming} onClick={() => void run(() => organize.onRemoveTag(tag))}>{tagLabel(tag, language)}</button>)}
           {view === 'collection' && organize?.collections.map(collection => <button className={MENU_BUTTON} key={collection.id} disabled={renaming} onClick={() => void run(() => organize.onCollection(collection.id))}>{collection.name}</button>)}
@@ -420,9 +425,18 @@ export function ContextMenuFrame({ x, y, onClose, onEscape = onClose, children }
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
-    const bounds = menu.getBoundingClientRect();
-    setPosition({ left: Math.max(MENU_MARGIN, Math.min(x, window.innerWidth - MENU_MARGIN - bounds.width)),
-      top: Math.max(MENU_MARGIN, Math.min(y, window.innerHeight - MENU_MARGIN - bounds.height)) });
+    const place = () => {
+      const bounds = menu.getBoundingClientRect();
+      const left = Math.max(MENU_MARGIN, Math.min(x, window.innerWidth - MENU_MARGIN - bounds.width));
+      const top = Math.max(MENU_MARGIN, Math.min(y, window.innerHeight - MENU_MARGIN - bounds.height));
+      setPosition(old => old.left === left && old.top === top ? old : { left, top });
+    };
+    place();
+    // A list that opens inside the menu grows it without the children here changing.
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    return () => observer.disconnect();
   }, [x, y, children]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
