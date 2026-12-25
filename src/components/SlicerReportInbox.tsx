@@ -11,8 +11,8 @@ import { ModelPicker, type ModelOption } from './ModelPicker';
 interface Props {
   /** Catalog entries; G-code and resin entries are left out of the choice. */
   models: Array<ModelOption & { fileType?: string }>;
-  /** Moves a reported file into the catalog (the normal import, explicitly asked for). Rejects if it cannot start. */
-  onImportReport: (reportId: string) => Promise<void>;
+  /** Moves a reported file into the catalog and links it; `false` or a rejection: the report stays open. */
+  onImportReport: (reportId: string, modelId: string) => Promise<boolean>;
 }
 
 /**
@@ -28,7 +28,7 @@ export function SlicerReportInbox({ models, onImportReport }: Props) {
   const [include, setInclude] = useState<Record<string, boolean>>({});
   const [picking, setPicking] = useState<string | null>(null);
   const [status, setStatus] = useState('');
-  const [error, setError] = useState<{ text: string; error: AppError } | null>(null);
+  const [error, setError] = useState<{ text: string; error?: AppError } | null>(null);
   const [busy, setBusy] = useState(false);
   const statusRef = useRef<HTMLParagraphElement>(null);
   const pickAnchor = useRef<HTMLButtonElement | null>(null);
@@ -54,20 +54,16 @@ export function SlicerReportInbox({ models, onImportReport }: Props) {
     setBusy(true);
     setError(null);
     const withImport = include[r.id] === true && !r.isTest;
-    // Import first: the backend only takes an open report, and a failed start leaves it in the inbox.
-    if (withImport) {
-      try {
-        await onImportReport(r.id);
-      } catch (e) {
-        setError({ text: t('srImportFailed'), error: toAppError(e) });
+    try {
+      // With the tick the backend imports and links in one step; without it only the link is stored.
+      if (!withImport) await resolve(r.id, 'link', model.id);
+      else if (!await onImportReport(r.id, model.id)) {
+        setError({ text: t('srImportFailed') });
         setBusy(false);
         return;
       }
-    }
-    try {
-      await resolve(r.id, 'link', model.id);
     } catch (e) {
-      setError({ text: t('srActionFailed'), error: toAppError(e) });
+      setError({ text: t(withImport ? 'srImportFailed' : 'srActionFailed'), error: toAppError(e) });
       setBusy(false);
       return;
     }
@@ -178,7 +174,7 @@ export function SlicerReportInbox({ models, onImportReport }: Props) {
         </details>
       )}
       <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="text-small text-[var(--ink-2)] outline-none">{status}</p>
-      {error && <p role="alert" className="text-small text-[var(--crit)]">{error.text} <ErrorText error={error.error} /></p>}
+      {error && <p role="alert" className="text-small text-[var(--crit)]">{error.text} {error.error && <ErrorText error={error.error} />}</p>}
       <div className="flex justify-end">
         <button type="button" className={catalogActionButton} disabled={busy} onClick={closeInbox}>{t('srInboxClose')}</button>
       </div>

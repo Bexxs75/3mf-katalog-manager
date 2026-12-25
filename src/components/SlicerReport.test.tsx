@@ -144,7 +144,7 @@ describe('settings', () => {
   });
 });
 
-function Harness({ onImport = vi.fn().mockResolvedValue(undefined) }: { onImport?: (reportId: string) => Promise<void> }) {
+function Harness({ onImport = vi.fn().mockResolvedValue(true) }: { onImport?: (reportId: string, modelId: string) => Promise<boolean> }) {
   const { openInbox, inboxOpen } = useSlicerReports();
   return <>
     <button onClick={openInbox}>open</button>
@@ -203,13 +203,16 @@ describe('notice and inbox', () => {
     await waitFor(() => expect(status).toHaveFocus());
   });
 
-  it('adds the file to the catalog only with the tick, and keeps the report open when the import cannot start', async () => {
-    const onImport = vi.fn().mockRejectedValue({ message: 'boom', expected: true });
+  it.each([
+    ['cannot start', () => vi.fn().mockRejectedValue({ message: 'boom', expected: true })],
+    ['imports nothing', () => vi.fn().mockResolvedValue(false)],
+  ])('adds the file only with the tick, and keeps the report open when the import %s', async (_, make) => {
+    const onImport = make();
     wrap(<Harness onImport={onImport} />);
     fireEvent.click(await screen.findByRole('button', { name: 'open' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: /Auch in den Katalog aufnehmen/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Zuordnen' }));
-    await waitFor(() => expect(onImport).toHaveBeenCalledWith('1'));
+    await waitFor(() => expect(onImport).toHaveBeenCalledWith('1', '7'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Die Datei konnte nicht in den Katalog aufgenommen werden. Nichts wurde geändert.');
     expect(calls('resolve_slicer_report')).toHaveLength(0);
   });

@@ -17,6 +17,7 @@ mod api;
 #[path = "import_jobs_worker.rs"]
 mod worker;
 pub use api::*;
+pub(crate) use api::wait_legacy;
 use worker::run_archives;
 #[derive(Default)]
 pub struct DesktopArchives;

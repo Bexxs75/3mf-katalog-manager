@@ -281,9 +281,52 @@ pub fn resolve_slicer_report(
     Ok(())
 }
 
-/// The file of an open report, vouched for like a dropped one. The path comes from the stored report,
-/// never from the interface. Only open reports: a restore removes open ones with unknown network paths.
-fn prove_report_file(conn: &Connection, jobs: &ImportJobs, id: &str) -> CmdResult<PathBuf> {
+/// "Also add to the catalog" of the inbox: moves the reported file in through the normal import job
+/// and links the report only if the file arrived. `false`: nothing was imported, the report stays open.
+/// The catalog share is held throughout, so a restore cannot swap the catalog in between.
+#[tauri::command]
+pub async fn import_slicer_report(
+    app: tauri::AppHandle,
+    id: String,
+    model_file_id: String,
+    folder_id: Option<String>,
+) -> CmdResult<bool> {
+    let (share, job, report, model) = tauri::async_runtime::spawn_blocking({
+        let app = app.clone();
+        move || -> CmdResult<_> {
+            let state = app.state::<AppState>();
+            let share = state.import_jobs.gate.import();
+            let (path, report, model) = {
+                let conn = lock_db(&state)?;
+                let (path, report, model) = check_report_import(&conn, &id, &model_file_id)?;
+                state.import_jobs.observe_drop(std::slice::from_ref(&path));
+                (path, report, model)
+            };
+            let job = submit_models(&app, ImportSource::Dropped, vec![path], folder_id, false)?;
+            Ok((share, job, report, model))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let imported = !wait_legacy(job).await?.imported.is_empty();
+    if imported {
+        let now = chrono::Utc::now().to_rfc3339();
+        db::slicer_reports::link(&*lock_db(&app.state::<AppState>())?, report, model, &now)?;
+        let _ = app.emit(SLICER_REPORTS_EVENT, ());
+    }
+    drop(share);
+    Ok(imported)
+}
+
+/// Everything that must hold before the file is moved: an open report, its file, a linkable model.
+/// The path comes from the stored report, never from the interface. A restore removes open reports
+/// with unknown network paths.
+fn check_report_import(
+    conn: &Connection,
+    id: &str,
+    model_file_id: &str,
+) -> CmdResult<(PathBuf, i64, i64)> {
+    use katalog_core::db::error::DbError;
     use katalog_core::error_code::ErrorCode;
     let id: Option<i64> = id.parse().ok();
     let report = match id {
@@ -291,32 +334,16 @@ fn prove_report_file(conn: &Connection, jobs: &ImportJobs, id: &str) -> CmdResul
         None => None,
     }
     .filter(|r| r.state == "open")
-    .ok_or_else(|| katalog_core::db::error::DbError::coded(ErrorCode::SlicerReportNotFound))?;
+    .ok_or_else(|| DbError::coded(ErrorCode::SlicerReportNotFound))?;
+    let model = match model_file_id.parse().ok() {
+        Some(model) if db::slicer_reports::is_linkable_model(conn, model)? => model,
+        _ => return Err(DbError::coded(ErrorCode::SlicerReportModelInvalid).into()),
+    };
     let path = PathBuf::from(report.reported_path);
     if !path.is_file() {
         return Err(CmdError::coded(ErrorCode::FileNotFound));
     }
-    jobs.observe_drop(std::slice::from_ref(&path));
-    Ok(path)
-}
-
-/// "Also add to the catalog" of the inbox: moves the reported file in, through the normal import job.
-#[tauri::command]
-pub async fn import_slicer_report(
-    app: tauri::AppHandle,
-    id: String,
-    folder_id: Option<String>,
-) -> CmdResult<StartedImport> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let path = prove_report_file(&*lock_db(&state)?, &state.import_jobs, &id)?;
-        let job = submit_models(&app, ImportSource::Dropped, vec![path], folder_id, false)?;
-        Ok(StartedImport {
-            job_id: Some(job.id.clone()),
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    Ok((path, report.id, model))
 }
 
 #[cfg(test)]
@@ -325,6 +352,11 @@ mod tests {
 
     fn conn() -> Connection {
         crate::db::connect_in_memory().unwrap()
+    }
+
+    fn add_model(conn: &Connection) -> i64 {
+        conn.execute("INSERT INTO files (name, path, file_type, file_size_bytes, imported_at) VALUES ('Box.3mf', '/c/Box.3mf', '3mf', 1, '2026-11-01T00:00:00Z')", []).unwrap();
+        conn.last_insert_rowid()
     }
 
     fn add_report(conn: &Connection, path: &str) -> i64 {
@@ -413,34 +445,24 @@ mod tests {
     }
 
     #[test]
-    fn only_the_file_of_an_open_report_is_vouched_for() {
-        let dir = std::env::temp_dir().join(format!("3mf-report-proof-{}", std::process::id()));
+    fn only_an_open_report_with_its_file_and_a_model_is_imported() {
+        let dir = std::env::temp_dir().join(format!("3mf-report-check-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("sliced.3mf");
         std::fs::write(&file, b"x").unwrap();
         let conn = conn();
-        let jobs = ImportJobs::default();
+        let model = add_model(&conn).to_string();
         let id = add_report(&conn, file.to_str().unwrap()).to_string();
-        let authorize = || {
-            jobs.authorize_models(
-                ImportSource::Dropped,
-                std::slice::from_ref(&file),
-                true,
-                &[],
-            )
-        };
 
-        assert!(authorize().is_err());
-        assert_eq!(prove_report_file(&conn, &jobs, &id).unwrap(), file);
-        assert!(authorize().is_ok());
-
+        assert_eq!(check_report_import(&conn, &id, &model).unwrap().0, file);
+        assert!(check_report_import(&conn, &id, "999999").is_err());
         for bad in ["999", "x"] {
-            assert!(prove_report_file(&conn, &jobs, bad).is_err());
+            assert!(check_report_import(&conn, bad, &model).is_err());
         }
         db::slicer_reports::dismiss(&conn, id.parse().unwrap(), "2026-11-05T11:00:00Z").unwrap();
-        assert!(prove_report_file(&conn, &jobs, &id).is_err());
+        assert!(check_report_import(&conn, &id, &model).is_err());
         let gone = add_report(&conn, dir.join("gone.3mf").to_str().unwrap()).to_string();
-        assert!(prove_report_file(&conn, &jobs, &gone).is_err());
+        assert!(check_report_import(&conn, &gone, &model).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

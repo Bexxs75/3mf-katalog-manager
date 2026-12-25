@@ -150,7 +150,7 @@ pub(crate) fn submit_models_confined(
     kick(app.clone());
     Ok(job)
 }
-pub(super) async fn wait_legacy(job: Arc<ImportJob>) -> CmdResult<ImportResultDto> {
+pub(crate) async fn wait_legacy(job: Arc<ImportJob>) -> CmdResult<ImportResultDto> {
     tauri::async_runtime::spawn_blocking(move || {
         while job.result().is_none() {
             std::thread::sleep(Duration::from_millis(10));
