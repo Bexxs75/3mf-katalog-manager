@@ -65,6 +65,7 @@ describe('BundleBar for parts, slicer menu', () => {
     const wheel = screen.getByRole('button', { name: '2. Gear wheel' });
     fireEvent.keyDown(housing, { key: ' ' });
     fireEvent.click(screen.getByText('≈ 18 g', { selector: 'td' }), { metaKey: true });
+    expect(document.activeElement).toBe(wheel);
     expect(onOpenMember).not.toHaveBeenCalled();
     const cards = within(screen.getByRole('list')).getAllByRole('button');
     for (const card of cards) expect(card).toHaveAttribute('aria-pressed', 'true');

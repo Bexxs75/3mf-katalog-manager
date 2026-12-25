@@ -45,7 +45,9 @@ export function useBundleSelection(bundleId: string, members: PanelMember[], cur
       if (slicerMenu && (event.ctrlKey || event.metaKey)) {
         toggle(fileId);
         // WebKit does not focus a clicked button, so Enter would otherwise act on the previous focus.
-        (event.currentTarget as HTMLElement).focus();
+        // In the detail table the handler sits on the row: focus the row's button then.
+        const clicked = event.currentTarget as HTMLElement;
+        (clicked.matches('button') ? clicked : clicked.querySelector('button'))?.focus();
       } else open(fileId);
     },
     onContextMenu: slicerMenu ? (event: MouseEvent) => {
