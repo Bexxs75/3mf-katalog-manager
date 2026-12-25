@@ -418,7 +418,8 @@ Destructive commands share instance-wide budgets: 200 files per 10 minutes and
 permanent removals (including DB-only removals). Reserved attempts conservatively
 count even if they subsequently fail. Empty-trash starts are limited to once per
 minute; snapshot blocks are at least 2 seconds apart. Calls stop starting files
-after 20 seconds. Permanent deletion and empty-trash start recheck the password.
+after 20 seconds. Permanent deletion and emptying the trash need the password the first time after
+signing in; after that the confirmation button is enough until you sign out.
 Logout/password changes stop before the next file; already started work finishes.
 Counting rules: removing a folder from the catalog counts at most one full
 window (200 per 10 minutes, the daily limit) however many models it holds, so

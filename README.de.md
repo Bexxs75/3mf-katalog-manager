@@ -264,7 +264,8 @@ Papierkorb und endgültige Entfernung (einschließlich DB-only-Entfernung).
 Reservierte Versuche zählen konservativ auch bei späterem Fehler.
 Papierkorbleerung startet höchstens einmal je Minute; Snapshot-Blöcke folgen
 frühestens alle 2 Sekunden. Nach 20 Sekunden werden keine weiteren Dateien eines
-Aufrufs begonnen. Endgültiges Löschen und Leerungsstart prüfen das Passwort erneut.
+Aufrufs begonnen. Endgültiges Löschen und Papierkorb-Leeren verlangen nach der Anmeldung beim ersten
+Mal das Passwort; danach genügt bis zum Abmelden der Bestätigungsknopf.
 Logout/Passwortwechsel stoppt vor der nächsten Datei; gestartete Arbeit wird beendet.
 Zählregeln: Das Entfernen eines Ordners aus dem Katalog zählt höchstens ein volles
 Fenster (200 je 10 Minuten bzw. die Tagesgrenze), egal wie viele Modelle er enthält;

@@ -4838,3 +4838,52 @@ async fn removing_from_the_catalog_is_restorable_and_permanent_delete_keeps_the_
     assert_eq!(count(&f, "files"), 0);
     assert_eq!(std::fs::read(&path).unwrap(), b"model", "the file is never deleted");
 }
+
+#[tokio::test]
+async fn permanent_delete_asks_for_the_password_once_per_sign_in() {
+    let mut f = Fixture::new(true).await;
+    let ids: Vec<String> = ["a.3mf", "b.3mf", "c.3mf"].iter().map(|n| f.file(n)).collect();
+    assert_eq!(
+        f.invoke("delete_files", json!({"fileIds":ids})).await.status(),
+        200
+    );
+    let without = |id: &str| json!({"fileId":id,"confirm":true});
+    let refused = f.invoke("delete_file_permanently", without(&ids[0])).await;
+    assert_eq!(refused.status(), 403);
+    assert_eq!(
+        f.invoke(
+            "delete_file_permanently",
+            json!({"fileId":ids[0],"confirm":true,"password":"wrong"})
+        )
+        .await
+        .status(),
+        403
+    );
+    // A wrong password unlocks nothing.
+    assert_eq!(
+        f.invoke("delete_file_permanently", without(&ids[0])).await.status(),
+        403
+    );
+    assert_eq!(
+        f.invoke(
+            "delete_file_permanently",
+            json!({"fileId":ids[0],"confirm":true,"password":"test-password-long"})
+        )
+        .await
+        .status(),
+        200
+    );
+    assert_eq!(
+        f.invoke("delete_file_permanently", without(&ids[1])).await.status(),
+        200
+    );
+    let req = f.request("GET", "/api/session", Body::empty());
+    let v = value(router(f.app.clone()).oneshot(req).await.unwrap()).await;
+    assert_eq!(v["deleteConfirmed"], true);
+    // Another sign-in starts locked again.
+    f.session = new_session(&mut f.app.data.lock().unwrap(), "other", 100).unwrap();
+    assert_eq!(
+        f.invoke("delete_file_permanently", without(&ids[2])).await.status(),
+        403
+    );
+}

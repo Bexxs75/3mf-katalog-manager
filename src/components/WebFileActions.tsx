@@ -1,7 +1,7 @@
 import { Select } from './Select';
-import { useEffect, useRef, useState, type RefObject, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type ReactNode } from 'react';
 import { useLanguage, useT } from '../i18n/LanguageContext';
-import { canManageFiles, useCanManageFiles } from '../lib/webSession';
+import { canManageFiles, getSnapshot, setDeleteConfirmed, subscribe, useCanManageFiles } from '../lib/webSession';
 import { emptyWebTrash, fileOp, fileOpsBatch, type FileLabels, type TrashSummary } from '../lib/fileOps';
 import { invoke } from '../lib/transport';
 import { messageOf } from '../lib/errors';
@@ -102,6 +102,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
     void load.catch(reason => { if (current) setError(messageOf(reason)); }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [action]);
+  const needsPassword = !useSyncExternalStore(subscribe, () => getSnapshot().deleteConfirmed === true);
   if (import.meta.env.VITE_TARGET !== 'web' || (!allowed && !action)) return null;
   const labels = { rename: t('renameLabel'), move: c.move, trash: c.trashLabel, restore: t('restoreLabel'), permanent: t(keptOnDisk ? 'trashDropEntryLabel' : 'deletePermanentlyLabel'), empty: t('emptyTrashButton') };
   // While a run is active, closing means "stop before the next file/block"; the request already sent is never aborted.
@@ -132,13 +133,16 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
       if (action === 'trash') await fileOpsBatch('delete_files', ids.current, {}, () => cancelRequested.current, labelsOf());
       if (action === 'restore') await fileOp('restore_file', { fileId: ids.current[0] }, { labels: labelsOf() });
       if (action === 'permanent') {
-        const result = await fileOp<{ kept_on_disk: boolean }>('delete_file_permanently', { fileId: ids.current[0], confirm: true, password: secret }, { quietKept: true });
+        const result = await fileOp<{ kept_on_disk: boolean }>('delete_file_permanently', { fileId: ids.current[0], confirm: true, ...(secret ? { password: secret } : {}) }, { quietKept: true });
+        setDeleteConfirmed(true);
         if (result.kept_on_disk) { setNotice(c.kept); return; }
       }
       if (action === 'empty' && summary) await emptyWebTrash(summary, secret, (done, total) => setProgress([done, total]), () => cancelRequested.current);
+      if (action === 'empty') setDeleteConfirmed(true);
       setAction(null); onConfirmationClosed?.(); onDone?.();
     } catch (reason) {
       setError(messageOf(reason));
+      if ((reason as { kind?: string } | null)?.kind === 'password_required') setDeleteConfirmed(false);
       // A changed snapshot needs a fresh count and a new, explicit password confirmation.
       if (action === 'empty' && canManageFiles()) {
         setSummary(null); setLoading(true);
@@ -172,7 +176,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
         {summary && (summary.companionCount ?? 0) > 0 && <p>{c.companions.replace('{n}', (summary.companionCount ?? 0).toLocaleString(language))}</p>}
         {summary && (summary.looseCompanionCount ?? 0) > 0 && <p>{c.looseCompanions.replace('{n}', (summary.looseCompanionCount ?? 0).toLocaleString(language))}</p>}
         {summary && (summary.blockedByCompanions ?? 0) > 0 && <p>{summary.blockedByCompanions === 1 ? c.desktopEntry : c.desktopEntries.replace('{n}', (summary.blockedByCompanions ?? 0).toLocaleString(language))}</p>}
-        {(action === 'permanent' || action === 'empty') && !notice && <label className="block">{c.password}<input ref={passwordField} className="block w-full border p-2" type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" data-form-type="other" value={password} disabled={busy || !allowed} onChange={e => setPassword(e.target.value)} /></label>}
+        {(action === 'permanent' || action === 'empty') && needsPassword && !notice && <label className="block">{c.password}<input ref={passwordField} className="block w-full border p-2" type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" data-form-type="other" value={password} disabled={busy || !allowed} onChange={e => setPassword(e.target.value)} /></label>}
         {loading && <p role="status">{c.loading}</p>}
         {cancelling && <p role="status">{c.cancelling}</p>}
         {progress && <p role="status">{c.progress}: {progress[0]} / {progress[1]}</p>}
@@ -181,7 +185,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
         {notice && <p role="status">{notice}</p>}
         <div className="flex justify-end gap-2">
           <button data-initial-focus type="button" className={catalogActionButton} disabled={cancelling} onClick={close}>{t('cancel')}</button>
-          {!notice && <button type="button" className={catalogActionButton} disabled={busy || loading || !allowed || lockProps.disabled || (action === 'trash' && trashTick.blocked) || (action === 'rename' && !base.trim()) || (action === 'move' && !target) || ((action === 'permanent' || action === 'empty') && !password) || (action === 'empty' && (!summary || summary.count + (summary.looseCompanionCount ?? 0) === 0))} onClick={() => void submit()}>{labels[action]}</button>}
+          {!notice && <button type="button" className={catalogActionButton} disabled={busy || loading || !allowed || lockProps.disabled || (action === 'trash' && trashTick.blocked) || (action === 'rename' && !base.trim()) || (action === 'move' && !target) || ((action === 'permanent' || action === 'empty') && needsPassword && !password) || (action === 'empty' && (!summary || summary.count + (summary.looseCompanionCount ?? 0) === 0))} onClick={() => void submit()}>{labels[action]}</button>}
         </div>
       </div>
     </CatalogActionDialog>}

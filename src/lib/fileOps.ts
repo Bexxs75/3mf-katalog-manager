@@ -168,7 +168,7 @@ export async function emptyWebTrash(summary: TrashSummary, password: string, onP
   let start: {token:string; remaining:number};
   try {
     if (shouldStop()) throw cancelled([]);
-    start = await fileOp('empty_trash_start', { expectedCount: summary.count, ...(looseCompanions > 0 ? { expectedCompanions: looseCompanions } : {}), maxDeletedAt: summary.maxDeletedAt, password });
+    start = await fileOp('empty_trash_start', { expectedCount: summary.count, ...(looseCompanions > 0 ? { expectedCompanions: looseCompanions } : {}), maxDeletedAt: summary.maxDeletedAt, ...(password ? { password } : {}) });
   } finally { password = ''; }
   if (!start || typeof start.token !== 'string' || !validRemaining(start.remaining)) { const error = fileOpsError({kind:'not_started'}); reportOnce(error); throw error; }
   let remaining = start.remaining;

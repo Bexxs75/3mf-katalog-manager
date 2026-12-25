@@ -259,3 +259,23 @@ it('keeps the trash action locked during an import, also when it starts with the
   fireEvent.click(confirmButton);
   expect(calls).toEqual([]); void rerender;
 });
+it('asks for the password only for the first permanent delete of a sign-in', async () => {
+  response = () => ({ kept_on_disk: false });
+  mount({ trash: true }); fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
+  fireEvent.change(screen.getByLabelText('Passwort zur Bestätigung'), { target: { value: 'secret' } });
+  await confirm('Endgültig löschen');
+  fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
+  expect(screen.queryByLabelText('Passwort zur Bestätigung')).toBeNull();
+  await confirm('Endgültig löschen');
+  expect(calls[1]).toEqual({ command: 'delete_file_permanently', args: { fileId: '7', confirm: true } });
+});
+it('asks again when the server no longer remembers the password', async () => {
+  response = () => ({ kept_on_disk: false });
+  mount({ trash: true }); fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
+  fireEvent.change(screen.getByLabelText('Passwort zur Bestätigung'), { target: { value: 'secret' } });
+  await confirm('Endgültig löschen');
+  response = () => Response.json({ kind: 'password_required' }, { status: 403 });
+  fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Endgültig löschen' }));
+  expect(await screen.findByLabelText('Passwort zur Bestätigung')).toBeInTheDocument();
+});

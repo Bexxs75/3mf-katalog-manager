@@ -59,6 +59,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Changed
 
+- **Web version:** permanent deletion and emptying the trash ask for the password only the first time after signing in; after that the confirmation button is enough.
 - **Not in the web version:** **Model splitter, paint: smart fill is easier to use:** the smart fill now starts at an edge angle of 25° (was 10°, which only caught a strip of a roof; 20–30° separates roofs, towers and walls) and is called "Fill area (smart)". The help texts of both fill tools say what they do, and when the colour fill takes the whole unpainted model, a short note offers the switch to the smart fill (once per model).
 - **3D preview now shows models up to 6 million triangles** (was 3 million), for example large Bambu Studio projects such as "Pocket Knights" with 3.4 million triangles. The desktop app shows models of up to 10 million triangles in a simplified view with a notice; the web preview stops at 6 million. Above that (STEP still 1.5 million) the "too large for the 3D view" notice appears as before; catalog, import and slicer are not affected. (Forgejo #133)
 - **Not in the web version:** **Model splitter, wording:** plainer terms ("gap" instead of "fit tolerance", "colour areas" instead of "islands"), a clearer help text for the colour split options, and 20 unused texts removed. Numbers in the splitter (bed sizes, paint tool sizes, AI proposal details) now follow the app language instead of the system format.
@@ -1204,6 +1205,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Geändert
 
+- **Web-Version:** Endgültiges Löschen und Papierkorb leeren fragen nur beim ersten Mal nach der Anmeldung nach dem Passwort; danach genügt der Bestätigungsknopf.
 - **Nicht in der Web-Version:** **Modell-Splitter, Bemalen: Smart-Füllung leichter nutzbar:** Die Smart-Füllung startet jetzt mit einem Kantenwinkel von 25° (vorher 10°, das erfasste nur einen Streifen eines Dachs; 20–30° trennt Dächer, Türme und Wände) und heißt „Fläche füllen (Smart)“. Die Hilfetexte beider Füllwerkzeuge sagen, was sie tun, und färbt die Farbfüllung das ganze unbemalte Modell, bietet ein kurzer Hinweis den Wechsel zur Smart-Füllung an (einmal je Modell).
 - **3D-Vorschau zeigt jetzt Modelle bis 6 Mio. Dreiecke** (vorher 3 Mio.), zum Beispiel große Bambu-Studio-Projekte wie „Pocket Knights“ mit 3,4 Mio. Dreiecken. Die Desktop-App zeigt Modelle bis 10 Mio. Dreiecke vereinfacht und mit einem Hinweis; im Web endet die Vorschau bei 6 Mio. Darüber (bei STEP weiterhin 1,5 Mio.) erscheint wie bisher der Hinweis „zu groß für die 3D-Ansicht“; Katalog, Import und Slicer sind davon nicht betroffen. (Forgejo #133)
 

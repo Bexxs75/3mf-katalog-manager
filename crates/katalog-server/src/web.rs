@@ -177,6 +177,8 @@ struct Session {
     bucket: crate::write::Bucket,
     /// Start times of the recent printer connection tests (see `printer_service::allow_test`).
     printer_tests: VecDeque<u64>,
+    /// The password was given for a permanent delete; further ones in this sign-in need only the button.
+    delete_confirmed: bool,
 }
 #[derive(Default)]
 struct Failure {
@@ -887,6 +889,7 @@ fn new_session(data: &mut Data, client: &str, now: u64) -> Result<Session, Box<R
         seen: now,
         bucket: crate::write::Bucket::new(now),
         printer_tests: VecDeque::new(),
+        delete_confirmed: false,
     };
     cleanup(data, now);
     if data
@@ -1206,7 +1209,7 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
                 .is_some_and(|a| a.must_change);
         return match path.as_str() {
             "/api/health"=>Json(json!({"ok":true})).into_response(),
-            "/api/session"=>Json(json!({"authenticated":app.config.allow_no_auth || current.is_some(),"mustChangePassword":must_change,"writable":app.config.write && current.is_some() && !must_change,"fileOps":fileops::capability(&app) && current.is_some() && !must_change,"uploadable":app.uploads.is_some() && current.is_some() && !must_change,"slicerLinks":app.slicer.is_some() && (app.config.allow_no_auth || current.is_some()) && !must_change,"companionMaxBytes":app.config.companion_max_bytes,"csrfToken":current.as_ref().map(|s|&s.csrf)})).into_response(),
+            "/api/session"=>Json(json!({"authenticated":app.config.allow_no_auth || current.is_some(),"mustChangePassword":must_change,"writable":app.config.write && current.is_some() && !must_change,"fileOps":fileops::capability(&app) && current.is_some() && !must_change,"uploadable":app.uploads.is_some() && current.is_some() && !must_change,"slicerLinks":app.slicer.is_some() && (app.config.allow_no_auth || current.is_some()) && !must_change,"companionMaxBytes":app.config.companion_max_bytes,"csrfToken":current.as_ref().map(|s|&s.csrf),"deleteConfirmed":current.as_ref().is_some_and(|s|s.delete_confirmed)})).into_response(),
             "/"=>([(header::CONTENT_TYPE,"text/html; charset=utf-8")],include_str!("../static/index.html")).into_response(),
             "/static/app.js"=>([(header::CONTENT_TYPE,"application/javascript; charset=utf-8")],include_str!("../static/app.js")).into_response(),
             "/static/app.css"=>([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("../static/app.css")).into_response(),
@@ -1676,6 +1679,7 @@ async fn change_password(
             seen: now,
             bucket: crate::write::Bucket::new(now),
             printer_tests: VecDeque::new(),
+            delete_confirmed: false,
         },
     );
     with_cookie(

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { isReadOnly } from './readOnly';
 /** Browser session and CSRF token live only in memory. */
-export interface WebSession { authenticated: boolean; mustChangePassword: boolean; csrfToken: string | null; writable?: boolean; uploadable?: boolean; fileOps?: boolean; slicerLinks?: boolean; companionMaxBytes?: number }
+export interface WebSession { authenticated: boolean; mustChangePassword: boolean; csrfToken: string | null; writable?: boolean; uploadable?: boolean; fileOps?: boolean; slicerLinks?: boolean; companionMaxBytes?: number; deleteConfirmed?: boolean }
 let session: WebSession = { authenticated: false, mustChangePassword: false, csrfToken: null };
 let sessionEpoch = 0;
 // A backup restore replaces the catalog and the server restarts; the sign-in page then says so instead of "session ended".
@@ -12,6 +12,8 @@ const subscribers = new Set<() => void>();
 export const getSnapshot = () => session;
 export const subscribe = (callback: () => void) => { subscribers.add(callback); return () => { subscribers.delete(callback); }; };
 function publish(next: WebSession) { session = { ...next, ...(next.fileOps !== undefined ? { fileOps: next.authenticated && !next.mustChangePassword && next.writable === true && next.fileOps === true } : {}), writable: next.authenticated && !next.mustChangePassword && next.writable === true }; subscribers.forEach(callback => callback()); }
+/** The server remembers per sign-in that the password was given for a permanent delete; this mirrors it. */
+export const setDeleteConfirmed = (deleteConfirmed: boolean) => publish({ ...session, deleteConfirmed });
 export function authenticationFailed(status: number, code?: string) {
   if (status === 401 || (status === 403 && code === 'password_change_required')) sessionEpoch++;
   if (status === 401) publish({ authenticated: false, mustChangePassword: false, csrfToken: null });

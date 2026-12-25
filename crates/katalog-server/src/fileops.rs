@@ -181,8 +181,8 @@ enum Command {
     Move(Vec<i64>, Option<i64>),
     Trash(Vec<i64>),
     Restore(i64),
-    Permanent(i64, String),
-    Start(usize, usize, Option<String>, String),
+    Permanent(i64, Option<String>),
+    Start(usize, usize, Option<String>, Option<String>),
     Block(String),
     Create(i64, String),
     RenameFolder(i64, String),
@@ -299,7 +299,7 @@ fn parse(command: &str, v: &Value) -> Result<Command, Box<Response>> {
             if v.get("confirm") != Some(&Value::Bool(true)) {
                 return Err(err(422, "confirmation_required"));
             }
-            Command::Permanent(id("fileId")?, text("password")?)
+            Command::Permanent(id("fileId")?, optional_password()?)
         }
         "empty_trash_start" => Command::Start(
             v.get("expectedCount")
@@ -320,7 +320,7 @@ fn parse(command: &str, v: &Value) -> Result<Command, Box<Response>> {
                 Some(Value::String(s)) => Some(s.clone()),
                 _ => return Err(err(400, "invalid_arguments")),
             },
-            text("password")?,
+            optional_password()?,
         ),
         "empty_trash_block" => Command::Block(text("token")?),
         "create_folder" => Command::Create(id("parentId")?, text("name")?),
@@ -436,8 +436,10 @@ pub(super) async fn invoke(
     // only past their threshold (decided in `execute`), but a password that is sent is always
     // checked, so a wrong one never passes for "no password".
     let password = match &parsed {
-        Command::Permanent(_, pw) | Command::Start(_, _, _, pw) => Some(pw),
-        Command::RemoveFolder(_, pw) | Command::DiskApplyStart(_, _, pw) => pw.as_ref(),
+        Command::Permanent(_, pw)
+        | Command::Start(_, _, _, pw)
+        | Command::RemoveFolder(_, pw)
+        | Command::DiskApplyStart(_, _, pw) => pw.as_ref(),
         _ => None,
     };
     let mut verified = false;
@@ -455,6 +457,17 @@ pub(super) async fn invoke(
             Ok(true) => verified = true,
             Ok(false) => return failure(403, "password_invalid"),
             Err(r) => return *r,
+        }
+    }
+    // Permanent deletion: the password once per sign-in, checked here and not only in the browser.
+    if matches!(parsed, Command::Permanent(..) | Command::Start(..)) {
+        let mut data = app.data.lock().unwrap();
+        let Some(session) = data.sessions.get_mut(&current.token) else {
+            return failure(401, "session_expired");
+        };
+        session.delete_confirmed |= verified;
+        if !session.delete_confirmed {
+            return failure(403, "password_required");
         }
     }
     let catalog_guard = match app.geometry.barrier.writer() {
