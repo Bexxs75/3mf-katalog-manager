@@ -157,3 +157,10 @@ it('clears the whole selection after a web move that succeeded completely', asyn
   await waitFor(() => expect(within(card('b1')).getByRole('checkbox')).not.toBeChecked());
   expect(within(card('b2')).getByRole('checkbox')).not.toBeChecked();
 });
+
+it('offers no "open in slicer" for bundles on the web', async () => {
+  await start(true);
+  await act(async () => { fireEvent.contextMenu(card('b1')); });
+  expect(screen.getByRole('button', { name: de.moveContextLabel })).toBeInTheDocument();
+  expect(screen.queryByText(de.viewerOpenSlicer)).not.toBeInTheDocument();
+});

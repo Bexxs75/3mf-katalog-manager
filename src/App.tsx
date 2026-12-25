@@ -479,7 +479,8 @@ export default function App() {
     onRemoveMember: fileId => void bundleActions.remove([fileId]),
     queueAskBundleId,
     setQueueAskBundleId,
-    onOpenInSlicer: slicerLauncher.openManyInSlicer,
+    // The web version cannot open bundle parts in a slicer: no dead entry.
+    onOpenInSlicer: web ? undefined : slicerLauncher.openManyInSlicer,
   };
   const [dateRenameOutcome, setDateRenameOutcome] = useState<{ renamed: number; failed: number } | null>(null);
   const dismissDateRenameNotice = useCallback(() => setDateRenameOutcome(null), []);
@@ -1167,7 +1168,7 @@ export default function App() {
                 for (const model of contextBundleModels) if (model.favorite === favorite) void store.toggleFavorite(model.id);
               }}
               onDissolve={() => void bundleActions.dissolve([contextBundle.id])}
-              onOpenInSlicer={container ? undefined : () => slicerLauncher.openManyInSlicer(contextBundleModels.filter(model => !isSlicedOutput(model)).map(model => model.id))}
+              onOpenInSlicer={container || web ? undefined : () => slicerLauncher.openManyInSlicer(contextBundleModels.filter(model => !isSlicedOutput(model)).map(model => model.id))}
               onMove={web || !canManageFiles() ? undefined : () => openMoveDialog(bundleMenuIds, tileOf(contextModel.id))}
               autoMove={contextMenu.initialView === 'move'}
               moveFileIds={web && canManageFiles() ? bundleMenuIds : undefined}
