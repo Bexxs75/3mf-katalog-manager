@@ -422,6 +422,7 @@ export function ContextMenuFrame({ x, y, onClose, onEscape = onClose, children }
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: x, top: y });
+  const anchor = useRef('');
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
@@ -436,12 +437,15 @@ export function ContextMenuFrame({ x, y, onClose, onEscape = onClose, children }
         return old.left === next.left && old.top === next.top ? old : next;
       });
     };
-    place();
+    const sameAnchor = anchor.current === `${x},${y}`;
+    anchor.current = `${x},${y}`;
+    place(sameAnchor);
+    const again = () => place(true);
+    window.addEventListener('resize', again);
     // A list that opens inside the menu grows it without the children here changing.
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => place(true));
-    observer.observe(menu);
-    return () => observer.disconnect();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(again);
+    observer?.observe(menu);
+    return () => { window.removeEventListener('resize', again); observer?.disconnect(); };
   }, [x, y, children]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;

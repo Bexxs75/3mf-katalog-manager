@@ -4,7 +4,7 @@ import { ImportLockContext } from '../hooks/ImportLockContext';
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
-import { ContextMenu } from './ContextMenu';
+import { ContextMenu, ContextMenuFrame } from './ContextMenu';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn(() => Promise.resolve()), info: vi.fn(() => Promise.resolve()) }));
@@ -389,5 +389,22 @@ describe('ContextMenu add tag', () => {
     fireEvent.change(input, { target: { value: 'Neu' } });
     await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
     expect(onAddTag).toHaveBeenLastCalledWith('Neu');
+  });
+});
+
+describe('ContextMenuFrame placement', () => {
+  it('does not move back on a re-render and follows a window that gets smaller', () => {
+    let height = 300;
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width: 100, height }) as DOMRect);
+    const frame = () => <ContextMenuFrame x={10} y={600} onClose={() => {}}><button>x</button></ContextMenuFrame>;
+    window.innerHeight = 700; window.innerWidth = 800;
+    const view = render(frame());
+    const menu = () => document.querySelector<HTMLElement>('[data-navigation-menu]')!;
+    expect(menu().style.top).toBe('392px');
+    height = 120; view.rerender(frame());
+    expect(menu().style.top).toBe('392px');
+    window.innerHeight = 400; fireEvent(window, new Event('resize'));
+    expect(menu().style.top).toBe('272px');
+    rect.mockRestore();
   });
 });
