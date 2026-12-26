@@ -382,7 +382,11 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
         savedEditing = true;
         if (web && imageChanged) invalidateSpoolImage(editing.id);
         if (form.kind === 'filament' && applyGroupTemperatures && applicableSiblings.length > 0) {
-          await invoke('set_spool_print_temperatures', { ids: applicableSiblings.map(spool => Number(spool.id)), ...temperatures });
+          await invoke('set_spool_print_temperatures', {
+            ids: applicableSiblings.map(spool => Number(spool.id)),
+            ...rangeValues,
+            ...(speeds.printSpeedMin === null && speeds.printSpeedMax === null ? { clearPrintSpeed: true } : {}),
+          });
         }
       } else {
         // Every spool gets its own record, even with identical values: the

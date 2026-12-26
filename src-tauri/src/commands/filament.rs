@@ -49,6 +49,7 @@ pub fn update_filament_spool(
     katalog_core::write::manager::update_filament_spool(&conn, spool).map_err(Into::into)
 }
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn set_spool_print_temperatures(
     state: State<AppState>,
     ids: Vec<i64>,
@@ -56,6 +57,9 @@ pub fn set_spool_print_temperatures(
     nozzle_temp_max: Option<i64>,
     bed_temp_min: Option<i64>,
     bed_temp_max: Option<i64>,
+    print_speed_min: Option<i64>,
+    print_speed_max: Option<i64>,
+    clear_print_speed: Option<bool>,
 ) -> CmdResult<()> {
     let conn = lock_db(&state)?;
     katalog_core::write::manager::set_spool_print_temperatures(
@@ -66,6 +70,9 @@ pub fn set_spool_print_temperatures(
             nozzle_temp_max,
             bed_temp_min,
             bed_temp_max,
+            print_speed_min,
+            print_speed_max,
+            clear_print_speed: clear_print_speed.unwrap_or(false),
         },
     )
     .map(|_| ())

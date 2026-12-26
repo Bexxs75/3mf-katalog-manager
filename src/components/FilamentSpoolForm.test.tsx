@@ -758,13 +758,15 @@ describe('group print temperatures', () => {
       knownLocations={[]} onSaved={onSaved} onClose={onClose} /></LanguageProvider>);
     return { onSaved, onClose };
   }
-  it('defaults to applying the four temperatures to all siblings, including clearing values', async () => {
+  it('defaults to applying temperatures and print speed to all siblings, including clearing values', async () => {
     const { onSaved } = groupForm();
     expect(screen.getByRole('checkbox', { name: /alle 3 Spulen/ })).toBeChecked();
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Düse (°C) von' }), { target: { value: '205' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Geschwindigkeit (mm/s) von' }), { target: { value: '60' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Geschwindigkeit (mm/s) bis' }), { target: { value: '300' } });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(invoke).toHaveBeenCalledWith('set_spool_print_temperatures', { ids: [2, 3], nozzleTempMin: 205, nozzleTempMax: null, bedTempMin: null, bedTempMax: null });
+    expect(invoke).toHaveBeenCalledWith('set_spool_print_temperatures', { ids: [2, 3], printSpeedMin: 60, printSpeedMax: 300, nozzleTempMin: 205, nozzleTempMax: null, bedTempMin: null, bedTempMax: null });
     const commands = vi.mocked(invoke).mock.calls.map(([command]) => command);
     expect(commands.indexOf('update_filament_spool')).toBeLessThan(commands.indexOf('set_spool_print_temperatures'));
   });
@@ -787,7 +789,7 @@ describe('group print temperatures', () => {
     expect(saved).toMatchObject({ location: 'Regal 9', unitId: first.unitId, slotIndex: first.slotIndex });
     expect(groupFilaments([saved, second]).map(g => g.spools.map(s => s.id))).toEqual([['1', '2']]);
     expect(invoke).toHaveBeenCalledWith('set_spool_print_temperatures', {
-      ids: [2], nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null,
+      ids: [2], clearPrintSpeed: true, printSpeedMin: null, printSpeedMax: null, nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null,
     });
   });
   it('does not update siblings when unchecked', async () => {

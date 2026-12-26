@@ -3362,7 +3362,7 @@ async fn group_temperatures_http_validation_permissions_and_update() {
     )
     .await;
     let id: i64 = created["id"].as_str().unwrap().parse().unwrap();
-    let args = json!({"ids":[id], "nozzleTempMin":205, "nozzleTempMax":230, "bedTempMin":null, "bedTempMax":60});
+    let args = json!({"ids":[id], "nozzleTempMin":205, "nozzleTempMax":230, "bedTempMin":null, "bedTempMax":60, "printSpeedMin":60, "printSpeedMax":300});
     assert_eq!(
         f.send("set_spool_print_temperatures", args.clone())
             .await
@@ -3374,7 +3374,13 @@ async fn group_temperatures_http_validation_permissions_and_update() {
         db::get_filament_spool(&c, id).unwrap().nozzle_temp_min,
         Some(205)
     );
+    let saved = db::get_filament_spool(&c, id).unwrap();
+    assert_eq!(
+        (saved.print_speed_min, saved.print_speed_max),
+        (Some(60), Some(300))
+    );
     for (patch, status) in [
+        (json!({"printSpeedMin":301}), 422),
         (json!({"ids":[id,999999]}), 404),
         (json!({"nozzleTempMin":501}), 422),
         (json!({"nozzleTempMin":1.5}), 400),

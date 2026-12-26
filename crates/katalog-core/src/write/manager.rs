@@ -271,7 +271,10 @@ pub fn validate_print_temperatures(spool: &FilamentSpoolDto) -> WriteResult<()> 
 pub const PRINT_SPEED_LIMIT: i64 = 1000;
 
 pub fn validate_print_speed(spool: &FilamentSpoolDto) -> WriteResult<()> {
-    let (min, max) = (spool.print_speed_min, spool.print_speed_max);
+    validate_speed_range(spool.print_speed_min, spool.print_speed_max)
+}
+
+fn validate_speed_range(min: Option<i64>, max: Option<i64>) -> WriteResult<()> {
     if min.is_some_and(|v| !(1..=PRINT_SPEED_LIMIT).contains(&v))
         || max.is_some_and(|v| !(1..=PRINT_SPEED_LIMIT).contains(&v))
         || matches!((min, max), (Some(a), Some(b)) if a > b)
@@ -306,6 +309,11 @@ pub struct SpoolPrintTemperatures {
     pub nozzle_temp_max: Option<i64>,
     pub bed_temp_min: Option<i64>,
     pub bed_temp_max: Option<i64>,
+    pub print_speed_min: Option<i64>,
+    pub print_speed_max: Option<i64>,
+    // Older clients omit both bounds. Only clear them on an explicit request.
+    #[serde(default)]
+    pub clear_print_speed: bool,
 }
 
 pub fn set_spool_print_temperatures(
@@ -319,6 +327,10 @@ pub fn set_spool_print_temperatures(
         input.bed_temp_min,
         input.bed_temp_max,
     )?;
+    validate_speed_range(input.print_speed_min, input.print_speed_max)?;
+    let update_speed = input.clear_print_speed
+        || input.print_speed_min.is_some()
+        || input.print_speed_max.is_some();
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
     let mut changes = 0;
     // A repeated id would be counted as a second change and update the row twice.
@@ -336,8 +348,23 @@ pub fn set_spool_print_temperatures(
             Some("filament") => {}
             Some(_) => return Err(WriteError::coded(ErrorCode::InvalidMaterialKind)),
         }
-        changes += tx.execute("UPDATE filament_spools SET nozzle_temp_min = ?1, nozzle_temp_max = ?2, bed_temp_min = ?3, bed_temp_max = ?4 WHERE id = ?5",
-            params![input.nozzle_temp_min, input.nozzle_temp_max, input.bed_temp_min, input.bed_temp_max, id])? as u64;
+        changes += tx.execute(
+            "UPDATE filament_spools SET nozzle_temp_min = ?1, nozzle_temp_max = ?2,
+                bed_temp_min = ?3, bed_temp_max = ?4,
+                print_speed_min = CASE WHEN ?5 THEN ?6 ELSE print_speed_min END,
+                print_speed_max = CASE WHEN ?5 THEN ?7 ELSE print_speed_max END
+             WHERE id = ?8",
+            params![
+                input.nozzle_temp_min,
+                input.nozzle_temp_max,
+                input.bed_temp_min,
+                input.bed_temp_max,
+                update_speed,
+                input.print_speed_min,
+                input.print_speed_max,
+                id
+            ],
+        )? as u64;
     }
     tx.commit()?;
     Ok(changes)
@@ -358,6 +385,35 @@ mod print_temperature_tests {
     }
 
     #[test]
+    fn group_print_speed_updates_all_spools() {
+        let conn = db::connect_in_memory().unwrap();
+        let ids = [0, 1].map(|_| {
+            add_filament_spool(&conn, spool())
+                .unwrap()
+                .id
+                .parse::<i64>()
+                .unwrap()
+        });
+        let apply =
+            |args| set_spool_print_temperatures(&conn, serde_json::from_value(args).unwrap());
+        apply(serde_json::json!({"ids": ids, "printSpeedMin": 60, "printSpeedMax": 300})).unwrap();
+        // Existing temperature-only clients leave the speed unchanged.
+        apply(serde_json::json!({"ids": ids, "bedTempMin": 50})).unwrap();
+        for id in ids {
+            let saved = db::get_filament_spool(&conn, id).unwrap();
+            assert_eq!(
+                (saved.print_speed_min, saved.print_speed_max),
+                (Some(60), Some(300))
+            );
+        }
+        apply(serde_json::json!({"ids": ids, "clearPrintSpeed": true})).unwrap();
+        for id in ids {
+            let saved = db::get_filament_spool(&conn, id).unwrap();
+            assert_eq!((saved.print_speed_min, saved.print_speed_max), (None, None));
+        }
+    }
+
+    #[test]
     fn group_temperatures_only_change_four_columns_and_roll_back_on_rejection() {
         let conn = db::connect_in_memory().unwrap();
         let first = add_filament_spool(&conn, spool()).unwrap();
@@ -375,6 +431,9 @@ mod print_temperature_tests {
             nozzle_temp_max: Some(230),
             bed_temp_min: None,
             bed_temp_max: Some(60),
+            print_speed_min: None,
+            print_speed_max: None,
+            clear_print_speed: false,
         };
         for (bad_id, expected) in [
             (999999, ErrorCode::SpoolNotFound),
