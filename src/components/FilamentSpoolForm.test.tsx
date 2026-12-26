@@ -781,7 +781,7 @@ describe('group print temperatures', () => {
     ['multicolor', { colorHexes: ['#1a1a1a', '#abcdef'] }],
   ] satisfies [string, Partial<FilamentSpool>][])('keeps both siblings grouped after a location-only save (%s)', async (_, fields) => {
     const first: FilamentSpool = { ...spool, ...fields };
-    const second = { ...first, id: '2', slotIndex: first.unitId ? 1 : null };
+    const second = { ...first, id: '2', nozzleTempMin: 210, printSpeedMax: 300, slotIndex: first.unitId ? 1 : null };
     const { onSaved } = groupForm([first, second], first);
     fireEvent.change(screen.getByDisplayValue('Regal 2'), { target: { value: 'Regal 9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
@@ -790,12 +790,21 @@ describe('group print temperatures', () => {
     const { spool: saved } = update![1] as { spool: FilamentSpool };
     expect(saved).toMatchObject({ location: 'Regal 9', unitId: first.unitId, slotIndex: first.slotIndex });
     expect(groupFilaments([saved, second]).map(g => g.spools.map(s => s.id))).toEqual([['1', '2']]);
-    expect(invoke).toHaveBeenCalledWith('set_spool_print_temperatures', {
-      ids: [2], clearPrintSpeed: true, printSpeedMin: null, printSpeedMax: null, nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null,
-    });
+    expect(invoke).not.toHaveBeenCalledWith('set_spool_print_temperatures', expect.anything());
+  });
+  it('propagates an intentionally cleared print speed', async () => {
+    const first = { ...spool, printSpeedMax: 300 };
+    const { onSaved } = groupForm([first, sibling], first);
+    fireEvent.change(screen.getByLabelText('Geschwindigkeit (mm/s) bis'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith('set_spool_print_temperatures', expect.objectContaining({
+      ids: [2], clearPrintSpeed: true, printSpeedMax: null,
+    }));
   });
   it('does not update siblings when unchecked', async () => {
     const { onSaved } = groupForm();
+    fireEvent.change(screen.getByLabelText('Düse (°C) von'), { target: { value: '205' } });
     fireEvent.click(screen.getByRole('checkbox', { name: /alle 3 Spulen/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -814,6 +823,7 @@ describe('group print temperatures', () => {
     vi.mocked(invoke).mockImplementation(command => command === 'set_spool_print_temperatures'
       ? Promise.reject({ message: 'spoolNotFound', expected: true }) : Promise.resolve(undefined));
     const { onSaved, onClose } = groupForm();
+    fireEvent.change(screen.getByLabelText('Düse (°C) von'), { target: { value: '205' } });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(onClose).not.toHaveBeenCalled();
@@ -822,6 +832,11 @@ describe('group print temperatures', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByRole('alert')).toHaveTextContent(/Die Spule wurde gespeichert.*nicht gespeichert werden\..*\S/);
     expect(screen.getByRole('alert')).not.toHaveTextContent('Fehler:');
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    fireEvent.change(screen.getByLabelText('Düse (°C) von'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith('set_spool_print_temperatures', expect.objectContaining({ nozzleTempMin: null }));
   });
   it.each([
     ['material', () => fireEvent.change(screen.getByPlaceholderText('Material'), { target: { value: 'PETG' } })],

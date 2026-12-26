@@ -208,7 +208,7 @@ it('sends a tilted axis, with the angle only when it is fixed, and never for the
   await waitFor(() => expect(screen.getByText('Schräg um 37° – die Achse folgt dem Teil.')).toBeInTheDocument());
   expect(onMarkers).toHaveBeenLastCalledWith([expect.objectContaining({ axis: [0.6, 0, 0.8], lengthMm: 3.5 }), expect.objectContaining({ axis: [0.6, 0, 0.8] })]);
   fireEvent.click(screen.getByRole('radio', { name: de.splitConnTiltFixed }));
-  fireEvent.change(screen.getByLabelText(de.splitConnTiltAngle, { selector: 'input[type=number]' }), { target: { value: '25' } });
+  fireEvent.change(screen.getByLabelText(de.splitConnTiltAngle, { selector: 'input[type=text]' }), { target: { value: '25' } });
   await waitFor(() => expect(lastPlan()).toMatchObject({ axis: 'tilted', tiltDeg: 25 }));
   fireEvent.click(setButton());
   await waitFor(() => expect(calls('add_connectors')).toHaveLength(1));

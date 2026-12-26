@@ -3167,6 +3167,7 @@ export const de: Translations = {
   splitTaskCheckHint: "Sucht Löcher und offene Kanten im Modell und repariert sie, bevor du teilst.",
   splitToolUnavailable: "Erst verfügbar, wenn der Modell-Splitter läuft.",
   splitToolNeedsModel: "Wähl zuerst ein Modell.",
+  splitInvalidNumber: "Bitte eine gültige Zahl im zulässigen Bereich eingeben.",
   splitAdvanced: "Erweitert",
   splitModelChip: "Geladenes Modell",
   splitModelChange: "Modell wechseln",

@@ -381,7 +381,8 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
         await invoke('update_filament_spool', { spool: payload });
         savedEditing = true;
         if (web && imageChanged) invalidateSpoolImage(editing.id);
-        if (form.kind === 'filament' && applyGroupTemperatures && applicableSiblings.length > 0) {
+        const printValuesChanged = [...temperatureFields, ...speedFields].some(key => rangeValues[key] !== (editing[key] ?? null));
+        if (form.kind === 'filament' && applyGroupTemperatures && applicableSiblings.length > 0 && (printValuesChanged || groupSaveFailed)) {
           await invoke('set_spool_print_temperatures', {
             ids: applicableSiblings.map(spool => Number(spool.id)),
             ...rangeValues,

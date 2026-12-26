@@ -3167,6 +3167,7 @@ export const fr: Translations = {
   splitTaskCheckHint: "Recherche les trous et les arêtes ouvertes du modèle et les répare avant la découpe.",
   splitToolUnavailable: "Disponible une fois le découpeur de modèles démarré.",
   splitToolNeedsModel: "Choisissez d’abord un modèle.",
+  splitInvalidNumber: "Saisissez un nombre valide dans la plage autorisée.",
   splitAdvanced: "Avancé",
   splitModelChip: "Modèle chargé",
   splitModelChange: "Changer de modèle",

@@ -18,7 +18,7 @@ it('analyzes on open, names suitability and sends camelCase colour arguments', a
   expect(screen.getByText(de.splitReasonJagged)).toBeInTheDocument();
   expect(screen.getByText(/100 Wechsel · 9,0 min · 10,0 g/)).toBeInTheDocument();
   expect(screen.getByLabelText(de.splitColorMethodInterlock)).toBeDisabled();
-  expect(screen.getByLabelText(de.splitInlayDepth)).toHaveValue(0.8);
+  expect(screen.getByLabelText(de.splitInlayDepth)).toHaveValue('0,8');
   expect(screen.getByLabelText(de.splitMergeInverted)).toBeChecked();
   fireEvent.change(screen.getByLabelText(de.splitColorSelection), { target: { value: '2' } });
   fireEvent.change(screen.getByLabelText(de.splitInlayDepth), { target: { value: '1.2' } });
@@ -101,8 +101,8 @@ it('offers interlocking, merging small islands and pins only when the engine can
   await screen.findByText(de.splitRatingYellow);
   expect(screen.queryByLabelText(de.splitKeyDepth)).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText(de.splitColorMethodKeys));
-  expect(screen.getByLabelText(de.splitKeyDepth)).toHaveValue(2);
-  expect(screen.getByLabelText(de.splitKeyClearance)).toHaveValue(0.15);
+  expect(screen.getByLabelText(de.splitKeyDepth)).toHaveValue('2');
+  expect(screen.getByLabelText(de.splitKeyClearance)).toHaveValue('0,15');
   fireEvent.click(screen.getByLabelText(de.splitMergeSmall));
   // Merging changes the islands: the analysis runs again with the limit.
   await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'analyze_colors', args: { mergeBelowMm2: 2 } })));
@@ -179,8 +179,8 @@ it('offers printable colour parts first where the engine has them, with depth, w
   expect(invoke).toHaveBeenCalledWith('splitter_run', expect.objectContaining({ op: 'analyze_colors', args: { mergeBelowMm2: 2 } }));
   expect(screen.getByLabelText(de.splitColorMethodLayer)).toBeChecked();
   expect(screen.queryByLabelText(de.splitLayerLateralClearance)).toBeNull();
-  expect(screen.getByLabelText(de.splitLayerDepth)).toHaveValue(1.2);
-  expect(screen.getByLabelText(de.splitLayerMinWall)).toHaveValue(0.8);
+  expect(screen.getByLabelText(de.splitLayerDepth)).toHaveValue('1,2');
+  expect(screen.getByLabelText(de.splitLayerMinWall)).toHaveValue('0,8');
   expect(screen.getByText(de.splitLayerAmsHint)).toBeInTheDocument();
   // The surface-patch options belong to the other methods.
   expect(screen.queryByLabelText(de.splitInlayDepth)).toBeNull();
@@ -243,7 +243,7 @@ it('gates pocket play by capability, validates it and changes the legend with th
   expect(screen.getByRole('group', { name: de.splitColorMethodLayerLegend })).toBeVisible();
   const side = screen.getByLabelText(de.splitLayerLateralClearance);
   const depth = screen.getByLabelText(de.splitLayerDepthClearance);
-  expect(side).toHaveValue(0); expect(depth).toHaveValue(0);
+  expect(side).toHaveValue('0'); expect(depth).toHaveValue('0');
   fireEvent.change(side, { target: { value: '1.1' } });
   expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
   fireEvent.change(side, { target: { value: '' } });
@@ -286,7 +286,7 @@ it('starts with pegs off, validates three fields and sends them only for layers'
   const diameter = screen.getByLabelText(de.splitPegDiameter);
   const length = screen.getByLabelText(de.splitPegLength);
   const clearance = screen.getByLabelText(de.splitPegClearance);
-  expect(diameter).toHaveValue(3); expect(length).toHaveValue(2); expect(clearance).toHaveValue(0.15);
+  expect(diameter).toHaveValue('3'); expect(length).toHaveValue('2'); expect(clearance).toHaveValue('0,15');
   for (const [field, invalid] of [[diameter, '0.4'], [length, '21'], [clearance, '-0.1']] as const) {
     const old = (field as HTMLInputElement).value;
     fireEvent.change(field, { target: { value: invalid } });
@@ -333,8 +333,8 @@ it('gates rebate controls and defaults capable engines to auto with validated fi
   show(<ColorSplitPanel {...props()} palette={[]} canLayer canLayerClearance canLayerRebate />);
   await screen.findByText(de.splitRatingYellow);
   expect(screen.getByLabelText(de.splitConnection)).toHaveValue('auto');
-  expect(screen.getByLabelText(de.splitLayerLateralClearance)).toHaveValue(0.15);
-  expect(screen.getByLabelText(de.splitRebateLip)).toHaveValue(0.8);
+  expect(screen.getByLabelText(de.splitLayerLateralClearance)).toHaveValue('0,15');
+  expect(screen.getByLabelText(de.splitRebateLip)).toHaveValue('0,8');
   for (const [label, invalid] of [[de.splitRebateLip, '0'], [de.splitRebateWidth, '21'], [de.splitRebateClearance, '0.09']]) {
     const field = screen.getByLabelText(label) as HTMLInputElement;
     const old = field.value;

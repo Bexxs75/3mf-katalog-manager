@@ -17,8 +17,8 @@ it('sends the chosen smart angle and retains colour and area details from the ap
   const p = props();
   show(<PaintPanel {...p} store={store} active simplified={false} sourceTriangles={1} />);
   fireEvent.click(screen.getByRole('radio', { name: de.splitPaintModeSmart }));
-  fireEvent.change(screen.getByRole('spinbutton', { name: de.splitPaintEdgeAngle }), { target: { value: '90' } });
-  expect(screen.getByRole('spinbutton', { name: de.splitPaintEdgeAngle })).toHaveAccessibleDescription(de.splitPaintStepsHint);
+  fireEvent.change(screen.getByRole('textbox', { name: de.splitPaintEdgeAngle }), { target: { value: '90' } });
+  expect(screen.getByRole('textbox', { name: de.splitPaintEdgeAngle })).toHaveAccessibleDescription(de.splitPaintStepsHint);
   act(() => store.fill([2, 2, 0], 0, [0, 0, 1]));
   vi.mocked(invoke).mockResolvedValue({ sessionId: 'paint', files: ['painted.3mf'], result: { warnings: [], objects: [{ objectId: 1, filaments: [{ filament: 2, areaMm2: 20 }] }] } });
   fireEvent.click(screen.getByRole('button', { name: de.splitPaintApply }));

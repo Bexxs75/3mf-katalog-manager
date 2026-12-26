@@ -66,6 +66,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Not in the web version:** **Linux, quitting the app:** the app no longer occasionally crashes while closing (for example with Alt+F4).
 - **Not in the web version:** **Backup of a catalog on a share or drive root (#228).** A backup of a catalog whose folder is the root of a network share or drive can be restored again. If a backup holds models in a network folder that the catalog does not know, the message now says so and what to do.
 - **Not in the web version:** **Slicer reports (#229).** "Also add to the catalog" works again; the report is linked only once its file has arrived and otherwise stays open.
 - **Tags:** the right-click menu now suggests existing tags when adding one, typing lists tags that start with the typed letters first, and built-in tag names such as "Box" or "Tool" are shown with a capital letter.

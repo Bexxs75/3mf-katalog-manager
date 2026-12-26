@@ -700,6 +700,7 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   goTo(de.splitToolColor);
   await screen.findByText(de.splitRatingYellow);
   fireEvent.change(screen.getByLabelText(de.splitInlayDepth), { target: { value: '1.7' } });
+  fireEvent.blur(screen.getByLabelText(de.splitInlayDepth));
   fireEvent.change(screen.getByLabelText(de.splitColorSelection), { target: { value: '2' } });
   fireEvent.click(screen.getByLabelText(de.splitMergeInverted));
   vi.mocked(invoke).mockResolvedValueOnce([{ id: 'printer', name: 'Test printer', bedXMm: 200, bedYMm: 200, bedZMm: 200 }]);
@@ -712,7 +713,7 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   expect(await screen.findByRole('checkbox', { name: /^Teil 1.*12 × 13 × 14 mm.*456/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
   expect(screen.getByRole('heading', { name: de.splitToolFit })).toBeInTheDocument();
-  expect(screen.getByLabelText(de.splitFitMargin)).toHaveValue(6);
+  expect(screen.getByLabelText(de.splitFitMargin)).toHaveValue('6');
   expect(screen.getByLabelText(de.splitFitOrientation)).toHaveValue('fixed');
   goTo(de.splitToolPlane);
   expect(screen.getByLabelText(de.splitPosition)).toHaveValue('27');
@@ -722,7 +723,9 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   goTo(de.splitToolConnectors);
   fireEvent.click(screen.getByLabelText(de.splitConnSizeCustom));
   fireEvent.change(screen.getByLabelText(de.splitConnSize), { target: { value: '3.5' } });
+  fireEvent.blur(screen.getByLabelText(de.splitConnSize));
   fireEvent.change(screen.getByLabelText(de.splitConnAxialClearance), { target: { value: '0.45' } });
+  fireEvent.blur(screen.getByLabelText(de.splitConnAxialClearance));
   vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: 'connectors-session', files: ['connected.3mf'], fileInfo: [{ file: 'connected.3mf', triangles: 789, sizeMm: [15, 16, 17] }], result: { parts: [] } });
   fireEvent.click(screen.getByRole('button', { name: de.splitSetConnectors }));
   expect(await screen.findByText(de.splitWithConnectors)).toBeVisible();
@@ -737,10 +740,10 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   expect(screen.queryByRole('checkbox', { name: /789/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
   expect(screen.getByRole('heading', { name: de.splitToolConnectors })).toBeInTheDocument();
-  expect(screen.getByLabelText(de.splitConnSize)).toHaveValue(3.5);
-  expect(screen.getByLabelText(de.splitConnAxialClearance)).toHaveValue(0.45);
+  expect(screen.getByLabelText(de.splitConnSize)).toHaveValue('3,5');
+  expect(screen.getByLabelText(de.splitConnAxialClearance)).toHaveValue('0,45');
   goTo(de.splitToolColor);
-  expect(screen.getByLabelText(de.splitInlayDepth)).toHaveValue(1.7);
+  expect(screen.getByLabelText(de.splitInlayDepth)).toHaveValue('1,7');
   expect(screen.getByLabelText(de.splitColorSelection)).toHaveValue('2');
   expect(screen.getByLabelText(de.splitMergeInverted)).not.toBeChecked();
   view.unmount();

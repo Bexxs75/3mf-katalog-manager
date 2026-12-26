@@ -18,11 +18,11 @@ it('loads catalog printers, displays bed details and plans numbered faces with p
   await screen.findByText('Round', { selector: 'option' });
   expect(invoke).toHaveBeenCalledWith('list_printers');
   expect(screen.getByText(/Rund Ø 220 mm/)).toHaveTextContent('2 Sperrzonen');
-  expect(screen.getByLabelText(de.splitFitMargin)).toHaveValue(2);
+  expect(screen.getByLabelText(de.splitFitMargin)).toHaveValue('2');
   fireEvent.change(screen.getByLabelText(de.splitFitMargin), { target: { value: '7' } });
   fireEvent.change(screen.getByLabelText(de.splitFitOrientation), { target: { value: 'fixed' } });
   // The part gap is visible, starts at 2 mm and says that 0 mm still keeps 1 mm.
-  expect(screen.getByLabelText(de.splitFitPartGap)).toHaveValue(2);
+  expect(screen.getByLabelText(de.splitFitPartGap)).toHaveValue('2');
   fireEvent.change(screen.getByLabelText(de.splitFitPartGap), { target: { value: '0' } });
   expect(screen.getByLabelText(de.splitFitPartGap)).toHaveAccessibleDescription(de.splitFitPartGapHint.replace('{0}', '1'));
   fireEvent.click(screen.getByRole('button', { name: de.splitShowPlan }));

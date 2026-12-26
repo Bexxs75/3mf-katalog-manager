@@ -3209,6 +3209,7 @@ export interface Translations {
   splitTaskCheckHint: string;
   splitToolUnavailable: string;
   splitToolNeedsModel: string;
+  splitInvalidNumber: string;
   splitAdvanced: string;
   splitModelChip: string;
   splitModelChange: string;
