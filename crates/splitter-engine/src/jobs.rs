@@ -288,7 +288,8 @@ pub(crate) fn cut_plane(
             &mut ProtocolJob { cancel, progress },
         ) {
             Ok(outcome) => {
-                did_cut = true;
+                // A single piece can carry skipped sections without any separation.
+                did_cut |= outcome.pieces.len() > 1;
                 outcome
             }
             Err(GeometryError::NothingToCut) => crate::geometry::CutOutcome {
@@ -296,13 +297,10 @@ pub(crate) fn cut_plane(
                     sides: planes
                         .iter()
                         .map(|p| {
-                            if p.distance(mesh.positions.first().copied().unwrap_or_default())
-                                >= 0.0
-                            {
-                                1
-                            } else {
-                                -1
-                            }
+                            crate::geometry::uncut_side(
+                                p,
+                                mesh.positions.first().copied().unwrap_or_default(),
+                            )
                         })
                         .collect(),
                     mesh,

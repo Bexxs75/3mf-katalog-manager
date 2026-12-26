@@ -279,3 +279,55 @@ fn only_enclosed_skips_a_crossing_section_and_reports_it() {
     assert_eq!(error.message_key, "splitterErrNoEnclosedSection");
     assert_eq!(error.params.get("skipped").map(String::as_str), Some("1"));
 }
+
+#[cfg(feature = "manifold")]
+fn two_cubes(dir: &TestDir) -> std::path::PathBuf {
+    let cube = splitter_testkit::models::cuboid([10.0; 3]);
+    let mut other = cube.clone();
+    for p in &mut other.positions {
+        p[0] += 20.0;
+        p[2] += 10.0;
+    }
+    let input = dir.0.join("cubes.3mf");
+    let doc = Document::from_meshes(&[("Cut", &cube), ("Whole", &other)]).unwrap();
+    std::fs::write(&input, doc.write().unwrap()).unwrap();
+    input
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn limited_cut_groups_the_untouched_cube_with_the_remainder() {
+    let dir = TestDir::new("region-cubes");
+    let data = call(
+        json!({"input": two_cubes(&dir), "outputDir": dir.0.join("out"),
+        "planes": [{"origin": [5,5,5], "normal": [0,0,1],
+                    "region": {"shape": "circle", "radius": 8}}]}),
+    )
+    .unwrap();
+    let result: CutPlaneResult = serde_json::from_value(data).unwrap();
+    assert_eq!(result.parts.len(), 3);
+    let whole = result.parts.iter().find(|p| p.caps.is_empty()).unwrap();
+    let rest = result
+        .parts
+        .iter()
+        .find(|p| !p.caps.is_empty() && p.sides == [-1])
+        .unwrap();
+    assert_eq!(whole.file, rest.file);
+    let doc = Document::read(&std::fs::read(dir.0.join("out").join(&rest.file)).unwrap()).unwrap();
+    assert_eq!(doc.build_objects().unwrap().len(), 2);
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn limited_cut_skipping_every_section_reports_nothing_to_cut_across_objects() {
+    let dir = TestDir::new("region-skipped-cubes");
+    let error = call(
+        json!({"input": two_cubes(&dir), "outputDir": dir.0.join("out"),
+        "planes": [{"origin": [5,5,5], "normal": [0,0,1],
+                    "region": {"shape": "circle", "radius": 3, "onlyEnclosed": true}}]}),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, ErrorKind::NothingToCut);
+    assert_eq!(error.message_key, "splitterErrNoEnclosedSection");
+    assert_eq!(error.params.get("skipped").map(String::as_str), Some("1"));
+}

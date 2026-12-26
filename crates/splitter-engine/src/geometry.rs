@@ -63,6 +63,16 @@ pub struct CutOptions {
     pub separate_pieces: bool,
 }
 
+/// A bounded cut takes only the separated part above the plane. Everything else
+/// stays with the remainder, including branches missed by the region.
+pub(crate) fn uncut_side(plane: &CutPlane, point: [f64; 3]) -> i8 {
+    if plane.region.is_none() && plane.distance(point) >= 0.0 {
+        1
+    } else {
+        -1
+    }
+}
+
 /// One result of a cut.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
@@ -272,14 +282,11 @@ pub mod kernel {
                 };
                 let caps = crate::caps::regions(&piece, &tree, leaf);
                 let mesh = from_kernel(piece.mesh);
-                // A plane that missed this branch: the whole piece lies on one side of it.
                 let centre = centroid(&mesh);
                 let sides = sides
                     .iter()
                     .zip(planes)
-                    .map(|(side, plane)| {
-                        side.unwrap_or(if plane.distance(centre) >= 0.0 { 1 } else { -1 })
-                    })
+                    .map(|(side, plane)| side.unwrap_or_else(|| uncut_side(plane, centre)))
                     .collect();
                 pieces.push(Piece {
                     mesh,
