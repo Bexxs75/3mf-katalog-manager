@@ -155,18 +155,6 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   // "Where to split?": the printer the splitter works with (the first sized one until the fit tool picks another) and the planes it suggests.
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [fitPrinterId, setFitPrinterId] = useState<string | null>(null);
-  const [planeEdited, setPlaneEdited] = useState(false);
-  const [wherePreview, setWherePreview] = useState<PlaneSpec[] | null>(null);
-  const lastSuggestion = useRef<string | null>(null);
-  // Other suggested planes than before are drawn again, even after the straight cut was edited.
-  const showSuggestion = useCallback((planes: PlaneSpec[] | null) => {
-    if (planes) {
-      const key = JSON.stringify(planes);
-      if (lastSuggestion.current !== null && lastSuggestion.current !== key) setPlaneEdited(false);
-      lastSuggestion.current = key;
-    }
-    setWherePreview(planes);
-  }, []);
   // The planes of the AI's open cut proposals: drawn like the user's own until the proposal is settled.
   const [aiPlanes, setAiPlanes] = useState<CutPlane[]>([]);
   const [resultSpread, setResultSpread] = useState(0);
@@ -308,7 +296,6 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
   /** Every change of the plane settings (form or drag in the preview) can be undone. */
   const changeSettings = useCallback((next: PlaneCutSettings) => {
-    setPlaneEdited(true);
     setSettings(previous => {
       if (previous && previous !== next) {
         const h = history.current;
@@ -363,7 +350,6 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const canRegion = engine.status === 'ready' && (engine.info.features ?? []).includes(FEATURE_CUT_REGION);
   const cutPlanes = useMemo(() => (settings && box ? settings.planes.map(p => cutPlaneOf(p, box, canRegion)) : []), [settings, box, canRegion]);
   // A late or refreshed suggestion must not override an edited straight cut.
-  const wherePlanes = useMemo(() => (!planeEdited && wherePreview && box ? wherePreview.map(p => cutPlaneOf(p, box)) : null), [planeEdited, wherePreview, box]);
   const takeOverPlanes = (planes: PlaneSpec[]) => {
     if (!settings || !planes.length) return;
     changeSettings({ ...settings, planes, selectedId: planes[0].id });
@@ -582,7 +568,6 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     ? 'parts' in phase.result && sourcePlanes.current.length > 0
     : tool === 'plane' && !plannedView;
   const onOnly = sidesShown ? (side: Side) => {
-    if (phase.kind !== 'result') setPlaneEdited(true);
     setOnly(side);
   } : undefined;
 
@@ -620,7 +605,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
       // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
       : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} captureRef={previewCapture} />
         : geometry.status === 'ready' && settings && box
-          ? <SplitPreview printerId={fitPrinterId ?? whereTarget?.id} captureRef={previewCapture} meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={aiPlanes.length ? aiPlanes : tool === 'plane' ? (wherePlanes ?? cutPlanes) : []} selected={aiPlanes.length || wherePlanes ? -1 : selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
+          ? <SplitPreview printerId={fitPrinterId ?? whereTarget?.id} captureRef={previewCapture} meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={aiPlanes.length ? aiPlanes : tool === 'plane' ? cutPlanes : []} selected={aiPlanes.length ? -1 : selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
             only={sidesShown ? only : null} onOnly={onOnly}
             paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
               onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />
@@ -691,7 +676,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             disabled={running || !!saving || phase.kind === 'result'} />}
 
           {phase.kind !== 'result' && printers && canDescribe && <WoTeilen fileId={fileId} printer={whereTarget} scope={scope} disabled={running || !!saving || !settings}
-            onPreview={showSuggestion} onApply={takeOverPlanes} currentPlaneIds={settings?.planes.map(p => p.id)} />}
+            onApply={takeOverPlanes} currentPlaneIds={settings?.planes.map(p => p.id)} />}
 
           <div hidden={phase.kind === 'result'}>
             <AiProposalsPanel fileId={fileId} disabled={running || !!saving} onBusy={setOperationBusy} onRun={onAiRun} onResult={acceptResult} onPlanes={setAiPlanes} />

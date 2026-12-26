@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useFormatCount, useT } from '../../i18n/LanguageContext';
 import { describeSplitModel, type DescribeAxis, type DescribeModelResult, type DescribeObject } from '../../lib/api/splitter';
 import { toAppError, type AppError } from '../../lib/errors';
@@ -27,8 +27,6 @@ interface Props {
   scope: number[] | undefined;
   /** Planes are being cut or saved: they cannot be taken over now. */
   disabled?: boolean;
-  /** The ticked planes, to draw them in the preview until they are taken over; null for none. */
-  onPreview?: (planes: PlaneSpec[] | null) => void;
   onApply: (planes: PlaneSpec[]) => void;
   /** Ids of the planes the plane tool holds now; once they differ from the taken-over ones (undo, edit), "taken over" no longer stands. */
   currentPlaneIds?: string[];
@@ -53,7 +51,7 @@ function Status({ ok, children }: { ok: boolean; children: React.ReactNode }) {
  * sizes alone) and says whether it fits the printer's bed. If not, it suggests planes per axis,
  * which the user ticks and takes over into the straight-cut tool; nothing is split before "Split".
  */
-export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply, currentPlaneIds }: Props) {
+export function WoTeilen({ fileId, printer, scope, disabled, onApply, currentPlaneIds }: Props) {
   const t = useT();
   const count = useFormatCount();
   const id = useId();
@@ -96,13 +94,6 @@ export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply,
   const open = choice ?? ((!!summary && !fits) || state.status === 'failed');
   const toggle = () => { saveWhereOpen(!open); setChoice(!open); };
 
-  const previewRef = useRef(onPreview);
-  previewRef.current = onPreview;
-  // The suggestion is drawn only while the card is being looked at: otherwise the preview shows what "Split" cuts.
-  const [looking, setLooking] = useState(false);
-  useEffect(() => { previewRef.current?.(looking && open && !applied && specs.length > 0 && !tooMany ? specs : null); }, [looking, open, specKey, applied, tooMany]);
-  useEffect(() => () => previewRef.current?.(null), []);
-
   const cuts = summary ? planeCount(summary.axes) : 0;
   let line: string;
   let icon: 'check' | 'warning' | 'info' = 'info';
@@ -115,9 +106,7 @@ export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply,
   else { line = cuts ? count(t('splitWhereNoFitCuts'), cuts) : t('splitWhereNoFit'); icon = 'warning'; tone = 'text-[var(--warn)]'; }
 
   return (
-    <section aria-label={t('splitWhereTitle')} className="rounded-[4px] border border-[var(--line)] bg-[var(--panel-2)]"
-      onPointerEnter={() => setLooking(true)} onPointerLeave={() => setLooking(false)} onFocus={() => setLooking(true)}
-      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setLooking(false); }}>
+    <section aria-label={t('splitWhereTitle')} className="rounded-[4px] border border-[var(--line)] bg-[var(--panel-2)]">
       <button type="button" aria-expanded={open} aria-controls={`${id}-panel`} onClick={toggle}
         className={`w-full min-h-9 px-2 flex items-center gap-2 bg-transparent border-0 text-left cursor-pointer text-small text-[var(--ink)] ${focus}`}>
         <span aria-hidden="true" className={`inline-flex flex-none ${tone}`}><Icon name={icon} size={16} /></span>

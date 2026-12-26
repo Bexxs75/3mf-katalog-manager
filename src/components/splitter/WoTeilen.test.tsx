@@ -40,10 +40,9 @@ const printer = { id: 'p1', name: 'Kobra S1' };
 
 function show(extra: Partial<React.ComponentProps<typeof WoTeilen>> = {}) {
   const onApply = vi.fn();
-  const onPreview = vi.fn();
-  const view = render(<LanguageProvider><WoTeilen fileId="7" printer={printer} scope={undefined} onApply={onApply} onPreview={onPreview} {...extra} /></LanguageProvider>);
-  const again = (next: Partial<React.ComponentProps<typeof WoTeilen>> = {}) => view.rerender(<LanguageProvider><WoTeilen fileId="7" printer={printer} scope={undefined} onApply={onApply} onPreview={onPreview} {...extra} {...next} /></LanguageProvider>);
-  return { onApply, onPreview, again };
+  const view = render(<LanguageProvider><WoTeilen fileId="7" printer={printer} scope={undefined} onApply={onApply} {...extra} /></LanguageProvider>);
+  const again = (next: Partial<React.ComponentProps<typeof WoTeilen>> = {}) => view.rerender(<LanguageProvider><WoTeilen fileId="7" printer={printer} scope={undefined} onApply={onApply} {...extra} {...next} /></LanguageProvider>);
+  return { onApply, again };
 }
 const header = () => screen.getByRole('button', { name: new RegExp(de.splitWhereTitle) });
 /** The panel is open and the reset that follows every answer has run: a click before that would be undone by it. */
@@ -126,7 +125,7 @@ describe('WoTeilen', () => {
 
   it('does not fit: opens by itself, says how much is missing in the best position and offers every axis ticked', async () => {
     describe_.mockResolvedValue(tooBig);
-    const { onPreview } = show();
+    show();
     await opened();
     expect(header()).toHaveTextContent(formatCount(de.splitWhereNoFitCuts, 3, 'de'));
     const panel = document.getElementById(header().getAttribute('aria-controls')!)!;
@@ -137,22 +136,6 @@ describe('WoTeilen', () => {
     expect(within(panel).getByRole('checkbox', { name: /Z \(Höhe\): 1 Ebene bei 150,6 mm/ })).toBeChecked();
     expect(panel).toHaveTextContent(de.splitWhereParts.replace('{0}', '6'));
     expect(within(panel).getByRole('button', { name: de.splitWhereApply.replace('{0}', '3') })).toBeEnabled();
-    // The ticked planes are drawn in the preview only while the card is being looked at.
-    expect(onPreview).toHaveBeenLastCalledWith(null);
-    const card = screen.getByRole('region', { name: de.splitWhereTitle });
-    fireEvent.pointerEnter(card);
-    expect(onPreview).toHaveBeenLastCalledWith([
-      { id: 'where-x-200', axis: 'x', position: 200, tilt: 0, tiltDirection: 0 },
-      { id: 'where-x-400', axis: 'x', position: 400, tilt: 0, tiltDirection: 0 },
-      { id: 'where-z-150.6', axis: 'z', position: 150.6, tilt: 0, tiltDirection: 0 },
-    ]);
-    fireEvent.pointerLeave(card);
-    expect(onPreview).toHaveBeenLastCalledWith(null);
-    // Keyboard: focus inside shows it, leaving the card hides it.
-    fireEvent.focus(header());
-    expect(onPreview).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ id: 'where-x-200' })]));
-    fireEvent.blur(header(), { relatedTarget: document.body });
-    expect(onPreview).toHaveBeenLastCalledWith(null);
   });
 
   it('names a turned best position', async () => {
@@ -164,17 +147,13 @@ describe('WoTeilen', () => {
 
   it('unticking an axis changes the count and what is taken over; nothing ticked disables taking over', async () => {
     describe_.mockResolvedValue(tooBig);
-    const { onApply, onPreview } = show();
+    const { onApply } = show();
     await opened();
-    fireEvent.pointerEnter(screen.getByRole('region', { name: de.splitWhereTitle }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Z \(Höhe\)/ }));
     const apply = screen.getByRole('button', { name: de.splitWhereApply.replace('{0}', '2') });
-    expect(onPreview).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'where-x-200' }), expect.objectContaining({ id: 'where-x-400' })]);
     fireEvent.click(apply);
     expect(onApply).toHaveBeenCalledWith([expect.objectContaining({ axis: 'x', position: 200 }), expect.objectContaining({ axis: 'x', position: 400 })]);
     expect(screen.getByText(formatCount(de.splitWhereApplied, 2, 'de'))).toBeInTheDocument();
-    // After taking over, the preview of the suggestion is gone, and ticking again offers it anew.
-    expect(onPreview).toHaveBeenLastCalledWith(null);
     fireEvent.click(screen.getByRole('checkbox', { name: /X \(Breite\)/ }));
     expect(screen.getByText(de.splitWhereNothing)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: de.splitWhereApply.replace('{0}', '0') })).toBeDisabled();
@@ -200,7 +179,6 @@ describe('WoTeilen', () => {
     fireEvent.click(header());
     expect(header()).toHaveAttribute('aria-expanded', 'false');
     expect(localStorage.getItem('3mf-katalog-split-where-open')).toBe('closed');
-    expect(first.onPreview).toHaveBeenLastCalledWith(null);
     first.again({ fileId: '8' });
     await waitFor(() => expect(describe_).toHaveBeenCalledWith('8', 'p1'));
     // A freshly opened splitter reads the same choice.
@@ -289,11 +267,10 @@ describe('WoTeilen', () => {
   it('refuses to take over more planes than the plane tool carries', async () => {
     const planes = Array.from({ length: 17 }, (_, i) => plane(0, 10 + i * 5));
     describe_.mockResolvedValue({ ...tooBig, suggestions: [{ objectId: 1, axis: 'x', extentMm: 600, limitMm: 30, planes, complete: false }] });
-    const { onPreview } = show();
+    show();
     await opened();
     expect(screen.getByText(de.splitWhereTooMany.replace('{0}', '16'))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ebenen übernehmen/ })).toBeDisabled();
-    expect(onPreview).toHaveBeenLastCalledWith(null);
     expect(screen.getByText(de.splitWhereAxisIncomplete)).toBeInTheDocument();
   });
 });

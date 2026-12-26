@@ -83,7 +83,7 @@ it('no_loaded_spool_falls_back_to_model_palette_with_hint', async () => {
   show(<PaintPanel {...props()} store={store} active simplified={false} sourceTriangles={1} />);
   expect(await screen.findByText(de.splitPaintNoSpools)).toBeInTheDocument();
   expect(store.slots).toEqual(before);
-  expect(invoke).toHaveBeenCalledWith('splitter_ai_set_palette', { printerId: null, slots: [] });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('splitter_ai_set_palette', { printerId: null, slots: [] }));
   // No printer at all: the same hint, the model's colours.
   manager([], []);
   show(<PaintPanel {...props()} store={paintStore()} active simplified={false} sourceTriangles={1} />);

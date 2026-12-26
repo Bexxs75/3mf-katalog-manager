@@ -179,7 +179,7 @@ describe('SplitterWorkspace', () => {
     expect(screen.queryByRole('button', { name: de.splitCancel })).toBeNull();
   });
 
-  it('"Where to split?" measures with the first sized printer, draws the suggestion and takes it over into the straight cut', async () => {
+  it('"Where to split?" measures with the first sized printer, takes the suggestion over into the straight cut', async () => {
     vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, features: ['cut_region'], commands: ['ping', 'cut_plane', 'describe_model'] });
     vi.mocked(invoke).mockImplementation(async command => (command === 'list_printers'
       ? [{ id: 'empty', name: 'Unsized' }, { id: 'p1', name: 'Kobra S1', bedXMm: 256, bedYMm: 256, bedZMm: 256 }] : new ArrayBuffer(8)));
@@ -193,12 +193,9 @@ describe('SplitterWorkspace', () => {
     const card = await screen.findByRole('region', { name: de.splitWhereTitle });
     expect(splitter.describeSplitModel).toHaveBeenCalledWith('7', 'p1');
     await waitFor(() => expect(within(card).getByRole('button', { name: new RegExp(de.splitWhereTitle) })).toHaveAttribute('aria-expanded', 'true'));
-    // Suggested, not yet taken over: while the card is looked at, the preview shows it; away from it, what "Split" would cut.
-    const suggested = [{ origin: [10, 5, 20], normal: [1, 0, 0] }];
+    // Suggested, not yet taken over: the preview keeps showing what "Split" would cut.
     await waitFor(() => expect(within(card).getByRole('button', { name: de.splitWhereApply.replace('{0}', '1') })).toBeEnabled());
-    expect(planesOf()).not.toEqual(suggested);
-    fireEvent.pointerEnter(card);
-    await waitFor(() => expect(planesOf()).toEqual([{ origin: [10, 5, 20], normal: [1, 0, 0] }]));
+    expect(planesOf()).not.toEqual([{ origin: [10, 5, 20], normal: [1, 0, 0] }]);
     goTo(de.splitToolPlane);
     fireEvent.change(screen.getByLabelText(de.splitPosition), { target: { value: '30' } });
     expect(planesOf()).toEqual([{ origin: [10, 5, 30], normal: [0, 0, 1] }]);
@@ -214,30 +211,6 @@ describe('SplitterWorkspace', () => {
     expect(screen.getByLabelText(de.splitAxisX)).toBeChecked();
     // Taking over cuts nothing.
     expect(splitter.cutPlane).not.toHaveBeenCalled();
-  });
-
-  it('"Where to split?" draws a different suggestion again after the straight cut was edited', async () => {
-    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, commands: ['ping', 'cut_plane', 'describe_model'] });
-    vi.mocked(invoke).mockImplementation(async command => (command === 'list_printers'
-      ? [{ id: 'p1', name: 'Kobra S1', bedXMm: 256, bedYMm: 256, bedZMm: 256 }] : new ArrayBuffer(8)));
-    const object = { objectId: 1, triangles: 6, bboxMin: [0, 0, 0] as [number, number, number], bboxMax: [20, 10, 40] as [number, number, number], sizeMm: [20, 10, 40] as [number, number, number], bodies: 1, watertight: true, filaments: [], fit: { fits: false, overshootMm: 4, bestUp: 'z' as const } };
-    vi.mocked(splitter.describeSplitModel).mockReset().mockResolvedValue({
-      objectCount: 1, complete: true, objectsSkipped: 0, triangles: 6, sizeMm: [20, 10, 40], bodies: 1, watertight: true, filaments: [],
-      fit: { fitsAsIs: false, usableMm: [10, 10, 30], notFitting: [1] }, objects: [object],
-      suggestions: [
-        { objectId: 1, axis: 'x', extentMm: 20, limitMm: 10, planes: [{ origin: [10, 5, 20], normal: [1, 0, 0] }], complete: true },
-        { objectId: 1, axis: 'z', extentMm: 40, limitMm: 30, planes: [{ origin: [10, 5, 25], normal: [0, 0, 1] }], complete: true },
-      ],
-    });
-    open();
-    const card = await screen.findByRole('region', { name: de.splitWhereTitle });
-    fireEvent.pointerEnter(card);
-    await waitFor(() => expect(planesOf()).toHaveLength(2));
-    goTo(de.splitToolPlane);
-    fireEvent.change(screen.getByLabelText(de.splitPosition), { target: { value: '30' } });
-    expect(planesOf()).toEqual([{ origin: [10, 5, 30], normal: [0, 0, 1] }]);
-    fireEvent.click(within(card).getAllByRole('checkbox')[0]);
-    await waitFor(() => expect(planesOf()).toEqual([{ origin: [10, 5, 25], normal: [0, 0, 1] }]));
   });
 
   it('undoes and redoes changes of the plane from the 3D view', async () => {
