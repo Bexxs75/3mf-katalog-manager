@@ -5,6 +5,8 @@ mod commands;
 mod printer_sync;
 pub use katalog_core::db;
 pub mod diagnostics;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+mod exit_teardown;
 pub use katalog_core::filament_check;
 pub use katalog_core::geometry;
 mod linux_menu;
@@ -169,6 +171,8 @@ where
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    exit_teardown::skip_library_teardown();
     let context = tauri::generate_context!();
     testbuild::init(&context.config().identifier);
     // A slicer reports a sliced file (`--report-sliced <file>`): leave a ticket in the inbox and end.
