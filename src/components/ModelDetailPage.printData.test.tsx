@@ -71,9 +71,9 @@ it.each([['resin', false], ['filament', true], ['both', true]] as const)('with %
   const filamentCheck: FilamentCheck = { fileId: 'model-1', status: 'ok', needs: [] };
   check.value = { checks: new Map([['model-1', filamentCheck]]), error: false };
   const model = makeModelFile({ path: '/c/a.3mf', sliceInfo: slice, printInfo: info, costEstimate: { totalCost: 4.5, hasUnpricedFilaments: false } });
-  render(<LanguageProvider><PrintTechnologyProvider><ModelDetailPage {...props} model={model} /></PrintTechnologyProvider></LanguageProvider>);
+  // Inside act, so that the answer about the technology has been applied when the lines are looked for.
+  await act(async () => { render(<LanguageProvider><PrintTechnologyProvider><ModelDetailPage {...props} model={model} /></PrintTechnologyProvider></LanguageProvider>); });
   await vi.waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith('get_print_technology'));
-  await act(async () => {});
   expect(!!screen.queryByText(de.filamentCheckHeading)).toBe(shown);
   expect(!!screen.queryByText(de.metaCostEstimate)).toBe(shown);
   // The usage read from the file is data of the file, not of the stock, and stays.

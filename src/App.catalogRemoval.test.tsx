@@ -146,8 +146,10 @@ it('asks again for the pictures of the remaining cards once the reload after a r
   fireEvent.click(screen.getByText('Aus Katalog entfernen'));
   fireEvent.click(screen.getByText('Entfernen'));
   await waitFor(() => expect(screen.queryAllByText('M1.stl')).toHaveLength(0));
+  // The old pictures of the two remaining cards are still there right after the removal: wait for the
+  // failed requests first, then for the pictures that come back after them.
+  await waitFor(() => expect(failures).toBe(3), { timeout: 4000 });
   await waitFor(() => expect(thumbs()).toEqual(['data:thumb-2', 'data:thumb-3']), { timeout: 4000 });
-  expect(failures).toBe(3);
 }, 8000);
 
 it.each([['grid', 'menu', 3], ['groupedGrid', 'menu', 3], ['grid', 'bulk', 3], ['groupedGrid', 'bulk', 3], ['grid', 'menu', 130], ['groupedGrid', 'bulk', 130]] as const)('keeps the preview images of the other cards after removing a model (issue #103, %s, %s, %i models)', async (view, way, n) => {

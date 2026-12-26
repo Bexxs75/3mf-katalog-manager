@@ -160,7 +160,8 @@ describe('preview and apply', () => {
     await waitFor(() => expect(step()).toBe('running'));
     const bar = screen.getByRole('progressbar');
     expect(bar.getAttribute('aria-valuemax')).toBe('3');
-    expect(bar.getAttribute('aria-valuenow')).toBe('2');
+    // The first block's progress arrives after the step has changed to running.
+    await waitFor(() => expect(bar.getAttribute('aria-valuenow')).toBe('2'));
     expect(screen.getByRole('status').textContent).toBe(de.diskApplyRunning.replace('{done}', '2').replace('{total}', '3'));
     expect(api.start).toHaveBeenCalledWith('tok', false);
     release();

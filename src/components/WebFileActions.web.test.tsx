@@ -269,7 +269,8 @@ it('asks for the password only for the first permanent delete of a sign-in', asy
   fireEvent.change(screen.getByLabelText('Passwort zur Bestätigung'), { target: { value: 'secret' } });
   await confirm('Endgültig löschen');
   fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
-  expect(screen.queryByLabelText('Passwort zur Bestätigung')).toBeNull();
+  // The server is asked whether it still remembers the password; the field is there until it has answered.
+  await waitFor(() => expect(screen.queryByLabelText('Passwort zur Bestätigung')).toBeNull());
   await confirm('Endgültig löschen');
   expect(calls[1]).toEqual({ command: 'delete_file_permanently', args: { fileId: '7', confirm: true } });
 });

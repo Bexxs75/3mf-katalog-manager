@@ -336,9 +336,10 @@ describe('catalog disk sync', () => {
     fireEvent.click(screen.getByRole('button', { name: dictionary.diskSyncApply }));
     await waitFor(() => expect(screen.queryByRole('button', { name: dictionary.diskSyncApply })).toBeNull());
     // The toast is set a microtask after the dialog's apply button disappears, so wait for it.
-    const result = await screen.findByRole(allFailed ? 'dialog' : 'status');
-    // With every file failing the result is the dialog, which is already there before its text changes.
-    await waitFor(() => expect(result).toHaveTextContent(dictionary.diskSyncUnreadable.one.replace('{count}', '1')));
+    // Looked up again each time: with every file failing the result is a dialog, and one is there before the result.
+    const role = allFailed ? 'dialog' : 'status';
+    await waitFor(() => expect(screen.getByRole(role)).toHaveTextContent(dictionary.diskSyncUnreadable.one.replace('{count}', '1')));
+    const result = screen.getByRole(role);
     expect(result).toHaveTextContent('/models/broken.3mf');
     if (allFailed) {
       expect(screen.queryByRole('status')).toBeNull();

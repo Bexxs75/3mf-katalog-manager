@@ -127,12 +127,14 @@ describe('CompanionWebSection', () => {
       fireEvent.click(await screen.findByRole('button', { name: /„Anleitung\.pdf“ entfernen/ }));
       await waitFor(() => expect(api.remove).toHaveBeenCalledWith('2'));
       expect(await screen.findByText(/wurde in den Papierkorb gelegt/)).toBeTruthy();
-      expect(screen.queryByText('Anleitung.pdf')).toBeNull();
+      await waitFor(() => expect(screen.queryByText('Anleitung.pdf')).toBeNull());
+      // Undo does nothing while the removal and its reload are still running.
+      await waitFor(() => expect(screen.getByRole('button', { name: /Hinzufügen/ })).toBeEnabled());
       fireEvent.click(screen.getByRole('button', { name: 'Rückgängig' }));
       await waitFor(() => expect(api.restore).toHaveBeenCalledWith('2'));
       expect(await screen.findByText(/wurde wiederhergestellt/)).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Rückgängig' })).toBeNull();
-      expect(api.list).toHaveBeenCalledTimes(3);
+      await waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
     });
 
     it('moves the focus to the heading after a removal, because the used button is gone', async () => {
@@ -165,7 +167,9 @@ describe('CompanionWebSection', () => {
       show();
       fireEvent.click(await screen.findByRole('button', { name: /„Anleitung\.pdf“ entfernen/ }));
       expect((await screen.findByRole('alert')).textContent).toContain('kann nicht entfernt werden');
-      fireEvent.click(await screen.findByRole('button', { name: /alt\.pdf wiederherstellen/ }));
+      const restore = await screen.findByRole('button', { name: /alt\.pdf wiederherstellen/ });
+      await waitFor(() => expect(restore).toBeEnabled());
+      fireEvent.click(restore);
       await waitFor(() => expect(screen.getAllByRole('alert').some((a) => a.textContent?.includes('Wiederherstellen nicht möglich'))).toBe(true));
       expect(screen.getByText('Anleitung.pdf')).toBeTruthy();
     });

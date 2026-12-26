@@ -48,7 +48,7 @@ it('offers remove-and-block in the web build and sends the block through the web
   fireEvent.click(await screen.findByRole('menuitem', { name: de.autoTagRemoveAndBlock }, { timeout: 5000 }));
   await waitFor(() => expect(calls.find(c => c.command === 'block_auto_tag')?.args).toEqual({ tag: 'miniatur' }));
   expect(calls.find(c => c.command === 'list_suggested_auto_tags')?.args).toEqual({ fileId: 'model-1' });
-  expect(onRemoveTag).toHaveBeenCalledWith('miniatur');
+  await waitFor(() => expect(onRemoveTag).toHaveBeenCalledWith('miniatur'));
 });
 
 it('shows no remove control and requests no suggestions for a read-only session', async () => {

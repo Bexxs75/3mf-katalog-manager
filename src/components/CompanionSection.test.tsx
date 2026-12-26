@@ -115,7 +115,7 @@ describe('CompanionSection', () => {
     expect(invokeMock).toHaveBeenCalledWith('add_companion', { fileId: 'model-1', sourcePath: '/home/u/b.pdf' });
     expect(calls('list_companions').length).toBeGreaterThanOrEqual(2);
     expect(await screen.findByRole('heading', { name: 'Begleitdateien (2)' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Hinzufügen …' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hinzufügen …' })).toHaveFocus());
   });
 
   it('does nothing when the file dialog is cancelled', async () => {
@@ -191,7 +191,7 @@ describe('CompanionSection', () => {
     expect(await screen.findByText('„Anleitung.pdf“ wurde in den Papierkorb gelegt.')).toBeVisible();
     expect(invokeMock).toHaveBeenCalledWith('remove_companion', { companionId: 'c1' });
     await waitFor(() => expect(screen.queryByText('Anleitung.pdf')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Hinzufügen …' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hinzufügen …' })).toHaveFocus());
   });
 
   it('opens with the default program and shows the container block as a message', async () => {
@@ -305,12 +305,16 @@ describe('restoring removed companions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Weitere Aktionen für Anleitung.pdf' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Entfernen' }));
     const status = await screen.findByRole('status');
-    fireEvent.click(within(status).getByRole('button', { name: 'Rückgängig' }));
+    const undo = within(status).getByRole('button', { name: 'Rückgängig' });
+    // Undo does nothing while the removal and its reload are still running.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hinzufügen …' })).not.toHaveAttribute('aria-disabled'));
+    await waitFor(() => expect(undo).toBeEnabled());
+    fireEvent.click(undo);
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('restore_companion', { companionId: 'c1' }));
     expect(await screen.findByText('„Anleitung.pdf“ wurde wiederhergestellt.')).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Begleitdateien (3)' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Rückgängig' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Hinzufügen …' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hinzufügen …' })).toHaveFocus());
   });
 
   it('removes the "Rückgängig" button after 15 seconds but keeps the text', async () => {
@@ -338,7 +342,11 @@ describe('restoring removed companions', () => {
     await screen.findByText('Anleitung.pdf');
     fireEvent.click(screen.getByRole('button', { name: 'Weitere Aktionen für Anleitung.pdf' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Entfernen' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Rückgängig' }));
+    const undo = await screen.findByRole('button', { name: 'Rückgängig' });
+    // Undo does nothing while the removal and its reload are still running.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hinzufügen …' })).not.toHaveAttribute('aria-disabled'));
+    await waitFor(() => expect(undo).toBeEnabled());
+    fireEvent.click(undo);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Wiederherstellen nicht möglich:');
     expect(alert).toHaveTextContent('Das Modell liegt im Papierkorb.');
@@ -396,7 +404,7 @@ describe('restoring removed companions', () => {
     expect(await screen.findByText('„Foto-1.jpg“ wurde wiederhergestellt.')).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Begleitdateien (2)' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Entfernt/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Hinzufügen …' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hinzufügen …' })).toHaveFocus());
   });
 
   it('shows the backend reason when restoring from the list fails', async () => {

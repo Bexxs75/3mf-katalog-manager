@@ -64,7 +64,7 @@ describe.each(['compact', 'comfort'])('tag chips in the %s detail panel', (densi
     const { onRemoveTag } = renderPanel(density);
     const button = await screen.findByRole('button', { name: de.chipRemove.replace('{label}', 'miniatur') });
     fireEvent.click(button);
-    expect(onRemoveTag).toHaveBeenCalledWith('miniatur');
+    await waitFor(() => expect(onRemoveTag).toHaveBeenCalledWith('miniatur'));
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
@@ -72,7 +72,7 @@ describe.each(['compact', 'comfort'])('tag chips in the %s detail panel', (densi
     const { onRemoveTag } = renderPanel(density);
     fireEvent.click(await removeAuto());
     fireEvent.click(await screen.findByRole('menuitem', { name: de.autoTagRemoveOnly }, { timeout: 5000 }));
-    expect(onRemoveTag).toHaveBeenCalledWith('miniatur');
+    await waitFor(() => expect(onRemoveTag).toHaveBeenCalledWith('miniatur'));
     expect(api.blockAutoTag).not.toHaveBeenCalled();
     expect(screen.queryByRole('menu')).toBeNull();
   });
@@ -82,7 +82,7 @@ describe.each(['compact', 'comfort'])('tag chips in the %s detail panel', (densi
     fireEvent.click(await removeAuto());
     fireEvent.click(await screen.findByRole('menuitem', { name: de.autoTagRemoveAndBlock }, { timeout: 5000 }));
     await waitFor(() => expect(api.blockAutoTag).toHaveBeenCalledWith('miniatur'));
-    expect(onRemoveTag).toHaveBeenCalledWith('miniatur');
+    await waitFor(() => expect(onRemoveTag).toHaveBeenCalledWith('miniatur'));
     const status = await screen.findByRole('status');
     await waitFor(() => expect(status).toHaveTextContent('„#Miniatur“ wird nicht mehr automatisch vergeben.'));
     const undo = within(status).getByRole('button', { name: de.undoButton });
@@ -90,7 +90,7 @@ describe.each(['compact', 'comfort'])('tag chips in the %s detail panel', (densi
 
     fireEvent.click(undo);
     await waitFor(() => expect(api.unblockAutoTag).toHaveBeenCalledWith('miniatur'));
-    expect(onAddTag).toHaveBeenCalledWith('miniatur');
+    await waitFor(() => expect(onAddTag).toHaveBeenCalledWith('miniatur'));
     await waitFor(() => expect(status).toHaveTextContent('Sperre für „#Miniatur“ aufgehoben'));
     expect(within(status).queryByRole('button')).toBeNull();
     expect(status).toHaveFocus();
@@ -156,6 +156,6 @@ it('offers the same menu on the full detail page', async () => {
   fireEvent.click(await removeAuto());
   fireEvent.click(await screen.findByRole('menuitem', { name: de.autoTagRemoveAndBlock }, { timeout: 5000 }));
   await waitFor(() => expect(api.blockAutoTag).toHaveBeenCalledWith('miniatur'));
-  expect(onRemoveTag).toHaveBeenCalledWith('miniatur');
+  await waitFor(() => expect(onRemoveTag).toHaveBeenCalledWith('miniatur'));
   expect(screen.getByRole('button', { name: de.chipRemove.replace('{label}', 'mein-projekt') })).not.toHaveAttribute('aria-haspopup');
 });

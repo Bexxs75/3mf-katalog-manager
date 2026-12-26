@@ -116,6 +116,7 @@ it('keeps switch focus during and after a pending save', async () => {
   expect(toggle).toHaveAttribute('aria-disabled', 'true');
   expect(toggle).toBeEnabled();
   expect(document.activeElement).toBe(toggle);
+  await waitFor(() => expect(api.setUpdateChannel).toHaveBeenCalledTimes(1));
   fireEvent.click(toggle);
   fireEvent.keyDown(toggle, { key: 'Enter' });
   expect(api.setUpdateChannel).toHaveBeenCalledTimes(1);

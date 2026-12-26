@@ -1803,8 +1803,23 @@ mod tests {
         )
         .await;
         assert_eq!(r.calls.load(Ordering::SeqCst), 1);
-        // The gap counts from when a run begins, which is before its lookup gets a thread.
+        // The gap counts from when a run begins, which is before its lookup gets a thread: the lookup's
+        // own start time comes late on a busy machine. Note every run's beginning.
         let first_run = t.live.last_run.lock().unwrap().unwrap();
+        let runs = Arc::new(std::sync::Mutex::new(vec![first_run]));
+        let (live, seen) = (t.live.clone(), runs.clone());
+        let watcher = tokio::spawn(async move {
+            loop {
+                let last = live.last_run.lock().unwrap().unwrap();
+                {
+                    let mut seen = seen.lock().unwrap();
+                    if seen.last() != Some(&last) {
+                        seen.push(last);
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
         // The loop task is parked; wake it twice. Both permits collapse into one run.
         t.live.wake.notify_one();
         t.live.wake.notify_one();
@@ -1816,10 +1831,11 @@ mod tests {
             "exactly one follow-up run: {}",
             starts.len()
         );
+        let begun = runs.lock().unwrap().clone();
         assert!(
-            starts[1].duration_since(first_run) >= gap,
+            begun[1].duration_since(begun[0]) >= gap,
             "follow-up came before the minimum gap: {:?}",
-            starts[1].duration_since(first_run)
+            begun[1].duration_since(begun[0])
         );
         // A notification stored while that run was going is served later, again after the gap.
         t.live.wake.notify_one();
@@ -1828,7 +1844,8 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         let starts = r.starts.lock().unwrap().clone();
         assert!(starts.len() <= 4, "{}", starts.len());
-        for w in starts.windows(2) {
+        watcher.abort();
+        for w in runs.lock().unwrap().windows(2) {
             assert!(
                 w[1].duration_since(w[0]) >= gap - Duration::from_millis(20),
                 "two runs closer than the gap"

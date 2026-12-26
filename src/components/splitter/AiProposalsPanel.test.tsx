@@ -105,7 +105,7 @@ describe('AiProposalsPanel', () => {
     const p = open();
     fireEvent.click(await screen.findByRole('button', { name: de.aiProposalApprove }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('splitter_ai_approve', expect.objectContaining({ proposalId: 'p1' })));
-    expect(p.onBusy).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(p.onBusy).toHaveBeenLastCalledWith(false));
   });
 
   it('tells the window which proposal runs, so its cancel reaches that run', async () => {

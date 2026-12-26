@@ -58,5 +58,5 @@ it('shows the duplicates in place of the catalog list, without the filter bar, a
   await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith('delete_files', { fileIds: ['copy'] }));
   await waitFor(() => expect(screen.getByText(de.dvEmpty)).toBeInTheDocument());
   expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'delete_files')).toHaveLength(1);
-  expect(screen.getByRole('status')).toHaveTextContent('1 Modell in den Papierkorb gelegt');
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 Modell in den Papierkorb gelegt'));
 });

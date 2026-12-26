@@ -94,8 +94,8 @@ describe('settings', () => {
     setup.enabled = false;
     wrap(<SlicerReportSettings />);
     const toggle = await screen.findByRole('switch');
+    expect(await screen.findByText(/Die Meldung ist aus/)).toBeInTheDocument();
     expect(toggle).not.toBeChecked();
-    expect(screen.getByText(/Die Meldung ist aus/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Befehlszeile für PrusaSlicer')).toBeNull();
     fireEvent.click(toggle);
     await waitFor(() => expect(calls('set_slicer_report_enabled')[0][1]).toEqual({ enabled: true }));
@@ -183,7 +183,7 @@ describe('notice and inbox', () => {
     wrap(<Harness />);
     fireEvent.click(await screen.findByRole('button', { name: 'open' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Vorschlag: Vase.3mf (unsicher)');
+    await waitFor(() => expect(dialog).toHaveTextContent('Vorschlag: Vase.3mf (unsicher)'));
     expect(dialog).toHaveTextContent('Kein passendes Modell gefunden. Wähle eines aus.');
     const items = within(dialog).getAllByRole('listitem').filter(li => li.hasAttribute('data-sr-report'));
     expect(within(items[1]).queryByRole('button', { name: 'Zuordnen' })).toBeNull();
@@ -237,7 +237,7 @@ describe('notice and inbox', () => {
     wrap(<Harness />);
     fireEvent.click(await screen.findByRole('button', { name: 'open' }));
     const dialog = await screen.findByRole('dialog');
-    const items = within(dialog).getAllByRole('listitem').filter(li => li.hasAttribute('data-sr-report'));
+    const items = (await within(dialog).findAllByRole('listitem')).filter(li => li.hasAttribute('data-sr-report'));
     expect(items[0]).toHaveTextContent('Testmeldung');
     expect(within(items[0]).queryByRole('button', { name: 'Zuordnen' })).toBeNull();
     fireEvent.click(within(items[0]).getByRole('button', { name: 'Verwerfen' }));
@@ -260,7 +260,7 @@ describe('notice and inbox', () => {
     wrap(<Harness />);
     fireEvent.click(await screen.findByRole('button', { name: 'open' }));
     expect(await screen.findByText('Keine neuen Slicer-Dateien', { selector: 'div' })).toBeInTheDocument();
-    expect(screen.getByText(/Zuletzt bearbeitet \(1\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Zuletzt bearbeitet \(1\)/)).toBeInTheDocument();
     expect(screen.getByText(/zugeordnet: Box.3mf/)).toBeInTheDocument();
   });
 });

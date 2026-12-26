@@ -1858,15 +1858,19 @@ mod tests {
         }
         set_printer_link_enabled(&conn, true).unwrap();
         let db = Mutex::new(conn);
-        // The slow printer needs its whole time limit; the fast one is done long before.
-        let make: Box<LinkMaker> = Box::new(|_kind: &str, address: &str, _key: Option<&ApiKey>| {
-            let link = crate::printer_link::moonraker::MoonrakerLink::new_with_timeout(
-                address,
-                AddressPolicy::TEST,
-                Duration::from_millis(700),
-            );
-            Ok(Box::new(link) as Box<dyn PrinterLink>)
-        });
+        // The slow printer needs its whole time limit; the fast one is done long before. The limit is
+        // wide so that a busy machine cannot let it run out before the fast result has been seen.
+        let slow_address = slow.address();
+        let make: Box<LinkMaker> =
+            Box::new(move |_kind: &str, address: &str, _key: Option<&ApiKey>| {
+                let limit = if address == slow_address { 5000 } else { 700 };
+                let link = crate::printer_link::moonraker::MoonrakerLink::new_with_timeout(
+                    address,
+                    AddressPolicy::TEST,
+                    Duration::from_millis(limit),
+                );
+                Ok(Box::new(link) as Box<dyn PrinterLink>)
+            });
         // Set to whether the slow printer was still without a result when the fast one had its own.
         let fast_done = std::sync::Arc::new(Mutex::new(None::<bool>));
         let started = Instant::now();

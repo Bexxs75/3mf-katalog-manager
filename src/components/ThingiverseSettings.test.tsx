@@ -74,7 +74,7 @@ describe('ThingiverseSettings', () => {
     fireEvent.click(await screen.findByRole('switch'));
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(api.setThingiverseEnabled).toHaveBeenCalledWith(false));
-    expect(onEnabledChange).toHaveBeenCalledWith(false);
+    await waitFor(() => expect(onEnabledChange).toHaveBeenCalledWith(false));
   });
 
   it('checks and saves a key, empties the field and shows only the mask afterwards', async () => {

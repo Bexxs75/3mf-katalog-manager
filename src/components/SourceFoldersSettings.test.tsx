@@ -91,6 +91,7 @@ describe('SourceFoldersSettings', () => {
     fireEvent.click(box);
     await waitFor(() => expect(box).toHaveAttribute('aria-checked', 'true'));
     expect(api.setSourceCheckOnStart).toHaveBeenLastCalledWith(true);
+    await waitFor(() => expect(box).not.toHaveAttribute('aria-busy'));
     fireEvent.click(box);
     await waitFor(() => expect(box).toHaveAttribute('aria-checked', 'false'));
     expect(api.setSourceCheckOnStart).toHaveBeenLastCalledWith(false);

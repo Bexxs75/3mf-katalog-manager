@@ -92,6 +92,8 @@ it('turns kind and fit into the engine settings', async () => {
   fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${de.splitConnKindRim}$`) }));
   fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${de.splitConnFitLoose}$`) }));
   expect(screen.queryByLabelText(de.splitConnShape)).toBeNull();
+  // Disabled while the first run is still being processed.
+  await waitFor(() => expect(setButton()).toBeEnabled());
   fireEvent.click(setButton());
   await waitFor(() => expect(calls('add_connectors')).toHaveLength(2));
   expect(calls('add_connectors')[1].args).toMatchObject({ spec: { shape: 'none' }, rim: { widthMm: 1.5, heightMm: 2, edgeDistanceMm: 1.5, clearanceMm: 0.3, axialClearanceMm: 0.3 } });
@@ -108,6 +110,8 @@ it('connects all faces of all parts in one run and keeps every part', async () =
   expect(args.pairs).toEqual([{ capA: 'ab', capB: 'ba' }, { capA: 'bc', capB: 'cb' }]);
   fireEvent.click(screen.getByLabelText(/Schnittfläche 1 · 9 cm²/));
   expect(screen.getByText(/1 von 2 Schnittflächen ausgewählt/)).toBeInTheDocument();
+  // Disabled while the first run is still being processed.
+  await waitFor(() => expect(setButton()).toBeEnabled());
   fireEvent.click(setButton());
   await waitFor(() => expect(calls('add_connectors')).toHaveLength(2));
   const second = calls('add_connectors')[1].args as typeof args;
