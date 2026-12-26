@@ -730,13 +730,17 @@ fn a_job_reads_its_copy_while_the_original_is_rewritten() {
         let (file, stop) = (file.clone(), Arc::clone(&stop));
         thread::spawn(move || {
             let mut n = 2u8;
-            while !stop.load(Ordering::SeqCst) {
+            // At least one rewrite, even if this thread only starts after the reads are done.
+            loop {
                 // Save-by-rename, as editors and slicers do, and in-place writes alike.
                 let tmp = file.with_extension("tmp");
                 std::fs::write(&tmp, vec![n; 64 * 1024]).unwrap();
                 std::fs::rename(&tmp, &file).unwrap();
                 std::fs::write(&file, vec![n.wrapping_add(1); 32 * 1024]).unwrap();
                 n = n.wrapping_add(2).max(2);
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
             }
         })
     };

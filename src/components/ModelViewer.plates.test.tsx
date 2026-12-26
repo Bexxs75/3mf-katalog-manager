@@ -320,11 +320,12 @@ it('shares a box of given height with the plate bar and tells its caller how loa
   // The surface itself must not take the whole height, or the plate bar would lie outside the box.
   expect(container.querySelector('[data-viewer-surface]')).not.toHaveClass('h-full');
   expect(container.querySelector('[data-viewer-surface]')!.parentElement).toHaveClass('h-full', 'min-h-0');
-  expect(onStatus.mock.calls.map(([id, status]) => [id, status])).toEqual([['one', 'loading'], ['one', 'ready']]);
+  // onStatus is reported from an effect, which may run after the element appears.
+  await waitFor(() => expect(onStatus.mock.calls.map(([id, status]) => [id, status])).toEqual([['one', 'loading'], ['one', 'ready']]));
   onStatus.mockClear();
   vi.mocked(invoke).mockRejectedValue({code: 'notFound', message: 'x', expected: true});
   rerender(view('two'));
   await screen.findByRole('alert');
+  await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('two', 'error', expect.objectContaining({code: 'notFound'})));
   expect(onStatus.mock.calls[0].slice(0, 2)).toEqual(['two', 'loading']);
-  expect(onStatus).toHaveBeenLastCalledWith('two', 'error', expect.objectContaining({code: 'notFound'}));
 });
