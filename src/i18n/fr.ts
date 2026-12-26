@@ -3534,6 +3534,7 @@ export const fr: Translations = {
   splitWarnEmptyDropped: "Les parois intérieures vides et les minuscules fragments sans volume ont été supprimés ; ils ne seraient pas imprimés.",
   splitWarnInlayRefused: "Certaines zones de couleur n’ont pas pu être incrustées, car le modèle y est trop mince.",
   splitterErrColorMeshOpen: "Le modèle a des trous ou des arêtes ouvertes là où les couleurs changent ; il ne peut donc pas être séparé par couleur. Solution : fermer d’abord le modèle avec « Vérifier et réparer », puis séparer à nouveau.",
+  splitterErrLayerCavities: "Le modèle contient probablement des cavités fermées. La séparation par couche ne les prend pas encore en charge. Utilisez « Remplir en lisse ».",
   splitterErrColorPartition: "La séparation des couleurs n’a pas donné de pièces proprement fermées. La cause est le plus souvent un maillage endommagé (trous, faces qui se croisent ou en double). Solution : réparer le modèle avec « Vérifier et réparer » et séparer à nouveau, ou donner aux petits îlots la couleur voisine.",
   splitColorPickHint: "Choisir cette couleur pour la séparation (re-cliquer : toutes les couleurs)",
   splitPartsCheck: "Vérifier les pièces",

@@ -1,7 +1,7 @@
 import { registerSplitterCloseGuard } from './splitterGuard';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { initializeUiSettings, uiSettings, flushUiSettings, getUiSettingsError, reportUiSettingsRestoreError, resetUiSettings, reloadUiSettings, clearUiSettingsError } from './uiSettings';
+import { registerMacSettings, initializeUiSettings, uiSettings, flushUiSettings, getUiSettingsError, reportUiSettingsRestoreError, resetUiSettings, reloadUiSettings, clearUiSettingsError } from './uiSettings';
 import { useTheme } from '../hooks/useTheme';
 import { useSingleKeyShortcuts } from '../hooks/useSingleKeyShortcuts';
 import { useCollapsedFolders } from '../hooks/useCollapsedFolders';
@@ -552,17 +552,18 @@ it('leaves the settings window in charge of its own close', async () => {
   } finally { vi.doUnmock('@tauri-apps/api/window'); }
 });
 
-it('routes macOS Cmd+Q through the splitter even when window close would hide to tray', async () => {
+it('updates macOS Settings and routes Cmd+Q through the splitter even when window close would hide to tray', async () => {
   vi.stubGlobal('navigator', { platform: 'MacIntel' });
   const destroy = vi.fn().mockResolvedValue(undefined);
   vi.doMock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ destroy, onCloseRequested: async () => vi.fn() }) }));
   class PredefinedMenuItem { async text() { return 'Quit Catalog'; } }
   const original = new PredefinedMenuItem();
   const append = vi.fn(), remove = vi.fn(), setAsAppMenu = vi.fn();
-  class Submenu { append = append; remove = remove; async items() { return [original]; } }
+  const insert = vi.fn(), setText = vi.fn();
+  class Submenu { insert = insert; append = append; remove = remove; async items() { return [new PredefinedMenuItem(), original]; } }
   const menu = { items: async () => [new Submenu()], setAsAppMenu };
   vi.doMock('@tauri-apps/api/menu', () => ({
-    Menu: { default: async () => menu }, MenuItem: { new: async (item: unknown) => item }, Submenu, PredefinedMenuItem,
+    Menu: { default: async () => menu }, MenuItem: { new: async (item: object) => ({ ...item, setText }) }, Submenu, PredefinedMenuItem,
   }));
   const guard = vi.fn((_proceed: () => void) => true);
   const detach = registerSplitterCloseGuard(guard);
@@ -570,6 +571,19 @@ it('routes macOS Cmd+Q through the splitter even when window close would hide to
     backend.invoke.mockResolvedValueOnce(snapshot({})).mockResolvedValue({ action: 'tray', trayAvailable: true });
     await initializeUiSettings();
     await vi.waitFor(() => expect(setAsAppMenu).toHaveBeenCalled());
+    const open = vi.fn();
+    const unregister = registerMacSettings('Settings', open);
+    await vi.waitFor(() => expect(insert).toHaveBeenCalledWith(expect.objectContaining({ text: 'Settings…', accelerator: 'Cmd+,' }), 1));
+    insert.mock.calls[0][0].action({ id: 'settings' });
+    expect(open).toHaveBeenCalledWith();
+    unregister();
+    const translated = vi.fn();
+    const cleanup = registerMacSettings('Einstellungen', translated);
+    await vi.waitFor(() => expect(setText).toHaveBeenCalledWith('Einstellungen…'));
+    expect(insert).toHaveBeenCalledOnce();
+    insert.mock.calls[0][0].action();
+    expect(translated).toHaveBeenCalledWith();
+    cleanup();
     expect(remove).toHaveBeenCalledWith(original);
     const quit = append.mock.calls[0][0];
     expect(quit).toMatchObject({ text: 'Quit Catalog', accelerator: 'Cmd+Q' });

@@ -183,7 +183,7 @@ fn accept(
                 },
             ));
         }
-        let flat = p.volume <= 1e-9 * (p.outer_area + p.cut_area).powf(1.5);
+        let flat = p.volume <= 0.0;
         if flat {
             warnings.push(if p.cut_ids.is_empty() {
                 "empty_shells_dropped"
@@ -804,4 +804,27 @@ pub(crate) fn cleanup(
         }
     }
     result
+}
+
+#[test]
+fn drops_a_doubled_triangle_far_from_origin_but_keeps_a_thin_plate() {
+    // Different starting corners leave a positive rounding residue in world coordinates.
+    let mut face = splitter_mesh::Mesh::new(
+        vec![
+            [100.1, 100.2, 100.3],
+            [100.2, 100.2, 100.3],
+            [100.1, 100.3, 100.3],
+        ],
+        vec![[0, 2, 1], [1, 2, 0]],
+    );
+    face.tri_attr = vec![1; 2];
+    let mut plate = splitter_testkit::models::cuboid([10.0, 10.0, 0.05]);
+    plate.tri_attr = vec![2; plate.triangles.len()];
+    let mesh = splitter_mesh::merge(&[face, plate]);
+    let islands = islands(&mesh, 0.0);
+    let split = cs::split_by_color(&mesh, &islands, &split_config()).unwrap();
+    let (accepted, _) = accept(&mesh, &islands, split, false).unwrap();
+    assert_eq!(accepted.parts.len(), 1);
+    assert_eq!(accepted.parts[0].mesh.triangles.len(), 12);
+    assert!((accepted.parts[0].volume - 5.0).abs() < 1e-10);
 }

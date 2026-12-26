@@ -196,9 +196,10 @@ pub(crate) fn run_request(
         cancel: Some(cancel),
         on_progress: Some(&mut forward),
     };
+    let layer = command == cmd::COLOR_SPLIT && args["method"] == "layer";
     let answer = match client.request(command, args, options) {
         Ok(value) => value,
-        Err(e) => return Err(super::split_error(Some(&client), e)),
+        Err(e) => return Err(super::split_request_error(Some(&client), e, layer)),
     };
     let _ = client.shutdown(Duration::from_secs(3));
     if cancel.load(Ordering::Relaxed) {

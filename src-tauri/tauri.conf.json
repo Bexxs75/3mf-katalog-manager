@@ -39,6 +39,9 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "customLanguageFiles": {
+          "German": "windows/German.nsh"
+        },
         "installerHooks": "windows/installer-hooks.nsh",
         "languages": [
           "German",

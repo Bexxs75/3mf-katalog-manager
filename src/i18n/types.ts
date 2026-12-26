@@ -3607,6 +3607,7 @@ export interface Translations {
   splitWarnEmptyDropped: string;
   splitWarnInlayRefused: string;
   splitterErrColorMeshOpen: string;
+  splitterErrLayerCavities: string;
   splitterErrColorPartition: string;
   splitColorPickHint: string;
   splitPartsCheck: string;

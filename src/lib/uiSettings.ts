@@ -291,6 +291,17 @@ async function flushBeforeClose() {
   catch (cause) { failed(cause); }
 }
 
+// The app can mount before or after the native menu is installed.
+let macSettings: { text: string; open: () => void } | undefined;
+let updateMacSettings: (() => void) | undefined;
+
+export function registerMacSettings(title: string, open: () => void) {
+  const settings = { text: `${title}…`, open };
+  macSettings = settings;
+  updateMacSettings?.();
+  return () => { if (macSettings === settings) macSettings = undefined; };
+}
+
 // Tauri's predefined macOS Quit calls terminate: directly, bypassing CloseRequested.
 // Keep the default menu and its label, replacing only the final application item.
 async function installMacQuit(quit: () => void) {
@@ -306,6 +317,21 @@ async function installMacQuit(quit: () => void) {
   await app.append(replacement);
   const previous = await menu.setAsAppMenu();
   await previous?.close();
+
+  let item: ReturnType<typeof MenuItem.new> | undefined;
+  updateMacSettings = () => {
+    if (!macSettings) return;
+    const { text } = macSettings;
+    if (!item) {
+      item = MenuItem.new({ text, accelerator: 'Cmd+,', action: () => macSettings?.open() });
+      void item.then(settings => app.insert(settings, 1))
+        .catch(cause => console.warn('Could not insert macOS Settings item', cause));
+    } else {
+      void item.then(settings => settings.setText(text))
+        .catch(cause => console.warn('Could not update macOS Settings item', cause));
+    }
+  };
+  updateMacSettings();
 }
 
 function attachLifecycle() {
@@ -386,6 +412,8 @@ export function resetUiSettings() {
   document.removeEventListener('visibilitychange', visibilityChanged);
   detachClose?.();
   detachClose = undefined;
+  macSettings = undefined;
+  updateMacSettings = undefined;
   detachPeer?.();
   detachPeer = undefined;
   peerSeen = false;

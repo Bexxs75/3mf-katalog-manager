@@ -3534,6 +3534,7 @@ export const en: Translations = {
   splitWarnEmptyDropped: "Empty inner walls and tiny fragments without volume were removed; they would not print.",
   splitWarnInlayRefused: "Some colour areas could not be inlaid because the model is too thin there.",
   splitterErrColorMeshOpen: "The model has holes or open edges right where the colours change, so it cannot be separated by colour. Remedy: close the model with “Check & repair” first, then separate again.",
+  splitterErrLayerCavities: "The model probably has closed cavities. Layer splitting does not support them yet. Use “Fill smoothly” instead.",
   splitterErrColorPartition: "The colour separation gave no cleanly closed parts. This is usually a damaged mesh (holes, intersecting or duplicate faces). Remedy: repair the model with “Check & repair” and separate again, or give small colour areas the neighbouring colour.",
   splitColorPickHint: "Choose this colour for splitting (click again: all colours)",
   splitPartsCheck: "Check parts",

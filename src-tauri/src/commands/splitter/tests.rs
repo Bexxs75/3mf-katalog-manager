@@ -1665,6 +1665,22 @@ fn an_engine_killed_while_working_reports_too_little_memory() {
 }
 
 #[test]
+fn only_a_layer_volume_mismatch_suggests_closed_cavities() {
+    for (layer, reason, key) in [
+        (true, "volume_mismatch", "splitterErrLayerCavities"),
+        (false, "volume_mismatch", "splitterErrColorPartition"),
+        (true, "open_parts", "splitterErrColorPartition"),
+    ] {
+        let engine = splitter_protocol::EngineError::new(splitter_protocol::ErrorKind::GeometryFailed)
+            .detail("invalid_color_partition")
+            .param("reason", reason);
+        let error = split_request_error(None, ClientError::Engine(engine), layer);
+        assert_eq!(error.message, "splitterFailed");
+        assert_eq!(error.params, [key]);
+    }
+}
+
+#[test]
 fn a_negative_volume_that_cannot_be_taken_away_names_its_reason() {
     let error = split_error(
         None,

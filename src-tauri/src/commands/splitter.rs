@@ -164,6 +164,10 @@ pub struct SavedPartsDto {
 /// Maps an engine failure to a registered code. Errors the engine reports itself
 /// carry the key of their own text, so the interface can name the exact reason.
 fn split_error(client: Option<&EngineClient>, error: ClientError) -> CmdError {
+    split_request_error(client, error, false)
+}
+
+fn split_request_error(client: Option<&EngineClient>, error: ClientError, layer: bool) -> CmdError {
     match error {
         ClientError::Cancelled => CmdError::expected("cancelled"),
         ClientError::Engine(e) => {
@@ -174,6 +178,11 @@ fn split_error(client: Option<&EngineClient>, error: ClientError) -> CmdError {
                 Some("connector_face_too_small") => "splitterErrConnectorFaceTooSmall".to_string(),
                 Some("connector_collision") => "splitterErrConnectorCollision".to_string(),
                 Some("connector_placement_blocked") => "splitterErrConnectorPlacement".to_string(),
+                Some("invalid_color_partition")
+                    if layer && e.params.get("reason").is_some_and(|r| r == "volume_mismatch") =>
+                {
+                    "splitterErrLayerCavities".to_string()
+                }
                 Some("invalid_color_partition") => "splitterErrColorPartition".to_string(),
                 Some("color_mesh_open") => "splitterErrColorMeshOpen".to_string(),
                 Some("color_layers_too_small") => "splitterErrColorLayersTooSmall".to_string(),

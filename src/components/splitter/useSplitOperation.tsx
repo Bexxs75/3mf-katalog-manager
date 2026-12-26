@@ -11,7 +11,7 @@ export type TextKey = { [K in keyof Translations]: Translations[K] extends strin
 export interface ToolProps { fileId: string; onResult: (result: FileSplitResult) => void; onBusy: (busy: boolean) => void }
 
 // Texts for reasons the engine names in its detail; the app maps those to these keys.
-const detailKeys = ['splitterErrRimFaceTooSmall', 'splitterErrRimDepth', 'splitterErrConnectorFaceTooSmall', 'splitterErrConnectorCollision', 'splitterErrConnectorPlacement', 'splitterErrColorPartition', 'splitterErrColorMeshOpen', 'splitterErrNegativeVolume', 'splitterErrPaintStrokes', 'splitterErrPaintTooFine', 'splitterErrColorLayersTooSmall', 'splitterErrColorLayerTooMany', 'splitterErrRegionUnsupported'];
+const detailKeys = ['splitterErrRimFaceTooSmall', 'splitterErrRimDepth', 'splitterErrConnectorFaceTooSmall', 'splitterErrConnectorCollision', 'splitterErrConnectorPlacement', 'splitterErrColorPartition', 'splitterErrLayerCavities', 'splitterErrColorMeshOpen', 'splitterErrNegativeVolume', 'splitterErrPaintStrokes', 'splitterErrPaintTooFine', 'splitterErrColorLayersTooSmall', 'splitterErrColorLayerTooMany', 'splitterErrRegionUnsupported'];
 
 export function SplitErrorText({ error }: { error: AppError }) {
   const t = useT();

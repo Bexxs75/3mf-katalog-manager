@@ -135,6 +135,7 @@ import { usePrinterLink } from './hooks/usePrinterLink';
 import { usePrinters } from './hooks/usePrinters';
 import { useLanguage, useT } from './i18n/LanguageContext';
 import { SettingsWindowHost } from './components/SettingsWindowHost';
+import { registerMacSettings } from './lib/uiSettings';
 import { openSettingsWindow, closeSettingsWindow, settingsWindowSupported } from './lib/settingsWindow';
 import { useUiSettingsRefresh } from './hooks/useSettingsSync';
 
@@ -308,6 +309,7 @@ export default function App() {
       showSettingsPanel(target);
     });
   }, [showSettingsPanel, t]);
+  useEffect(() => registerMacSettings(t('settingsTitle'), openSettings), [openSettings, t]);
   // A request that was served must not move the panel again when it is opened the next time.
   useEffect(() => { if (!settingsOpen) setSettingsRequest(null); }, [settingsOpen]);
   const sourceCheck = useSourceFolderCheck({

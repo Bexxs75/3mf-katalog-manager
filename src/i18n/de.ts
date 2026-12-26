@@ -3534,6 +3534,7 @@ export const de: Translations = {
   splitWarnEmptyDropped: "Leere Innenwände und winzige Bruchstücke ohne Volumen wurden entfernt; sie würden nicht gedruckt.",
   splitWarnInlayRefused: "Einige Farbflächen konnten nicht eingelassen werden, weil das Modell dort zu dünn ist.",
   splitterErrColorMeshOpen: "Das Modell hat Löcher oder offene Kanten genau dort, wo die Farben wechseln; so lässt es sich nicht nach Farben trennen. Abhilfe: das Modell zuerst mit „Prüfen & reparieren“ schließen und dann erneut trennen.",
+  splitterErrLayerCavities: "Das Modell hat wahrscheinlich geschlossene Hohlräume. Das Heraustrennen einer Farbschicht unterstützt solche Hohlräume noch nicht. Verwenden Sie „Glatt füllen“.",
   splitterErrColorPartition: "Die Farbtrennung ergab keine sauber geschlossenen Teile. Ursache ist meist ein beschädigtes Netz (Löcher, sich durchdringende oder doppelte Flächen). Abhilfe: Modell mit „Prüfen & reparieren“ reparieren und erneut trennen, oder kleine Farbflächen der Nachbarfarbe zuschlagen.",
   splitColorPickHint: "Diese Farbe zum Trennen wählen (nochmal klicken: alle Farben)",
   splitPartsCheck: "Teile prüfen",

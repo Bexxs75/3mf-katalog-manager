@@ -28,6 +28,11 @@ describe('VolumesNotice', () => {
     expect(screen.getByText(de.splitterErrNegativeVolume)).toBeInTheDocument();
   });
 
+  it('suggests the patch method for likely closed cavities in a layer split', () => {
+    show(<SplitErrorText error={{ message: 'splitterFailed', unexpected: false, params: ['splitterErrLayerCavities'] }} />);
+    expect(screen.getByText(/geschlossene Hohlräume/)).toHaveTextContent(de.splitColorMethodPatch);
+  });
+
   it('has its texts in every language', () => {
     for (const dict of [de, en, fr, es]) {
       for (const key of ['splitModifiersLeftOut', 'splitNegativeVolumesApplied', 'splitterErrNegativeVolume'] as const) expect(dict[key], key).toBeTruthy();

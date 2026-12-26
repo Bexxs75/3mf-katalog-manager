@@ -213,8 +213,12 @@ jobs:
       - name: Package DMG from the universal .app
         run: |
           mkdir -p dmg-out
+          stage="$(mktemp -d "$RUNNER_TEMP/dmg.XXXXXX")"
+          ditto "universal-app/$APP_NAME.app" "$stage/$APP_NAME.app"
+          ln -s /Applications "$stage/Applications"
+          codesign --verify --deep --strict --verbose=2 "$stage/$APP_NAME.app"
           hdiutil create -volname "$APP_NAME" \
-            -srcfolder "universal-app/$APP_NAME.app" \
+            -srcfolder "$stage" \
             -ov -format UDZO \
             "dmg-out/3MF Katalog Manager_universal-step.dmg"
 
