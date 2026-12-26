@@ -22,7 +22,8 @@ import type { ConnectorMarker } from '../../lib/connectorPlan';
 import type { FitPlanPart } from '../../lib/fitPlanView';
 import { Icon, type IconName } from '../Icon';
 
-/** More parts than this are not drawn one by one: every part is a full clipped copy of the model. */
+/** More parts than this are not drawn one by one: every part is a full clipped copy of the model. */import { useNumberFormat } from './useFormat';
+
 export const MAX_PREVIEW_PARTS = 16;
 
 /** Above this many triangles the section outline is left out while dragging, so the plane keeps up with the pointer. */
@@ -238,6 +239,7 @@ const modelSpan = (box: Box) => Math.max(...sizeOf(box), 1);
  * be dragged along its axis, and the preview itself takes the arrow keys.
  */
 export function SplitPreview({ printerId, meshes, box, viewBox, planes, selected, spread, showCaps, resultParts, highlighted, paint, figures, markers, fitParts, fitBed, only = null, onOnly, captureRef }: Props) {
+  const num = useNumberFormat();
   const t = useT();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1037,7 +1039,7 @@ export function SplitPreview({ printerId, meshes, box, viewBox, planes, selected
       <div ref={containerRef} className="absolute inset-0 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent)]" {...(editable && spec ? {
         tabIndex: 0, role: 'slider', 'aria-label': t('splitPreviewMoveLabel').replace('{0}', String(selected + 1)), 'aria-describedby': `${id}-hint`,
         'aria-orientation': 'vertical' as const, 'aria-valuemin': range[0], 'aria-valuemax': range[1], 'aria-valuenow': spec.position,
-        'aria-valuetext': t('splitPreviewMoveValue').replace('{0}', axisName).replace('{1}', String(spec.position)), onKeyDown,
+        'aria-valuetext': t('splitPreviewMoveValue').replace('{0}', axisName).replace('{1}', num(spec.position, 2)), onKeyDown,
         onFocus: () => setFocused(true), onBlur: () => setFocused(false),
       } : { role: 'img', 'aria-label': t('splitPreviewLabel') })} />
       <div ref={labelsRef} className="isolate absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true" />

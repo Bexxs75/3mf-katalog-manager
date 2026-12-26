@@ -221,4 +221,13 @@ describe('PlaneCutPanel cut face', () => {
     show(<SplitPreview meshes={meshes} box={box} planes={[cutPlaneOf(plane, box)]} selected={0} spread={0} showCaps />);
     expect(screen.getByRole('img', { name: de.splitPreviewLabel })).toBeInTheDocument();
   });
+
+  it('shows positions with the decimal comma of the app language', () => {
+    localStorage.setItem('3mf-katalog-language', 'de');
+    const plane = { ...defaultPlane(box), position: 8.8 };
+    show(<PlaneCutPanel box={box} settings={{ planes: [plane], selectedId: plane.id, cap: true, keep: 'both', spread: 0 }} onChange={() => {}} />);
+    expect(screen.getByText(/8,8/)).toBeInTheDocument();
+    expect(screen.queryByText(/8\.8/)).not.toBeInTheDocument();
+    localStorage.clear();
+  });
 });

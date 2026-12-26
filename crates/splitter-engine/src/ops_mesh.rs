@@ -50,6 +50,16 @@ impl Input {
                     })?;
                 Document::from_meshes(&[("Object", &project::to_shared(&mesh))])
                     .map_err(project::invalid)?
+            } else if extension.eq_ignore_ascii_case("obj") {
+                let options = splitter_mesh::io::ReadOptions {
+                    max_bytes: max,
+                    max_triangles: mesh_io::MAX_TRIANGLES as usize,
+                    ..Default::default()
+                };
+                let mesh = splitter_mesh::io::read_obj(file, &options)
+                    .map_err(|_| EngineError::new(ErrorKind::MeshUnreadable).detail("invalid_obj"))?
+                    .mesh;
+                Document::from_meshes(&[("Object", &mesh)]).map_err(project::invalid)?
             } else {
                 return Err(project::unsupported("input_format"));
             };

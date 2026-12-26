@@ -1260,3 +1260,12 @@ fn connector_stream_cancel_precedes_late_bad_input() {
     assert_eq!(error.code, ErrorKind::MeshUnreadable);
     assert_eq!(std::fs::read_dir(dest).unwrap().count(), 0);
 }
+
+#[test]
+fn input_reads_obj_like_the_split_does() {
+    let dir = TestDir::new("input-obj");
+    let path = dir.0.join("part.OBJ");
+    std::fs::write(&path, "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n").unwrap();
+    let source = load(&path);
+    assert_eq!(source.mesh(&source.objects[0]).unwrap().triangles.len(), 4);
+}

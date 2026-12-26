@@ -4,6 +4,7 @@ import {
   MAX_PLANES, MAX_REGION_MM, MAX_TILT, MIN_REGION_MM, centerOf, changeAxis, clamp, cutPlaneOf, crossesBox, defaultPlane, defaultRegion, axisIndex, normalOf, planeBasis, positionRange, roundFine, roundMm,
   type Axis, type Box, type PlaneSpec, type RegionShape, type RegionSpec, type Vec3,
 } from '../../lib/splitPlanes';
+import { useNumberFormat } from './useFormat';
 import { applyKeyMove, keyMove } from '../../lib/planeDrag';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { Icon } from '../Icon';
@@ -49,6 +50,7 @@ function directionName(vector: Vec3) {
 
 /** Settings of the "Plane cut" tool: the list of planes and the form of the selected one. */
 export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Props) {
+  const num = useNumberFormat();
   const t = useT();
   const id = useId();
   const { planes, selectedId } = settings;
@@ -99,7 +101,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
   };
   const axisName = (axis: Axis) => t(axis === 'x' ? 'splitAxisX' : axis === 'y' ? 'splitAxisY' : 'splitAxisZ');
   const planeName = (plane: PlaneSpec, n: number) =>
-    t('splitPlaneItem').replace('{0}', String(n + 1)).replace('{1}', axisName(plane.axis)).replace('{2}', String(roundMm(plane.position)));
+    t('splitPlaneItem').replace('{0}', String(n + 1)).replace('{1}', axisName(plane.axis)).replace('{2}', num(roundMm(plane.position), 1));
 
   const onSliderKey = (event: KeyboardEvent<HTMLInputElement>) => {
     // The native 0.1 mm step is too fine for the keyboard: 1 mm, Shift 10 mm, as in the preview.
@@ -157,7 +159,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
         </div>
         <div className="flex flex-wrap items-center gap-2 mt-2">
           <button type="button" className={catalogActionButton} onClick={() => update({ position: roundMm(centerOf(box)[axisIndex(selected.axis)]) })}>{t('splitPositionMiddle')}</button>
-          <span className="text-caption text-[var(--ink-3)] tabular-nums">{t('splitPositionRange').replace('{0}', String(min)).replace('{1}', String(max))}</span>
+          <span className="text-caption text-[var(--ink-3)] tabular-nums">{t('splitPositionRange').replace('{0}', num(min, 1)).replace('{1}', num(max, 1))}</span>
         </div>
         <p className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitDragHint')}</p>
         {missesModel && <p role="status" className="m-0 mt-2 text-small text-[var(--warn)]">{t('splitPlaneMisses')}</p>}
@@ -170,8 +172,8 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
             <span className={`inline-flex text-[var(--ink-2)] transition-transform ${regionOpen ? '' : '-rotate-90'}`}><Icon name="chevron" size={14} /></span>
             <span className="flex-1">{t('splitRegionBlock')}</span>
             {region && <span className="font-normal text-caption text-[var(--ink-2)] tabular-nums">{region.shape === 'rect'
-              ? t('splitRegionActiveRect').replace('{0}', String(region.width)).replace('{1}', String(region.height))
-              : t('splitRegionActiveCircle').replace('{0}', String(region.radius))}</span>}
+              ? t('splitRegionActiveRect').replace('{0}', num(region.width, 2)).replace('{1}', num(region.height, 2))
+              : t('splitRegionActiveCircle').replace('{0}', num(region.radius, 2))}</span>}
           </button>
           <div id={`${id}-region-block`} hidden={!regionOpen} className="px-2 pb-3 pt-1 space-y-3">
             <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitRegionBlockHint')}</p>

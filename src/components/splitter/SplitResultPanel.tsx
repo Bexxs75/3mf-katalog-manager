@@ -129,7 +129,7 @@ export function SplitResultPanel({ bounded = false, headingRef, result, chosen, 
                   .map(body => `${body.name} ${num(body.minThicknessMm, 1)} mm (${t(body.model ? 'splitPartThinModel' : 'splitPartThinCut')})`).join('; '))}
               </span>}
               {result.fileInfo?.find(info => info.file === file) && <span className="block text-caption tabular-nums text-[var(--ink-2)]">
-              {result.fileInfo.find(info => info.file === file)!.sizeMm.map(n => Math.round(n * 10) / 10).join(' × ')} mm · {t('splitTriangles').replace('{0}', num(result.fileInfo.find(info => info.file === file)!.triangles))}
+              {result.fileInfo.find(info => info.file === file)!.sizeMm.map(n => num(n, 1)).join(' × ')} mm · {t('splitTriangles').replace('{0}', num(result.fileInfo.find(info => info.file === file)!.triangles))}
             </span>}</span>
           </label>
         </li>; }) : result.parts.map(part => (
