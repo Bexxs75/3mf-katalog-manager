@@ -448,6 +448,8 @@ fn load_parts(
     let mut first = BTreeMap::new();
     let mut requested = BTreeMap::<usize, BTreeSet<u32>>::new();
     for (k, part) in args.parts.iter().enumerate() {
+        // Only Unix identifies hard links by (dev, ino). Canonical paths
+        // do not detect distinct hard links to the same file on Windows.
         #[cfg(unix)]
         let identity = {
             use std::os::unix::fs::MetadataExt;

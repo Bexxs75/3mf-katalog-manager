@@ -1,7 +1,8 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { VolumesNotice } from './VolumesNotice';
-import { SplitErrorText } from './useSplitOperation';
+import rustCommands from '../../../src-tauri/src/commands/splitter.rs?raw';
+import { detailKeys, SplitErrorText } from './useSplitOperation';
 import { show } from './testSupport';
 import { de } from '../../i18n/de';
 import { en } from '../../i18n/en';
@@ -31,6 +32,18 @@ describe('VolumesNotice', () => {
   it('suggests the patch method for likely closed cavities in a layer split', () => {
     show(<SplitErrorText error={{ message: 'splitterFailed', unexpected: false, params: ['splitterErrLayerCavities'] }} />);
     expect(screen.getByText(/geschlossene Hohlräume/)).toHaveTextContent(de.splitColorMethodPatch);
+  });
+
+  it('uses the same detail keys as the Rust engine error mapping', () => {
+    const mapping = rustCommands.match(/match e\.detail\.as_deref\(\)\s*\{([\s\S]*?)_ => e\.message_key/);
+    const keys = Array.from(mapping?.[1].matchAll(/"(splitterErr\w+)"/g) ?? [], match => match[1]);
+    expect([...detailKeys].sort()).toEqual([...new Set(keys)].sort());
+  });
+
+  it('uses the usual form of address for the layer fallback', () => {
+    expect(de.splitterErrLayerCavities).toContain('Verwende „');
+    expect(es.splitterErrLayerCavities).toContain('Usa «');
+    expect(fr.splitterErrLayerCavities).toContain('Utilisez «');
   });
 
   it('has its texts in every language', () => {

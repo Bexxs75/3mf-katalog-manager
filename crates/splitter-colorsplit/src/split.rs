@@ -1311,7 +1311,8 @@ fn split_with_hosts(
                 })
                 .sum::<f64>()
                 / 6.0;
-            if m.triangles.len() < 4 || part.volume.abs() <= f64::EPSILON * area.powf(1.5) {
+            // Even locally, different triangulations of a tilted plane leave residue.
+            if m.triangles.len() < 4 || part.volume.abs() <= 1e-9 * area.powf(1.5) {
                 part.volume = 0.0;
                 flat_parts += 1;
             }

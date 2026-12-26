@@ -323,9 +323,19 @@ async function installMacQuit(quit: () => void) {
     if (!macSettings) return;
     const { text } = macSettings;
     if (!item) {
-      item = MenuItem.new({ text, accelerator: 'Cmd+,', action: () => macSettings?.open() });
-      void item.then(settings => app.insert(settings, 1))
-        .catch(cause => console.warn('Could not insert macOS Settings item', cause));
+      item = MenuItem.new({ text, accelerator: 'Cmd+,', action: () => macSettings?.open() })
+        .then(async settings => {
+          await app.insert(settings, 1);
+          // Tauri inserts arrays one item at a time. A failed separator must
+          // not make the next registration insert Settings a second time.
+          await app.insert({ item: 'Separator' }, 1)
+            .catch(cause => console.warn('Could not insert macOS Settings separator', cause));
+          return settings;
+        });
+      void item.catch(cause => {
+        item = undefined;
+        console.warn('Could not insert macOS Settings item', cause);
+      });
     } else {
       void item.then(settings => settings.setText(text))
         .catch(cause => console.warn('Could not update macOS Settings item', cause));

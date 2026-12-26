@@ -546,9 +546,6 @@ fn a_part_without_selected_face_is_passed_through() {
     let mut args = three_part_args(&dir);
     let first = args["pairs"][0].clone();
     args["pairs"] = json!([first]);
-    let result = call("add_connectors", args.clone()).unwrap();
-    let parts = result["parts"].as_array().unwrap();
-    assert_eq!(parts.len(), 3);
     let untouched: Vec<_> = args["parts"]
         .as_array()
         .unwrap()
@@ -565,10 +562,20 @@ fn a_part_without_selected_face_is_passed_through() {
         .collect();
     assert_eq!(untouched.len(), 1);
     let (index, input) = &untouched[0];
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(input, std::fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    let result = call("add_connectors", args.clone()).unwrap();
+    let parts = result["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 3);
     let copied = dir
         .0
         .join("connected")
         .join(parts[*index]["file"].as_str().unwrap());
+    #[cfg(unix)]
+    assert!(!std::fs::metadata(&copied).unwrap().permissions().readonly());
     assert_eq!(
         std::fs::read(copied).unwrap(),
         std::fs::read(input).unwrap()

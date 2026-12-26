@@ -166,7 +166,8 @@ pub(super) fn write_outputs(
                     file.flush().map_err(|e| jobs::io_error(&e))?;
                 }
                 Output::Copy(source) => {
-                    std::fs::copy(source, &path).map_err(|e| jobs::io_error(&e))?;
+                    let mut input = std::fs::File::open(source).map_err(|e| jobs::io_error(&e))?;
+                    std::io::copy(&mut input, &mut file).map_err(|e| jobs::io_error(&e))?;
                 }
             }
             names.insert(i, name);

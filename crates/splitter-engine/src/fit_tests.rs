@@ -505,3 +505,47 @@ fn fit_parts_keep_source_gap_in_execution_and_preview() {
         ));
     }
 }
+
+#[test]
+fn rotated_box_25_executes_planned_faces() {
+    let dir = TestDir::new("fit-box-25");
+    let path = dir.0.join("box.3mf");
+    std::fs::write(&path, include_bytes!("../tests/fixtures/fit-fail-25.3mf")).unwrap();
+    let mut spec = PrinterSpec::rect(
+        "t",
+        178.81044617816315,
+        191.4545308765417,
+        138.48586631238686,
+    );
+    spec.margin = 1.6458165059395025;
+    let opts = json!({"orientation": "free", "bedRotation": "axisOnly", "cutMode": "axisAligned", "maxParts": 200});
+    let result = success(request(&dir, &path, "fit_to_printer", &spec, opts));
+    assert_parts(
+        &dir,
+        &result,
+        637.4688081276674 * 82.89118646228421 * 207.26864382109972,
+        &spec,
+    );
+}
+
+#[test]
+fn rotated_box_41_executes_planned_faces() {
+    let dir = TestDir::new("fit-box-41");
+    let path = dir.0.join("box.3mf");
+    std::fs::write(&path, include_bytes!("../tests/fixtures/fit-fail-41.3mf")).unwrap();
+    let mut spec = PrinterSpec::rect(
+        "t",
+        134.34000581654905,
+        203.11129775168445,
+        280.4928490436439,
+    );
+    spec.margin = 0.7285041329436742;
+    let opts = json!({"orientation": "free", "bedRotation": "free", "cutMode": "arbitrary", "maxParts": 200});
+    let result = success(request(&dir, &path, "fit_to_printer", &spec, opts));
+    assert_parts(
+        &dir,
+        &result,
+        494.3672202064336 * 361.3047509295993 * 222.42464202664107,
+        &spec,
+    );
+}

@@ -3535,7 +3535,7 @@ export const es: Translations = {
   splitWarnEmptyDropped: "Se eliminaron paredes interiores vacías y fragmentos diminutos sin volumen; no se imprimirían.",
   splitWarnInlayRefused: "Algunas zonas de color no se pudieron incrustar porque el modelo es demasiado delgado allí.",
   splitterErrColorMeshOpen: "El modelo tiene agujeros o bordes abiertos justo donde cambian los colores, así que no se puede separar por colores. Solución: cerrar primero el modelo con «Comprobar y reparar» y volver a separar.",
-  splitterErrLayerCavities: "Es probable que el modelo tenga cavidades cerradas. La separación por capas aún no admite estas cavidades. Use «Rellenar de forma lisa».",
+  splitterErrLayerCavities: "Es probable que el modelo tenga cavidades cerradas. La separación por capas aún no admite estas cavidades. Usa «Rellenar de forma lisa».",
   splitterErrColorPartition: "La separación por colores no dio partes cerradas limpiamente. Suele deberse a una malla dañada (agujeros, caras que se cruzan o duplicadas). Solución: reparar el modelo con «Comprobar y reparar» y volver a separar, o dar a las islas pequeñas el color vecino.",
   splitColorPickHint: "Elegir este color para separar (clic de nuevo: todos los colores)",
   splitPartsCheck: "Comprobar piezas",

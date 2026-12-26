@@ -461,3 +461,32 @@ fn invalid_input_is_an_error() {
         Err(splitter_colorsplit::SplitError::IslandsMismatch)
     );
 }
+
+#[test]
+fn tilted_doubled_patch_is_flat_but_a_thin_plate_survives() {
+    let block = models::cuboid_grid([10.0, 10.0, 5.0], 4);
+    let top = block.bounding_box().unwrap().1[2];
+    let mut mesh = paint(block, |c| if c[2] == top { 2 } else { 1 });
+    for p in &mut mesh.positions {
+        let [x, y, z] = *p;
+        *p = [300.0 + x, 240.0 + y, 180.0 + z + 0.317 * x + 0.123 * y];
+    }
+    let islands = find_islands(&mesh, &keep_all());
+    for depth in [0.0, 0.05] {
+        let cfg = SplitConfig {
+            inlay_depth: depth,
+            ..Default::default()
+        };
+        let result = split_by_color(&mesh, &islands, &cfg).unwrap();
+        let patch = result.parts.iter().find(|p| p.color == 2).unwrap();
+        assert!(patch.watertight && !patch.unsplit);
+        if depth == 0.0 {
+            // The gridded top and the cap triangulated from its perimeter differ.
+            assert!(patch.outer_triangles > patch.cut_ids.len());
+            assert!(patch.mesh.triangles.len() >= 4);
+            assert_eq!(patch.volume, 0.0);
+        } else {
+            assert!((patch.volume - depth * patch.outer_area).abs() < 1e-8);
+        }
+    }
+}

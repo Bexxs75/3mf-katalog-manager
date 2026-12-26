@@ -900,8 +900,10 @@ fn connected_groups(m: &Mesh, tris: &[usize]) -> Vec<Vec<usize>> {
         for &v in &tr {
             parent.entry(v).or_insert(v);
         }
-        let a = find(&mut parent, tr[0]);
         for &v in &tr[1..] {
+            // The first union can change tr[0]'s root. Reusing the old root
+            // could overwrite its parent and disconnect the second vertex.
+            let a = find(&mut parent, tr[0]);
             let b = find(&mut parent, v);
             if a != b {
                 let (lo, hi) = if a < b { (a, b) } else { (b, a) };

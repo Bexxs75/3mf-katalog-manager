@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLanguage, useT } from '../i18n/LanguageContext';
 
 /** Trashing or removing at least this many models at once needs an extra tick (issue #100). */
@@ -19,7 +19,11 @@ export function HighlightedCount({ sentence, count }: { sentence: string; count:
  */
 export function useBulkDeleteTick(count: number, resetKey: unknown) {
   const [ticked, setTicked] = useState(false);
-  useEffect(() => { setTicked(false); }, [count, resetKey]);
+  const [previous, setPrevious] = useState({ count, resetKey });
+  if (previous.count !== count || !Object.is(previous.resetKey, resetKey)) {
+    setPrevious({ count, resetKey });
+    setTicked(false);
+  }
   const needsTick = count >= BULK_DELETE_EXTRA_CONFIRM_FROM;
   return { needsTick, ticked, setTicked, blocked: needsTick && !ticked };
 }
