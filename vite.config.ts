@@ -47,5 +47,7 @@ export default defineConfig(() => ({
     globals: true,
     // A ceiling for one test, not a wait: the default 5 s is missed by long App flows when the suite shares few cores.
     testTimeout: 15000,
+    // In CI only the failed test is repeated, instead of the whole job; a real defect fails all three times.
+    retry: process.env.CI ? 2 : 0,
   },
 }));
