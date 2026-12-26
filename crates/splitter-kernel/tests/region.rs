@@ -630,3 +630,52 @@ fn rectangle_crossing_cylinder_wall_keeps_both_pieces_closed() {
     assert_eq!(welded.triangles.len(), mesh.triangles.len());
     assert_watertight(&welded);
 }
+
+#[test]
+fn enclosed_tower_leaves_no_flaps_at_file_precision() {
+    let mut m = block_with_pins(&[8.0, 28.0]);
+    for p in &mut m.positions {
+        *p = p.map(|x| x as f32 as f64);
+    }
+    let z = 10.1;
+    for shape in [
+        RegionShape::Rect {
+            width: 14.0,
+            height: 14.0,
+            center: [0.0; 2],
+            rotation_deg: 0.0,
+        },
+        RegionShape::Circle {
+            radius: 7.0,
+            center: [0.0; 2],
+        },
+    ] {
+        let region = CutRegion {
+            origin: [28.0, 20.0, z],
+            shape,
+            only_enclosed: false,
+        };
+        let t = cut(&m, &[z_plane(z)], &[Some(region)]);
+        assert_all_closed(&t, &m);
+        let mut rest = part_and_rest(&t).1.mesh.clone();
+        for p in &mut rest.positions {
+            *p = p.map(|x| x as f32 as f64);
+        }
+        let welded = splitter_mesh::weld_vertices(&rest, 0.0);
+        assert_eq!(welded.triangles.len(), rest.triangles.len());
+        assert_watertight(&welded);
+    }
+}
+
+#[test]
+fn existing_face_does_not_create_an_unpaired_cap() {
+    let m = splitter_mesh::merge(&[
+        block_with_pins(&[8.0]),
+        translated(models::cuboid([10.0; 3]), [23.0, 15.0, 12.0]),
+    ]);
+    let t = cut(&m, &[z_plane(10.0)], &[Some(circle_at(28.0, 8.0))]);
+    let (part, rest) = part_and_rest(&t);
+    assert_all_closed(&t, &m);
+    assert!(part.faces.iter().all(|f| *f == FaceTag::SURFACE));
+    assert!(rest.faces.iter().all(|f| *f == FaceTag::SURFACE));
+}

@@ -376,3 +376,19 @@ fn separate_rectangles_group_both_tops_and_both_remainders() {
     assert_eq!(rest[0].file, rest[1].file);
     assert_ne!(tops[0].file, rest[0].file);
 }
+
+#[cfg(feature = "manifold")]
+#[test]
+fn stacked_rectangles_write_four_files() {
+    let dir = TestDir::new("stacked-faces");
+    let cube = splitter_testkit::models::cuboid([10.0, 10.0, 40.0]);
+    let input = dir.0.join("box.3mf");
+    let doc = Document::from_meshes(&[("Box", &cube)]).unwrap();
+    std::fs::write(&input, doc.write().unwrap()).unwrap();
+    let planes = [10,20,30].map(|z| json!({"origin":[5,5,z],"normal":[0,0,1],"region":{"shape":"rect","width":12,"height":12}}));
+    let data = call(json!({"input":input,"outputDir":dir.0.join("out"),"planes":planes})).unwrap();
+    let result: CutPlaneResult = serde_json::from_value(data).unwrap();
+    assert_eq!(result.parts.len(), 4);
+    let files: std::collections::HashSet<_> = result.parts.iter().map(|p| &p.file).collect();
+    assert_eq!(files.len(), 4);
+}

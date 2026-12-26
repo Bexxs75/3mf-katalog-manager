@@ -211,6 +211,7 @@ mod split {
             if part.is_empty() {
                 return Ok(None);
             }
+            let mut dropped_crossing = false;
             if region.only_enclosed {
                 let comps = splitter_mesh::Topology::build(&part.mesh).components();
                 let (whole, crossing): (Vec<Vec<u32>>, Vec<Vec<u32>>) = comps
@@ -226,6 +227,7 @@ mod split {
                     return Ok(None);
                 }
                 if keep.len() != part.faces.len() {
+                    dropped_crossing = true;
                     let mut keep = keep;
                     keep.sort_unstable();
                     let mesh = splitter_mesh::submesh(&part.mesh, &keep);
@@ -233,24 +235,32 @@ mod split {
                     part = Piece { mesh, faces };
                 }
             }
-            // Subtracting the clipped part re-intersects the model with its own
-            // rounded surface, leaving slivers along curved walls. Cut with the
-            // prism itself for wall cuts. For a fully enclosed upper half
-            // reuse the plane split. For selected whole features subtract only
-            // those features, preserving any existing coplanar faces.
-            let mut rest = if !part.faces.contains(&WALL) {
-                if above.mesh.positions.iter().all(|&p| {
+            // Re-intersecting a rounded part with its source can leave slivers.
+            // Only subtract the part when the prism would also remove skipped sections.
+            let mut rest = if dropped_crossing {
+                k.boolean(piece, &part, BoolOp::Difference)?
+            } else if !part.faces.contains(&WALL)
+                && above.mesh.positions.iter().all(|&p| {
                     use splitter_mesh::math::{cross, dot, sub};
                     (0..poly.len()).all(|i| {
                         let edge = sub(poly[(i + 1) % poly.len()], poly[i]);
                         dot(cross(edge, sub(p, poly[i])), plane.normal) >= 0.0
                     })
-                }) {
-                    part = above;
-                    c.raw.below
-                } else {
-                    k.boolean(piece, &part, BoolOp::Difference)?
-                }
+                })
+            {
+                part = above;
+                c.raw.below
+            } else if !part.faces.contains(&WALL)
+                && part.faces.contains(&FaceTag::NEW_CAP)
+                && piece.mesh.triangles.iter().any(|tri| {
+                    tri.iter()
+                        .all(|&v| plane.distance(piece.mesh.positions[v as usize]) == 0.0)
+                })
+            {
+                // A prism bottom on an existing surface can replace its tags.
+                // Keep the plane split's cap footprint and reattach the other features.
+                let remaining = k.boolean(&above, &pr, BoolOp::Difference)?;
+                k.boolean(&c.raw.below, &remaining, BoolOp::Union)?
             } else {
                 let mut cutter = prism(&poly, plane.normal, 0.0, top + margin);
                 // prism emits alternating bottom and top triangles before the walls.
@@ -262,6 +272,13 @@ mod split {
             if rest.is_empty() {
                 warnings.push("cut region covers the whole piece; nothing was cut".into());
                 return Ok(None);
+            }
+            if !part.faces.contains(&FaceTag::NEW_CAP) {
+                for face in &mut rest.faces {
+                    if *face == FaceTag::NEW_CAP {
+                        *face = FaceTag::SURFACE;
+                    }
+                }
             }
             retag(&mut part);
             retag(&mut rest);

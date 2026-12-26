@@ -98,8 +98,8 @@ pub(crate) fn pair(pieces: &mut [Piece]) {
                     let scale = a.area_mm2.sqrt().max(1.0);
                     (*p != *q
                         && a.plane == b.plane
-                        && (a.area_mm2 - b.area_mm2).abs() <= 1e-8 * a.area_mm2.max(1.0)
-                        && length(sub(a.centroid, b.centroid)) <= 1e-8 * scale
+                        && (a.area_mm2 - b.area_mm2).abs() <= 1e-3 * a.area_mm2.max(1.0)
+                        && length(sub(a.centroid, b.centroid)) <= 1e-3 * scale
                         && (0..3).map(|k| a.normal[k] * b.normal[k]).sum::<f64>() < -0.999999)
                         .then_some(i)
                 })
@@ -116,5 +116,48 @@ pub(crate) fn pair(pieces: &mut [Piece]) {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn piece(id: &str, area: f64, x: f64, normal: f64) -> Piece {
+        Piece {
+            part_id: id.into(),
+            mesh: Default::default(),
+            sides: vec![],
+            caps: vec![CapInfo {
+                cap_id: id.into(),
+                plane: 0,
+                area_mm2: area,
+                centroid: [x, 0.0, 0.0],
+                normal: [0.0, 0.0, normal],
+                pair: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn pairs_rounded_caps_only_when_mutually_unique() {
+        let mut pieces = [
+            piece("a", 518.381, 0.0, 1.0),
+            piece("b", 518.487, 0.01, -1.0),
+        ];
+        pair(&mut pieces);
+        assert!(pieces.iter().all(|p| p.caps[0].pair.is_some()));
+
+        let mut nearby = [piece("a", 100.0, 0.0, 1.0), piece("b", 100.0, 0.011, -1.0)];
+        pair(&mut nearby);
+        assert!(nearby.iter().all(|p| p.caps[0].pair.is_none()));
+
+        let mut ambiguous = [
+            piece("a", 100.0, 0.0, 1.0),
+            piece("b", 100.0, 0.0, -1.0),
+            piece("c", 100.0, 0.005, -1.0),
+        ];
+        pair(&mut ambiguous);
+        assert!(ambiguous.iter().all(|p| p.caps[0].pair.is_none()));
     }
 }

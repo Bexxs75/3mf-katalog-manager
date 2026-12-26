@@ -270,6 +270,8 @@ pub(crate) fn cut_plane(
     let mut pieces = Vec::new();
     let mut split_parts = Vec::new();
     let mut object_ids = Vec::new();
+    let bounded = planes.iter().all(|p| p.region.is_some());
+    let mut group_keys = Vec::new();
     let mut exact = true;
     let mut capped = true;
     let mut skipped_sections = 0u32;
@@ -336,6 +338,17 @@ pub(crate) fn cut_plane(
         exact &= outcome.exact;
         capped &= outcome.capped;
         skipped_sections += outcome.skipped_sections;
+        // Compare bounded cuts by their order within each object, ignoring
+        // planes that only cut other objects. All remainders share the empty key.
+        let active: Vec<_> = (0..planes.len())
+            .filter(|&k| {
+                !bounded
+                    || outcome
+                        .pieces
+                        .iter()
+                        .any(|p| !p.mesh.triangles.is_empty() && p.sides[k] == 1)
+            })
+            .collect();
         for mut piece in outcome
             .pieces
             .into_iter()
@@ -357,6 +370,12 @@ pub(crate) fn cut_plane(
                     &piece.mesh,
                 )?);
             }
+            let key: Vec<_> = if bounded && !piece.sides.contains(&1) {
+                Vec::new()
+            } else {
+                active.iter().map(|&k| piece.sides[k]).collect()
+            };
+            group_keys.push(key);
             object_ids.push(object.object_id);
             pieces.push(piece);
         }
@@ -396,18 +415,13 @@ pub(crate) fn cut_plane(
     } else {
         None
     };
-    let bounded = planes.iter().all(|p| p.region.is_some());
     let mut groups: Vec<Vec<usize>> = Vec::new();
-    for (i, piece) in pieces.iter().enumerate() {
+    for i in 0..pieces.len() {
         if format == OutputFormat::ThreeMf {
-            if let Some(group) = groups.iter_mut().find(|group| {
-                let sides = &pieces[group[0]].sides;
-                if bounded {
-                    sides.contains(&1) == piece.sides.contains(&1)
-                } else {
-                    *sides == piece.sides
-                }
-            }) {
+            if let Some(group) = groups
+                .iter_mut()
+                .find(|group| group_keys[group[0]] == group_keys[i])
+            {
                 group.push(i);
                 continue;
             }

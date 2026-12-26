@@ -139,3 +139,15 @@ it('moves both bounded tops up and the remainder down', async () => {
   const geometry = JSON.parse((await screen.findByTestId('geometry')).textContent!);
   expect(geometry.resultParts).toMatchObject([1, 1, -1].map(side => ({ side, direction: [0, 0, side / 2] })));
 });
+
+it('separates all four layers of three stacked bounded cuts', async () => {
+  const cut: SplitResult = { sessionId: 'cut', backend: 'kernel', exact: true, capped: true, parts: [[1,1,1], [1,1,-1], [1,-1,-1], [-1,-1,-1]].map((sides, index) => ({
+    index, file: `${index}.3mf`, triangles: 1, volumeMm3: 10, bboxMin: [0, 0, 0], bboxMax: [1, 1, 1], sides, watertight: true,
+  })) };
+  vi.mocked(invoke).mockResolvedValue(buffer(0));
+  show(<SplitResultPreview result={cut} planes={[10, 20, 30].map(z => ({
+    origin: [0, 0, z], normal: [0, 0, 1], region: { shape: 'rect', width: 12, height: 12, centerU: 0, centerV: 0, rotationDeg: 0 },
+  }))} spread={4} highlighted={null} />);
+  const geometry = JSON.parse((await screen.findByTestId('geometry')).textContent!);
+  expect(geometry.resultParts).toMatchObject([3, 2, 1, -1].map(n => ({ side: Math.sign(n), direction: [0, 0, n / 2] })));
+});

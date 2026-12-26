@@ -254,7 +254,7 @@ export function sideCombinations(planes: CutPlane[], box: Box): number[][] {
   return combos;
 }
 
-/** Bounded faces share a cut-off side. Use the first separating face for its direction. */
+/** Bounded faces share a cut-off side. Use its first positive side for labels and selection. */
 export function resultPlaneIndex(sides: number[], bounded: boolean): number {
   return bounded ? Math.max(0, sides.indexOf(1)) : 0;
 }

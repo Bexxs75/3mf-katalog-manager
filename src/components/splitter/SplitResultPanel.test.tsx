@@ -249,3 +249,16 @@ it('keeps both tops for bounded faces, preserving first-plane selection otherwis
   expect([...initialSelection(parts, 'b', true)]).toEqual([2]);
   expect([...initialSelection(parts, 'a')]).toEqual([0]);
 });
+
+it('labels and selects the three stacked cut files as A and the remainder as B', () => {
+  const parts = [[1, 1, 1], [1, 1, -1], [1, -1, -1], [-1, -1, -1]].map((sides, i) => ({
+    ...cutPart(i, `part-${i + 1}.3mf`, sides[0]), sides,
+  }));
+  const chosen = initialSelection(parts, 'a', true);
+  expect([...chosen]).toEqual([0, 1, 2]);
+  expect([...initialSelection(parts, 'b', true)]).toEqual([3]);
+  show(<SplitResultPanel bounded headingRef={createRef()} result={{ sessionId: 's', parts, backend: 'test', exact: true, capped: true }}
+    chosen={chosen} onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+  expect(screen.getAllByRole('checkbox', { name: /\(A\)/, checked: true })).toHaveLength(3);
+  expect(screen.getByRole('checkbox', { name: /\(B\)/, checked: false })).toBeInTheDocument();
+});

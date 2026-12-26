@@ -67,7 +67,7 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
         side = sides[face];
         direction = [0, 0, 0];
         sides.forEach((sign, p) => {
-          if (!bounded || p === face) planes[p]?.normal.forEach((value, k) => { direction[k] += sign * value / 2; });
+          if (!bounded || sign === 1 || (side === -1 && p === 0)) planes[p]?.normal.forEach((value, k) => { direction[k] += sign * value / 2; });
         });
       } else {
         direction = normalize(partCenter.map((value, k) => value - center[k]) as Vec3);
