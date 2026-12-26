@@ -607,3 +607,33 @@ fn crossing_wall_prism_slices_enclosed_skips() {
         1e-12
     ));
 }
+
+#[test]
+fn rectangle_crossing_cylinder_wall_keeps_both_pieces_closed() {
+    let mut cylinder = models::cylinder(6.0, 14.0, 24);
+    for p in &mut cylinder.positions {
+        *p = p.map(|x| x as f32 as f64);
+    }
+    let region = CutRegion {
+        origin: [0.0, 0.0, 6.0],
+        only_enclosed: false,
+        shape: RegionShape::Rect {
+            width: 7.0,
+            height: 8.0,
+            center: [0.0, -2.0],
+            rotation_deg: 30.0,
+        },
+    };
+    let tree = cut(&cylinder, &[z_plane(6.0)], &[Some(region)]);
+    let (_, rest) = part_and_rest(&tree);
+    assert_all_closed(&tree, &cylinder);
+
+    // Check that the rest has no slivers that collapse at file precision.
+    let mut mesh = rest.mesh.clone();
+    for p in &mut mesh.positions {
+        *p = p.map(|x| x as f32 as f64);
+    }
+    let welded = splitter_mesh::weld_vertices(&mesh, 0.0);
+    assert_eq!(welded.triangles.len(), mesh.triangles.len());
+    assert_watertight(&welded);
+}
