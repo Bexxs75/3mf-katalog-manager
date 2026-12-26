@@ -47,7 +47,7 @@ describe('CloseBehaviorSettings', () => {
     vi.mocked(api.getCloseBehavior).mockResolvedValue(null);
     const { container } = wrap(<CloseBehaviorSettings />);
     await waitFor(() => expect(api.getCloseBehavior).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 
   it('tells a failed read from "not supported" and reads again on request', async () => {

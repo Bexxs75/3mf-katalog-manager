@@ -168,7 +168,8 @@ it.each([['grid', 'menu', 3], ['groupedGrid', 'menu', 3], ['grid', 'bulk', 3], [
   });
   await act(async () => { render(<LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics>); });
   const thumbs = () => Array.from(document.querySelectorAll('img')).map(img => img.getAttribute('src')).filter(src => src?.startsWith('data:thumb-')).sort();
-  await waitFor(() => expect(thumbs().length).toBeGreaterThan(0));
+  // The first pictures, the removed model's among them, must be there before the comparison starts.
+  await waitFor(() => expect(thumbs()).toContain('data:thumb-1'));
   await new Promise(resolve => setTimeout(resolve, 300));
   const before = thumbs();
   const shownNames = before.map(src => `M${src!.slice('data:thumb-'.length)}.stl`);
@@ -184,9 +185,9 @@ it.each([['grid', 'menu', 3], ['groupedGrid', 'menu', 3], ['grid', 'bulk', 3], [
   await waitFor(() => expect(screen.queryAllByText('M1.stl')).toHaveLength(0));
   await new Promise(resolve => setTimeout(resolve, 600));
   // Every card that is still on screen shows its picture again.
-  const cardsWithoutPicture = shownNames.filter(name => name !== 'M1.stl' && screen.queryAllByText(name).length > 0)
+  const cardsWithoutPicture = () => shownNames.filter(name => name !== 'M1.stl' && screen.queryAllByText(name).length > 0)
     .filter(name => !thumbs().includes(`data:thumb-${name.slice(1, -4)}`));
-  expect(cardsWithoutPicture).toEqual([]);
+  await waitFor(() => expect(cardsWithoutPicture()).toEqual([]));
   expect(thumbs()).not.toContain('data:thumb-1');
   expect(thumbs().length).toBeGreaterThan(0);
 });

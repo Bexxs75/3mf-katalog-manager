@@ -53,7 +53,12 @@ beforeEach(() => {
 });
 
 const wrap = (ui: ReactNode) => render(<LanguageProvider><PrintTechnologyProvider>{ui}</PrintTechnologyProvider></LanguageProvider>);
-const choose = async (name: string) => { fireEvent.click(await screen.findByRole('radio', { name: new RegExp(`^${name}`) })); };
+const choose = async (name: string) => {
+  const radio = await screen.findByRole('radio', { name: new RegExp(`^${name}`) });
+  // Disabled while the stored value is being read; a click before that does nothing.
+  await waitFor(() => expect(radio).toBeEnabled());
+  fireEvent.click(radio);
+};
 
 describe('settings group', () => {
   it('saves a choice at once, says so, and keeps the group reachable as radios', async () => {
@@ -64,7 +69,7 @@ describe('settings group', () => {
     expect(screen.getByRole('radio', { name: /^Beides/ })).toHaveClass('print-technology-radio');
     await choose('Resin');
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('set_print_technology', { value: 'resin' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Gespeichert: Resin.');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Gespeichert: Resin.'));
     expect(screen.getByRole('radio', { name: /^Resin/ })).toBeChecked();
     expect(screen.getByRole('group')).toHaveTextContent('Resin: Filament-Bereiche sind ausgeblendet. Nichts wird gelöscht');
   });

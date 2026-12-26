@@ -38,7 +38,9 @@ async function toReport() {
   fireEvent.click(screen.getByRole('button', { name: de.bkrNext }));
   typePassword('geheim-1');
   fireEvent.click(screen.getByRole('button', { name: de.bkrCheck }));
-  await screen.findByRole('heading', { name: de.bkrReportTitle });
+  const heading = await screen.findByRole('heading', { name: de.bkrReportTitle });
+  // The step moves the focus to its heading in an effect; a test that focuses a control must run after that.
+  await waitFor(() => expect(heading).toHaveFocus());
 }
 async function toConfirm() {
   await toReport();

@@ -118,7 +118,7 @@ describe('folder trash dialog', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('trash_folder', { folderId: '1' }));
     await waitFor(() => expect(onTrashed).toHaveBeenCalledWith(done));
     expect(onSelect).toHaveBeenCalledWith('all');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Alle Modelle/ }));
   });
   it('keeps the selection when the active folder was elsewhere', async () => {

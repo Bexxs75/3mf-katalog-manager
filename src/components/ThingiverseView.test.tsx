@@ -230,6 +230,8 @@ describe('ThingiverseView detail', () => {
     const first = await screen.findByRole('article', { name: 'Thing 1' });
     fireEvent.click(within(first).getByRole('button', { name: new RegExp(de.tvDetails) }));
     await screen.findByText(de.tvNoDownload);
+    // The frame shows the search hit first; the detail itself arrives later.
+    await waitFor(() => expect(screen.queryByText(de.tvDetailLoading)).toBeNull());
   }
 
   it('shows author, license, plain-text description and tags, and says that downloading happens on Thingiverse', async () => {

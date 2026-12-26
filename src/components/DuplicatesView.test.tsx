@@ -93,7 +93,7 @@ describe('DuplicatesView', () => {
     expect([...onRemove.mock.calls[0][0]].sort()).toEqual(['a-new', 'b-new', 'b-old']);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('status')).toHaveTextContent('3 Modelle in den Papierkorb gelegt');
-    expect(screen.getByRole('heading', { name: de.toolDuplicates })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('heading', { name: de.toolDuplicates })).toHaveFocus());
   });
 
   it('names the models that stayed because the backend skipped them', async () => {

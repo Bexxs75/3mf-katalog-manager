@@ -64,6 +64,8 @@ describe('DiagnosticsSettings', () => {
   it('turns verbose logging on and shows the until-date text', async () => {
     renderSettings();
     await waitFor(() => expect(diagnosticsApi.getVerboseLogging).toHaveBeenCalled());
+    // Disabled until the stored value has arrived; a click before that does nothing.
+    await waitFor(() => expect(screen.getByRole('switch')).toBeEnabled());
 
     fireEvent.click(screen.getByRole('switch'));
     await waitFor(() => expect(diagnosticsApi.setVerboseLogging).toHaveBeenCalledWith(true));

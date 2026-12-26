@@ -47,8 +47,9 @@ function show(extra: Partial<React.ComponentProps<typeof WoTeilen>> = {}) {
 const header = () => screen.getByRole('button', { name: new RegExp(de.splitWhereTitle) });
 /** The panel is open and the reset that follows every answer has run: a click before that would be undone by it. */
 const opened = async () => {
-  await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+  // Act first: an answer that arrives inside act has its effects run when act returns.
   await act(async () => {});
+  await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
 };
 
 beforeEach(() => { localStorage.setItem('3mf-katalog-language', 'de'); describe_.mockReset(); });

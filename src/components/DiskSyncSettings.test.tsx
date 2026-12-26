@@ -150,7 +150,10 @@ it('says how many entries the shortened list leaves out', async () => {
   copies = rememberedThree();
   extraCopies = 499;
   setup();
-  fireEvent.click(await screen.findByRole('button', { name: de.kcShow }));
+  const show = await screen.findByRole('button', { name: de.kcShow });
+  // Disabled until the remembered copies have been counted; a click before that does nothing.
+  await waitFor(() => expect(show).toBeEnabled());
+  fireEvent.click(show);
   expect(await screen.findByText('… und 499 weitere')).toBeVisible();
 });
 

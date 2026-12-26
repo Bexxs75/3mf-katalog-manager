@@ -42,7 +42,7 @@ it('keeps the saved state when writing fails', async () => {
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('set_import_rename_enabled', { enabled: true }));
   await waitFor(() => expect(toggle).toBeEnabled());
   expect(toggle).toHaveAttribute('aria-checked', 'false');
-  expect(screen.getByText(/database unavailable/)).toBeVisible();
+  expect(await screen.findByText(/database unavailable/)).toBeVisible();
 });
 
 it('keeps focus while set_import_rename_enabled is pending and after it completes', async () => {

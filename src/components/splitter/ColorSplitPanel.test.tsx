@@ -160,7 +160,7 @@ it('names a damaged mesh and how to fix it', async () => {
     await screen.findByText(de.splitRatingYellow);
     fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
     expect(await screen.findByRole('alert')).toHaveTextContent(de.splitterErrColorMeshOpen);
-    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'nearest' }));
   } finally { Element.prototype.scrollIntoView = original; }
 });
 

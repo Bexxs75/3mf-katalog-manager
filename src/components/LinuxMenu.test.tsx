@@ -66,7 +66,7 @@ describe('LinuxMenuSettings', () => {
     vi.mocked(api.getLinuxMenuStatus).mockResolvedValue(null);
     const { container } = wrap(<LinuxMenuSettings />);
     await waitFor(() => expect(api.getLinuxMenuStatus).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 
   it('adds the entry and shows the login hint', async () => {

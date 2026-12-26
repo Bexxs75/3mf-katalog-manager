@@ -1752,6 +1752,11 @@ mod tests {
         for _ in 0..6 {
             t.refresh_bounded(&dynr, Duration::from_millis(30)).await;
         }
+        // The blocking thread of the first run may not have started yet: the later runs return at once.
+        let give_up = Instant::now() + Duration::from_secs(10);
+        while r.calls.load(Ordering::SeqCst) == 0 && Instant::now() < give_up {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         assert_eq!(
             r.calls.load(Ordering::SeqCst),
             1,
@@ -1759,8 +1764,18 @@ mod tests {
         );
         assert_eq!(r.peak.load(Ordering::SeqCst), 1);
         assert!(!t.contains(ip("10.0.0.2")));
-        tokio::time::sleep(Duration::from_millis(800)).await;
+        // Wait for the hanging call to really end, however late it started.
+        let busy = t.live.busy.lock().unwrap()[0].clone();
+        let give_up = Instant::now() + Duration::from_secs(10);
+        while busy.load(Ordering::SeqCst) && Instant::now() < give_up {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         t.refresh_bounded(&dynr, Duration::from_millis(30)).await;
+        // Again: the call may still be waiting for its thread when the run has already given up.
+        let give_up = Instant::now() + Duration::from_secs(10);
+        while r.calls.load(Ordering::SeqCst) == 1 && Instant::now() < give_up {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         assert_eq!(
             r.calls.load(Ordering::SeqCst),
             2,
@@ -1776,6 +1791,8 @@ mod tests {
             &["proxy"],
             Duration::from_millis(150),
         );
+        // A blocking thread that already exists: starting one must not count into the gap measured below.
+        tokio::task::spawn_blocking(|| {}).await.unwrap();
         t.start_resolver_with(
             r.clone(),
             ResolveTiming {
@@ -1786,6 +1803,8 @@ mod tests {
         )
         .await;
         assert_eq!(r.calls.load(Ordering::SeqCst), 1);
+        // The gap counts from when a run begins, which is before its lookup gets a thread.
+        let first_run = t.live.last_run.lock().unwrap().unwrap();
         // The loop task is parked; wake it twice. Both permits collapse into one run.
         t.live.wake.notify_one();
         t.live.wake.notify_one();
@@ -1798,9 +1817,9 @@ mod tests {
             starts.len()
         );
         assert!(
-            starts[1].duration_since(starts[0]) >= gap,
+            starts[1].duration_since(first_run) >= gap,
             "follow-up came before the minimum gap: {:?}",
-            starts[1].duration_since(starts[0])
+            starts[1].duration_since(first_run)
         );
         // A notification stored while that run was going is served later, again after the gap.
         t.live.wake.notify_one();

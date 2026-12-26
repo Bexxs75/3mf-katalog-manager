@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 vi.hoisted(() => vi.stubEnv('VITE_TARGET', 'web'));
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
 import { ImportLockContext } from '../hooks/ImportLockContext';
@@ -46,6 +46,8 @@ describe('SourceFoldersSettings in the web build', () => {
     setup();
     fireEvent.click(await screen.findByRole('button', { name: de.sfpOpen }));
     const tree = await screen.findByRole('tree');
+    // The tree is there while the roots are still loading; keys pressed then go nowhere.
+    await within(tree).findAllByRole('treeitem');
     fireEvent.keyDown(tree, { key: 'Enter' });
     fireEvent.click(screen.getByRole('button', { name: de.sfpRemember }));
     expect(await screen.findByText(de.sfpRememberedNote.replace('{name}', 'NAS'))).toBeInTheDocument();

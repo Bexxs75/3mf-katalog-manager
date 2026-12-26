@@ -170,7 +170,7 @@ describe('preview and apply', () => {
     expect(within(dialog).getByText(de.diskApplySkippedHeading.one.replace('{count}', '1'))).toBeTruthy();
     expect(within(dialog).getByText(de.diskSkip_exists_again)).toBeTruthy();
     expect(api.block.mock.calls.map(c => c[1])).toEqual([0, 1]);
-    expect(document.activeElement).toBe(within(dialog).getByText(de.diskApplyDone));
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByText(de.diskApplyDone)));
     expect(refresh).toHaveBeenCalled(); off();
     press(de.diskApplyRecheck);
     await waitFor(() => expect(api.report).toHaveBeenCalledTimes(2));

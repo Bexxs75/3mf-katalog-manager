@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within, act } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { SlicerReportsProvider, useSlicerReports } from '../hooks/SlicerReportsContext';
@@ -85,7 +85,7 @@ describe('settings', () => {
   it('shows the switch, one command line per slicer and the two steps', async () => {
     wrap(<SlicerReportSettings />);
     const toggle = await screen.findByRole('switch', { name: de.srTitle });
-    expect(toggle).toBeChecked();
+    await waitFor(() => expect(toggle).toBeChecked());
     for (const slicer of SLICERS) expect(await screen.findByLabelText(`Befehlszeile für ${slicer}`)).toHaveValue(LINE);
     expect(screen.getAllByRole('listitem').length).toBeGreaterThanOrEqual(2 + SLICERS.length);
   });
@@ -194,7 +194,9 @@ describe('notice and inbox', () => {
     const onImport = vi.fn().mockResolvedValue(undefined);
     wrap(<Harness onImport={onImport} />);
     fireEvent.click(await screen.findByRole('button', { name: 'open' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Zuordnen' }));
+    const assign = await screen.findByRole('button', { name: 'Zuordnen' });
+    // Inside act: the status line is rendered before the zero timeout that moves the focus to it.
+    await act(async () => { fireEvent.click(assign); });
     await waitFor(() => expect(calls('resolve_slicer_report')[0][1]).toEqual({ id: '1', action: 'link', modelFileId: '7' }));
     const status = await screen.findByText(/wurde „Box.3mf“ zugeordnet/);
     expect(status).toHaveTextContent('Die Datei bleibt im Slicer-Ordner.');

@@ -96,11 +96,13 @@ it('gives up after MAX_ATTEMPTS for a picture that keeps missing', async () => {
   vi.mocked(listFileImages).mockImplementation(async ids => ids.filter(id => id !== 'never').map(id => ({ id, thumbnailImage: id, renderSnapshotImage: null, customImage: null })));
   const { result } = renderHook(() => useModelImages(['ok', 'never']));
   await waitFor(() => expect(result.current.get('ok')).toBeDefined());
+  const askedForNever = () => vi.mocked(listFileImages).mock.calls.filter(([batch]) => batch.includes('never')).length;
+  // All attempts first (the retry timers run late on a busy machine), then a quiet time in which no further one may follow.
+  await waitFor(() => expect(askedForNever()).toBeGreaterThanOrEqual(MAX_ATTEMPTS), { timeout: 5000 });
   await new Promise(resolve => setTimeout(resolve, 2500));
-  const askedForNever = vi.mocked(listFileImages).mock.calls.filter(([batch]) => batch.includes('never')).length;
-  expect(askedForNever).toBe(MAX_ATTEMPTS);
+  expect(askedForNever()).toBe(MAX_ATTEMPTS);
   expect(result.current.has('never')).toBe(false);
-}, 6000);
+}, 15000);
 it('traces requests, answers and gaps only while the diagnostics switch is on', async () => {
   const spy = vi.spyOn(console, 'debug').mockImplementation(() => {});
   try {

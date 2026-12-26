@@ -322,7 +322,8 @@ describe('the main window going away', () => {
   it('stores what still waits in the debounce, then answers, and never closes by itself', async () => {
     await setup();
     uiSettings.setItem('3mf-katalog-test-key', 'v');
-    expect(calls('set_ui_setting')).toHaveLength(0);
+    // Only this key: the page's own writes from the setup leave their debounce whenever a busy machine gets there.
+    expect(calls('set_ui_setting').filter(([, args]) => (args as { key: string }).key === '3mf-katalog-test-key')).toHaveLength(0);
     fire('settings-flush');
     await waitFor(() => expect(emitted('settings-flushed')).toEqual([undefined]));
     expect(calls('set_ui_setting').map(([, args]) => args).filter(args => (args as { key: string }).key === '3mf-katalog-test-key')).toEqual([{ key: '3mf-katalog-test-key', value: 'v', rev: expect.any(Number), source: 'settings' }]);

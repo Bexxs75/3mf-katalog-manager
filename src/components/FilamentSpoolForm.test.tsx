@@ -256,7 +256,9 @@ describe('FilamentSpoolForm', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(screen.queryByText('Problem melden')).not.toBeInTheDocument());
-    expect(screen.getByText('x')).toBeInTheDocument();
+    // The old report button goes away as soon as the retry starts; the new error arrives later.
+    expect(await screen.findByText('x')).toBeInTheDocument();
+    expect(screen.queryByText('Problem melden')).not.toBeInTheDocument();
   });
 });
 

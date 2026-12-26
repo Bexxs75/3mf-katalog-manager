@@ -80,7 +80,10 @@ it('installs from a file on click; a closed dialog changes nothing', async () =>
   fireEvent.click(screen.getByRole('button', { name: de.imagePacksFromFile }));
   await waitFor(() => expect(api.installImagePackFile).toHaveBeenCalledTimes(1));
   expect(screen.getByText(de.imagePacksNone)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: de.imagePacksFromFile }));
+  // The button is busy until the cancelled file dialog has been processed.
+  const again = await screen.findByRole('button', { name: de.imagePacksFromFile });
+  await waitFor(() => expect(again).toBeEnabled());
+  fireEvent.click(again);
   expect(await screen.findByText('Fantasy Test Maker · Version 1.0.0 · 2 KB · Bilder: 1')).toBeInTheDocument();
   expect(api.listAvailableImagePacks).not.toHaveBeenCalled();
 });

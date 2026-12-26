@@ -113,7 +113,9 @@ it('says so when "Undo" cannot bring back every member, and asks the backend to 
 it('undoes a dissolve with Ctrl+Z as well', async () => {
   await open();
   fireEvent.click(tick('1'));
+  // Inside act, so that the shortcut handler which knows the undo step is registered before the key press.
   clickBulkMore(de.bundleDissolve);
+  await act(async () => {});
   await screen.findByText('Bündel „Harbour“ aufgelöst. Die 2 Modelle bleiben erhalten.');
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
   await waitFor(() => expect(calls('create_bundle')).toEqual([{ name: 'Harbour', kind: 'variants', fileIds: ['1', '2'], labels: ['big', ''], restore: true }]));

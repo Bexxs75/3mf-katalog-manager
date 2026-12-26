@@ -1867,20 +1867,21 @@ mod tests {
             );
             Ok(Box::new(link) as Box<dyn PrinterLink>)
         });
-        let fast_done = std::sync::Arc::new(Mutex::new(None::<Duration>));
+        // Set to whether the slow printer was still without a result when the fast one had its own.
+        let fast_done = std::sync::Arc::new(Mutex::new(None::<bool>));
         let started = Instant::now();
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 // Watches the fast printer's result appear while the slow one is still running.
-                while started.elapsed() < Duration::from_secs(3) {
-                    if get_connection(&db.lock().unwrap(), 2)
-                        .unwrap()
-                        .unwrap()
-                        .last_synced_at
-                        .is_some()
+                while started.elapsed() < Duration::from_secs(10) {
                     {
-                        *fast_done.lock().unwrap() = Some(started.elapsed());
-                        return;
+                        let conn = db.lock().unwrap();
+                        let fast = get_connection(&conn, 2).unwrap().unwrap();
+                        if fast.last_synced_at.is_some() {
+                            let slow = get_connection(&conn, 1).unwrap().unwrap();
+                            *fast_done.lock().unwrap() = Some(slow.last_error.is_none());
+                            return;
+                        }
                     }
                     std::thread::sleep(Duration::from_millis(10));
                 }
@@ -1897,13 +1898,13 @@ mod tests {
             .unwrap();
         });
         let total = started.elapsed();
-        let fast_at = fast_done
+        let slow_pending = fast_done
             .lock()
             .unwrap()
             .expect("the fast printer finished");
         assert!(
-            fast_at < Duration::from_millis(600),
-            "fast printer done after {fast_at:?}"
+            slow_pending,
+            "the fast printer's result waited for the slow one"
         );
         assert!(
             total >= Duration::from_millis(600),

@@ -101,7 +101,8 @@ describe('BugReportDialog', () => {
       replaceFileNames: false,
       empty: false,
     });
-    fireEvent.click(screen.getByRole('checkbox'));
+    // The checkbox comes with the first preview, which arrives after the request.
+    fireEvent.click(await screen.findByRole('checkbox'));
     await waitFor(() => expect(diagnosticsApi.previewLogExport).toHaveBeenCalledWith(false));
   });
 
@@ -142,7 +143,7 @@ describe('BugReportDialog', () => {
     await waitFor(() => expect(diagnosticsApi.saveLogExport).toHaveBeenCalledWith(1));
     await waitFor(() => expect(diagnosticsApi.openBugReportForm).toHaveBeenCalledWith('de', true));
 
-    expect(screen.getByText(/3mf-katalog-log-2026-09-26\.txt/)).toBeInTheDocument();
+    expect(await screen.findByText(/3mf-katalog-log-2026-09-26\.txt/)).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText('Schließen')).toBeInTheDocument();
   });

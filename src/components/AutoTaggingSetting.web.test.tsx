@@ -36,7 +36,9 @@ it('reads and writes the switch through the web commands', async () => {
   stored = false;
   setup();
   const box = await screen.findByRole('switch', { name: de.autoTaggingLabel });
-  await waitFor(() => expect(box).toHaveAttribute('aria-checked', 'false'));
+  // Off is also what the switch shows while loading: wait until it can be clicked.
+  await waitFor(() => expect(box).toBeEnabled());
+  expect(box).toHaveAttribute('aria-checked', 'false');
   fireEvent.click(box);
   await waitFor(() => expect(box).toHaveAttribute('aria-checked', 'true'));
   const commands = calls.map(c => c.command);

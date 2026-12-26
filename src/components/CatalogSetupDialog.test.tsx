@@ -87,7 +87,9 @@ describe('CatalogSetupDialog', () => {
     mockCommands({ message: 'x', expected: true });
     fireEvent.click(screen.getByText(de.catalogSetupAdoptTitle));
     await waitFor(() => expect(screen.queryByText('Problem melden')).not.toBeInTheDocument());
-    expect(screen.getByText('x')).toBeInTheDocument();
+    // The old report button goes away as soon as the retry starts; the new error arrives later.
+    expect(await screen.findByText('x')).toBeInTheDocument();
+    expect(screen.queryByText('Problem melden')).not.toBeInTheDocument();
   });
   describe('"Set up a new location"', () => {
     type Handler = (args: Record<string, unknown> | undefined) => unknown;

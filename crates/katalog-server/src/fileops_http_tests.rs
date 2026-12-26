@@ -1616,7 +1616,20 @@ async fn folder_list_flags_a_folder_deleted_from_disk(file_ops: bool) {
             .unwrap();
         }
     }
-    let list = value(f.invoke("list_folders", json!({})).await).await;
+    // Only one folder check runs per process: while another test's check is busy, a list comes back unmarked.
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let list = loop {
+        let list = value(f.invoke("list_folders", json!({})).await).await;
+        let marked = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["missing"] == true);
+        if marked || std::time::Instant::now() > give_up {
+            break list;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
     let missing = |name: &str| {
         list.as_array()
             .unwrap()

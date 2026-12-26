@@ -59,6 +59,7 @@ describe('DragOutSetting', () => {
     setDragOutEnabled.mockRejectedValue(new Error('boom'));
     render(<LanguageProvider><DragOutSetting /></LanguageProvider>);
     const toggle = await screen.findByRole('switch', { name: de.dgSwitchLabel });
+    await waitFor(() => expect(toggle).toBeEnabled());
     fireEvent.click(toggle);
     expect(await screen.findByRole('alert')).toHaveTextContent(de.settingSaveFailedKept);
     expect(toggle).toHaveAttribute('aria-checked', 'false');
@@ -67,6 +68,7 @@ describe('DragOutSetting', () => {
   it('is off by default and turns on through the backend', async () => {
     render(<LanguageProvider><DragOutSetting /></LanguageProvider>);
     const toggle = await screen.findByRole('switch', { name: de.dgSwitchLabel });
+    await waitFor(() => expect(toggle).toBeEnabled());
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));

@@ -36,7 +36,7 @@ describe('BlockedAutoTagsSettings', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Sperre für #Miniatur aufheben' }));
     await waitFor(() => expect(api.unblockAutoTag).toHaveBeenCalledWith('miniatur'));
     await waitFor(() => expect(screen.queryByText('#Miniatur')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Sperre für #kabelhalter aufheben' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sperre für #kabelhalter aufheben' })).toHaveFocus());
   });
 
   it('shows the explanation instead of an empty list and keeps focus on it after the last block is lifted', async () => {

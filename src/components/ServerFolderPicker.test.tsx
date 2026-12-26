@@ -35,7 +35,12 @@ function setup(props: Partial<ServerFolderPickerProps> = {}) {
   const result = render(<LanguageProvider><ServerFolderPicker onClose={onClose} onRemember={onRemember} {...props} /></LanguageProvider>);
   return { onClose, onRemember, opener, ...result };
 }
-const tree = () => screen.findByRole('tree', { name: de.sfpTreeLabel });
+// The tree is there while the roots are still loading; keys pressed then go nowhere.
+const tree = async () => {
+  const element = await screen.findByRole('tree', { name: de.sfpTreeLabel });
+  await within(element).findAllByRole('treeitem');
+  return element;
+};
 
 beforeEach(() => {
   localStorage.setItem('3mf-katalog-language', 'de');

@@ -141,6 +141,8 @@ it('offers undo in the folder trash notice and brings the folder\'s models back'
   fireEvent.click(screen.getByRole('menuitem', { name: 'In den Papierkorb legen …' }));
   const dialog = await screen.findByRole('dialog');
   const confirm = await within(dialog).findByRole('button', { name: de.trashFolderConfirm });
+  // Disabled until the folder summary has arrived; a click before that does nothing.
+  await waitFor(() => expect(confirm).toBeEnabled());
   await act(async () => { fireEvent.click(confirm); });
   await waitFor(() => expect(callsOf('trash_folder')).toHaveLength(1));
   const notice = (await screen.findByText('2 Modelle in den Papierkorb gelegt.')).closest('[role="status"]') as HTMLElement;

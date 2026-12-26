@@ -41,7 +41,8 @@ describe('SourceFoldersSettings', () => {
     setup();
     const box = await screen.findByRole('switch', { name: de.sfCheckOnStart });
     expect(box).toHaveAccessibleDescription(de.sfCheckOnStartHint);
-    expect(screen.getByRole('button', { name: de.sfResetRejected })).toHaveAccessibleDescription(`Abgelehnte Dateien: 12 ${de.sfResetRejectedNote}`);
+    // The count arrives after the controls are there.
+    await waitFor(() => expect(screen.getByRole('button', { name: de.sfResetRejected })).toHaveAccessibleDescription(`Abgelehnte Dateien: 12 ${de.sfResetRejectedNote}`));
     expect(screen.getByText(de.sfResetRejectedNote)).toBeVisible();
   });
 
@@ -108,7 +109,10 @@ describe('SourceFoldersSettings', () => {
     vi.mocked(api.resetRejectedSourceFiles).mockResolvedValue(12);
     vi.mocked(api.listRejectedCount).mockResolvedValueOnce(12).mockResolvedValue(0);
     setup();
-    fireEvent.click(await screen.findByRole('button', { name: de.sfResetRejected }));
+    const reset = await screen.findByRole('button', { name: de.sfResetRejected });
+    // Disabled until the count has been read; a click before that does nothing.
+    await waitFor(() => expect(reset).toBeEnabled());
+    fireEvent.click(reset);
     await waitFor(() => expect(screen.getByText('Abgelehnte Dateien: 0')).toBeInTheDocument());
     expect(api.resetRejectedSourceFiles).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: de.sfResetRejected })).toBeDisabled();
@@ -138,7 +142,7 @@ it.each([['de', de], ['en', en], ['es', es], ['fr', fr]] as const)('keeps the fu
   fireEvent.click(reset);
   await waitFor(() => expect(api.resetRejectedSourceFiles).toHaveBeenCalledOnce());
   await waitFor(() => expect(reset).toBeDisabled());
-  expect(document.getElementById('source-rejected-count')).toHaveTextContent(texts.sfRejected.replace('{count}', '0'));
+  await waitFor(() => expect(document.getElementById('source-rejected-count')).toHaveTextContent(texts.sfRejected.replace('{count}', '0')));
 });
 
 it('keeps the rejected-file count together when the actions wrap', async () => {

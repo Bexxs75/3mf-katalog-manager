@@ -31,7 +31,9 @@ describe('multi-selection dialog queues', () => {
     expect(onFinished).not.toHaveBeenCalled();
     await waitFor(() => expect(filesApi.readPlateOverview).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: de.stNext }));
-    fireEvent.click(await screen.findByRole('button', { name: de.stClose }));
+    // The title bar's close button is there all along but disabled while saving: wait for the result.
+    await screen.findByText(de.stDone);
+    fireEvent.click(screen.getAllByRole('button', { name: de.stClose })[0]);
     expect(onFinished).toHaveBeenCalledTimes(1);
   });
 

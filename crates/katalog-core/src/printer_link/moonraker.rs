@@ -1651,6 +1651,11 @@ mod client_tests {
             Duration::from_millis(100),
         );
         assert_eq!(link.test(), Err(LinkError::Timeout));
+        // The client has given up; on a busy machine the server thread may not have read the request yet.
+        let give_up = Instant::now() + Duration::from_secs(10);
+        while server.request_log().is_empty() && Instant::now() < give_up {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let seen = server.request_log();
         assert_eq!(seen[0].target, "/server/info");
         assert!(

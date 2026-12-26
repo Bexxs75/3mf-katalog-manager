@@ -71,9 +71,9 @@ describe('catalog disk sync', () => {
       newFiles: [{ path, relativePath: 'foto\u202Egpj.stl', root: '/models', id: null }],
     }).mockResolvedValueOnce({ fileIds: ['7'], folderIds: [], failedPaths: [], removedCount: 0 });
     renderSync();
-    fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     expect(screen.getByText('foto[U+202E]gpj.stl').closest('li')).toHaveAttribute('title', '/models/foto[U+202E]gpj.stl');
     fireEvent.click(screen.getByRole('button', { name: de.diskSyncApply }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('apply_catalog_disk_sync', {
@@ -95,9 +95,9 @@ describe('catalog disk sync', () => {
   it.each([false, true])('only applies after confirmation with removeMissing=%s', async remove => {
     vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce({ fileIds: ['7'], folderIds: ['8'], failedPaths: [], removedCount: remove ? 1 : 0 });
     const reload = renderSync();
-    fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     if (remove) fireEvent.click(removeBox());
     fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('apply_catalog_disk_sync', { selection: { newPaths: ['/models/new.obj'], missingIds: ['42'], removeMissing: remove, renames: [] } }));
@@ -108,9 +108,9 @@ describe('catalog disk sync', () => {
     const applied = { fileIds: ['7'], folderIds: [], failedPaths: [], removedCount: 0 };
     vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce(applied);
     const onApplied = renderSync();
-    fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' })); });
     await screen.findByRole('dialog');
-    await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
     await waitFor(() => expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ fileIds: ['7'] })));
   });
@@ -125,9 +125,9 @@ describe('catalog disk sync', () => {
       vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce(applied);
       const { unmount } = render(<LanguageProvider><CatalogDiskSync onApplied={vi.fn().mockResolvedValue(undefined)} /></LanguageProvider>);
       unmountView = unmount;
-      fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
+      // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' })); });
       await screen.findByRole('dialog');
-      await act(async () => {});
       fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
       await waitFor(() => expect(rules).toHaveLength(1));
       expect(rules[0]).toContain('[data-model-id="' + CSS.escape('7') + '"]');
@@ -152,9 +152,9 @@ describe('catalog disk sync', () => {
     const open = async (onApplied: () => Promise<unknown>) => {
       vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce(applied);
       const view = render(<LanguageProvider><CatalogDiskSync onApplied={onApplied} /></LanguageProvider>);
-      fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
+      // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' })); });
       await screen.findByRole('dialog');
-      await act(async () => {});
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -210,9 +210,9 @@ describe('catalog disk sync', () => {
   it('keeps the success toast when refreshing after apply fails', async () => {
     vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce({ fileIds: ['7'], folderIds: [], failedPaths: [], removedCount: 0 });
     renderSync(vi.fn().mockRejectedValue(new Error('refresh failed')));
-    fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     fireEvent.click(screen.getByRole('button', { name: de.diskSyncApply }));
     expect(await screen.findByRole('status')).toHaveTextContent('1 neue Datei');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -247,9 +247,9 @@ describe('catalog disk sync', () => {
       renamedFiles: [{ id: '7', oldPath: '/models/o.obj', oldRelativePath: 'o.obj', oldRoot: '/models', newPath: '/models/n.obj', newRelativePath: 'n.obj', root: '/models' }],
     });
     renderSync();
-    fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
     const checked = () => ['a.obj', 'b.obj', 'c.obj', 'd.obj', 'o.obj → n.obj'].map(n => box(n).checked);
     expect(checked()).toEqual([true, true, false, false, true]);
@@ -281,17 +281,17 @@ describe('catalog disk sync', () => {
     fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh }));
     expect(await screen.findByRole('dialog')).toHaveTextContent(de.diskSyncTrashBlocked.one.replace('{count}', '1'));
     fireEvent.click(screen.getByRole('button', { name: de.diskSyncClose }));
-    fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     expect(screen.getByRole('dialog')).not.toHaveTextContent('Papierkorb');
   });
   it('shows the missing-only action only while removal is checked', async () => {
     vi.mocked(invoke).mockResolvedValue({ ...empty, missingFiles: changes.missingFiles });
     renderSync();
-    fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     expect(screen.queryByRole('button', { name: de.diskSyncRemoveAction })).toBeNull();
     expect(screen.getByRole('button', { name: de.diskSyncClose })).toBeVisible();
     fireEvent.click(removeBox());
@@ -306,9 +306,9 @@ describe('catalog disk sync', () => {
     vi.mocked(invoke).mockResolvedValueOnce({ ...empty, missingFiles: changes.missingFiles })
       .mockResolvedValueOnce({ fileIds: [], folderIds: [], failedPaths: [], removedCount: 1 });
     const reload = renderSync();
-    fireEvent.click(screen.getByRole('button', { name: dictionary.diskSyncRefresh }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: dictionary.diskSyncRefresh })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     expect(screen.queryByRole('button', { name: dictionary.diskSyncRemoveAction })).toBeNull();
     expect(invoke).toHaveBeenCalledTimes(1);
     fireEvent.click(removeBox(dictionary));
@@ -330,14 +330,15 @@ describe('catalog disk sync', () => {
       failedPaths: [{ path: '/models/broken.3mf', reason: 'Invalid archive' }],
     });
     renderSync();
-    fireEvent.click(screen.getByRole('button', { name: dictionary.diskSyncRefresh }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: dictionary.diskSyncRefresh })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     fireEvent.click(screen.getByRole('button', { name: dictionary.diskSyncApply }));
     await waitFor(() => expect(screen.queryByRole('button', { name: dictionary.diskSyncApply })).toBeNull());
     // The toast is set a microtask after the dialog's apply button disappears, so wait for it.
     const result = await screen.findByRole(allFailed ? 'dialog' : 'status');
-    expect(result).toHaveTextContent(dictionary.diskSyncUnreadable.one.replace('{count}', '1'));
+    // With every file failing the result is the dialog, which is already there before its text changes.
+    await waitFor(() => expect(result).toHaveTextContent(dictionary.diskSyncUnreadable.one.replace('{count}', '1')));
     expect(result).toHaveTextContent('/models/broken.3mf');
     if (allFailed) {
       expect(screen.queryByRole('status')).toBeNull();
@@ -350,10 +351,9 @@ describe('catalog disk sync', () => {
     ({ ...empty, unreachableRoots: ['/models/Eingang'], unavailableRoots: [{ path: '/models/Eingang', kind, modelCount }], ...over });
   const appliedResult = (over = {}) => ({ fileIds: [], folderIds: [], renamedIds: [], renamedCount: 0, removedCount: 0, failedPaths: [], notedCopyCount: 0, knownCopyCount: 0, removedRoots: [], skippedRoots: [], ...over });
   const openDialog = async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
-    const dialog = await screen.findByRole('dialog');
-    await act(async () => {});
-    return dialog;
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' })); });
+    return screen.findByRole('dialog');
   };
   it('names an unavailable folder, still offers the other findings, and skipping removes nothing', async () => {
     vi.mocked(invoke).mockResolvedValueOnce(unavailable('deleted', 3, { newFiles: changes.newFiles }))
@@ -435,9 +435,9 @@ describe('catalog disk sync', () => {
     localStorage.setItem('3mf-katalog-language', language);
     vi.mocked(invoke).mockResolvedValueOnce(changes).mockRejectedValueOnce({ code, paths: ['/models/problem.obj'] });
     renderSync();
-    fireEvent.click(screen.getByRole('button', { name: dictionary.diskSyncRefresh }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: dictionary.diskSyncRefresh })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     fireEvent.click(screen.getByRole('button', { name: dictionary.diskSyncApply }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(dictionary[code]);
@@ -455,9 +455,9 @@ describe('catalog disk sync', () => {
   });
   it('traps keyboard focus in the result dialog', async () => {
     vi.mocked(invoke).mockResolvedValue(changes); renderSync();
-    fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
+    // Inside act: the dialog re-seeds its choices in an effect, which must not run after the first click.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' })); });
     await screen.findByRole('dialog');
-    await act(async () => {}); // flush the dialog's mount effect before interacting
     const apply = screen.getByRole('button', { name: 'Änderungen übernehmen' }); apply.focus();
     fireEvent.keyDown(document, { key: 'Tab' }); expect(screen.getByRole('button', { name: de.diskSyncSelectAllIn.replace('{section}', de.diskSyncNewHeading) })).toHaveFocus();
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true }); expect(apply).toHaveFocus();
@@ -485,10 +485,9 @@ describe('catalog disk sync', () => {
     const open = async (scan: DiskScan = grouped) => {
       vi.mocked(invoke).mockResolvedValueOnce(scan);
       const reload = renderSync();
-      fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh }));
+      // The dialog's mount effect re-seeds the ticks; inside act it has run before the first click.
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.diskSyncRefresh })); });
       const dialog = await screen.findByRole('dialog');
-      // The dialog's mount effect re-seeds the ticks; under load it can run after the first click and undo it.
-      await act(async () => {});
       return { reload, dialog };
     };
     const box = (name: string) => screen.getByRole('checkbox', { name });

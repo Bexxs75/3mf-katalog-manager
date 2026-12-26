@@ -26,6 +26,12 @@ const backend = (initial: Record<string, unknown>) => {
   });
 };
 const calls = (name: string) => vi.mocked(invoke).mock.calls.filter(c => c[0] === name);
+// The switch is disabled until the status has been read and busy while saving; a click then does nothing.
+const loadedSwitch = async () => {
+  const toggle = await screen.findByRole('switch');
+  await waitFor(() => { expect(toggle).toBeEnabled(); expect(toggle).not.toHaveAttribute('aria-busy'); });
+  return toggle;
+};
 beforeEach(() => { vi.mocked(invoke).mockReset(); localStorage.clear(); });
 
 describe('mcpClientConfig', () => {
@@ -83,7 +89,7 @@ describe('AiAccessSettings', () => {
     show(<AiAccessSettings />);
     fireEvent.click(await screen.findByRole('radio', { name: de.aiPreviewSession }));
     await waitFor(() => expect(calls('splitter_ai_set_preview')).toEqual([['splitter_ai_set_preview', { mode: 'session' }]]));
-    expect(await screen.findByRole('radio', { name: de.aiPreviewSession })).toBeChecked();
+    await waitFor(() => expect(screen.getByRole('radio', { name: de.aiPreviewSession })).toBeChecked());
   });
 
   it('shows the start error of a remembered access that is not reachable', async () => {
@@ -102,14 +108,14 @@ describe('AiAccessSettings', () => {
   it('asks for consent at the first activation only', async () => {
     backend(status({ enabled: false, remembered: false }));
     show(<AiAccessSettings />);
-    fireEvent.click(await screen.findByRole('switch'));
+    fireEvent.click(await loadedSwitch());
     expect(calls('splitter_ai_set_enabled')).toHaveLength(0);
     fireEvent.click(await screen.findByRole('button', { name: de.aiAccessConfirmOn }));
     await waitFor(() => expect(calls('splitter_ai_set_enabled')).toEqual([['splitter_ai_set_enabled', { enabled: true }]]));
     // Off again, on again: the consent was given once.
-    fireEvent.click(await screen.findByRole('switch'));
+    fireEvent.click(await loadedSwitch());
     await waitFor(() => expect(calls('splitter_ai_set_enabled')).toHaveLength(2));
-    fireEvent.click(await screen.findByRole('switch'));
+    fireEvent.click(await loadedSwitch());
     await waitFor(() => expect(calls('splitter_ai_set_enabled')).toHaveLength(3));
     expect(screen.queryByRole('button', { name: de.aiAccessConfirmOn })).toBeNull();
   });
@@ -117,7 +123,7 @@ describe('AiAccessSettings', () => {
   it('does not switch on when the consent is declined', async () => {
     backend(status({ enabled: false, remembered: false }));
     show(<AiAccessSettings />);
-    fireEvent.click(await screen.findByRole('switch'));
+    fireEvent.click(await loadedSwitch());
     fireEvent.click(await screen.findByRole('button', { name: de.aiAccessConfirmCancel }));
     expect(calls('splitter_ai_set_enabled')).toHaveLength(0);
   });

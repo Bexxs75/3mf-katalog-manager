@@ -11,6 +11,13 @@ vi.mock('../lib/api/autoTags');
 
 const setup = () => render(<LanguageProvider><AutoTaggingSetting /></LanguageProvider>);
 
+// The switch is disabled until the stored value has been read; a click before that does nothing.
+const loadedSwitch = async () => {
+  const toggle = await screen.findByRole('switch');
+  await waitFor(() => expect(toggle).toBeEnabled());
+  return toggle;
+};
+
 beforeEach(() => {
   localStorage.setItem('3mf-katalog-language', 'de');
   vi.mocked(api.getAutoTagging).mockReset().mockResolvedValue(true);
@@ -22,7 +29,7 @@ describe('AutoTaggingSetting', () => {
   it('is a labelled switch that is on by default and explains the effect', async () => {
     setup();
     const box = await screen.findByRole('switch', { name: de.autoTaggingLabel });
-    expect(box).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => expect(box).toHaveAttribute('aria-checked', 'true'));
     expect(screen.getByText(de.autoTaggingHint)).toBeInTheDocument();
   });
 
@@ -34,7 +41,7 @@ describe('AutoTaggingSetting', () => {
 
   it('saves the change and keeps the new state', async () => {
     setup();
-    fireEvent.click(await screen.findByRole('switch'));
+    fireEvent.click(await loadedSwitch());
     await waitFor(() => expect(api.setAutoTagging).toHaveBeenCalledWith(false));
     await waitFor(() => expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false'));
   });
@@ -42,7 +49,7 @@ describe('AutoTaggingSetting', () => {
   it('keeps the old state and reports the problem when saving fails', async () => {
     vi.mocked(api.setAutoTagging).mockRejectedValue(new Error('boom'));
     setup();
-    fireEvent.click(await screen.findByRole('switch'));
+    fireEvent.click(await loadedSwitch());
     expect(await screen.findByRole('alert')).toHaveTextContent(de.settingSaveFailedKept);
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   });

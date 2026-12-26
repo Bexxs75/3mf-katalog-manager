@@ -191,7 +191,7 @@ describe('SplitterWorkspace', () => {
     });
     open();
     const card = await screen.findByRole('region', { name: de.splitWhereTitle });
-    expect(splitter.describeSplitModel).toHaveBeenCalledWith('7', 'p1');
+    await waitFor(() => expect(splitter.describeSplitModel).toHaveBeenCalledWith('7', 'p1'));
     await waitFor(() => expect(within(card).getByRole('button', { name: new RegExp(de.splitWhereTitle) })).toHaveAttribute('aria-expanded', 'true'));
     // Suggested, not yet taken over: the preview keeps showing what "Split" would cut.
     await waitFor(() => expect(within(card).getByRole('button', { name: de.splitWhereApply.replace('{0}', '1') })).toBeEnabled());
@@ -729,7 +729,7 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   expect(screen.getByRole('checkbox', { name: /^Teil 1.*15 × 16 × 17 mm.*789/ })).toBeInTheDocument();
   expect(splitter.discardSplit).not.toHaveBeenCalled();
   // The app keeps both: the variant with connectors on show and the cut it came from (its source).
-  expect(splitter.keepSplitSessions).toHaveBeenLastCalledWith(['connectors-session', 's1']);
+  await waitFor(() => expect(splitter.keepSplitSessions).toHaveBeenLastCalledWith(['connectors-session', 's1']));
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToCut }));
   expect(screen.queryByText(de.splitWithConnectors)).toBeNull();
   expect(splitter.keepSplitSessions).toHaveBeenLastCalledWith(['s1']);
@@ -842,7 +842,7 @@ describe('guard and control for the surrounding area', () => {
     await confirmSave(de.splitSaveConfirmCatalog);
     await waitFor(() => expect(ok).toBe(true));
     expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('s1', [0, 1], '3mf', { name: `Turm-${de.splitSuffixSplit}`, folder: '/models', linkOriginal: true, bundleName: 'Turm' });
-    expect(onGuardChange).toHaveBeenLastCalledWith({ running: false, unsaved: false });
+    await waitFor(() => expect(onGuardChange).toHaveBeenLastCalledWith({ running: false, unsaved: false }));
   });
 
   it('cancels a running calculation when it is closed', async () => {
@@ -921,7 +921,9 @@ describe('SplitterWorkspace with several figures in the file', () => {
     fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
     await waitFor(() => expect(splitter.runSplitOp).toHaveBeenCalledWith('7', 'check_mesh', {}, expect.any(Function), [4]));
     // Back to all figures: the tools get the whole file again.
-    fireEvent.click(screen.getByRole('button', { name: de.splitFiguresAll }));
+    const all = screen.getByRole('button', { name: de.splitFiguresAll });
+    await waitFor(() => expect(all).toBeEnabled());
+    fireEvent.click(all);
     expect(screen.getByRole('checkbox', { name: /Kopf/ })).toBeChecked();
   });
 
