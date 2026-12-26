@@ -796,6 +796,7 @@ export const fr: Translations = {
   abrasiveWarning: "{printer} a une buse en laiton, mais ce fichier utilise un filament abrasif ({filament}). Une buse trempée est préférable, le laiton s’use vite.",
   abrasiveHint: "Simple avertissement. Il repose sur le type de filament enregistré dans le fichier (p. ex. PLA-CF, PA-GF, glow).",
   pmBed: "Volume d’impression X × Y × Z",
+  pmTemplateVolume: "Volume d’impression",
   pmBedHint: "Le volume est la base de « Tient sur le plateau ? » dans le catalogue.",
   pmEdit: "Modifier",
   pmLoadSpools: "Charger les bobines dans Material Manager →",

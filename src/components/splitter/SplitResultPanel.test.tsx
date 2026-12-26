@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { fireEvent, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { SplitResultPanel } from './SplitResultPanel';
+import { initialSelection, SplitResultPanel } from './SplitResultPanel';
 import { show } from './testSupport';
 import { de } from '../../i18n/de';
 import { en } from '../../i18n/en';
@@ -241,4 +241,11 @@ it('keeps the plain title and names hint while every part has its own file', () 
   expect(screen.getByRole('heading')).toHaveTextContent(/^Fertig: 2 Teile$/);
   expect(document.body).toHaveTextContent(de.splitResultNamesHint);
   expect(document.body).not.toHaveTextContent(de.splitResultNamesSharedHint);
+});
+
+it('keeps both tops for bounded faces, preserving first-plane selection otherwise', () => {
+  const parts = [[1, -1], [-1, 1], [-1, -1]].map((sides, i) => ({ ...cutPart(i, String(i), sides[0]), sides }));
+  expect([...initialSelection(parts, 'a', true)]).toEqual([0, 1]);
+  expect([...initialSelection(parts, 'b', true)]).toEqual([2]);
+  expect([...initialSelection(parts, 'a')]).toEqual([0]);
 });

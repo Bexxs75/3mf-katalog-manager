@@ -796,6 +796,7 @@ export const es: Translations = {
   abrasiveWarning: "{printer} tiene una boquilla de latón, pero este archivo usa filamento abrasivo ({filament}). Es mejor una boquilla endurecida; el latón se desgasta rápido.",
   abrasiveHint: "Solo un aviso. Se basa en el tipo de filamento guardado en el archivo (p. ej. PLA-CF, PA-GF, glow).",
   pmBed: "Volumen de impresión X × Y × Z",
+  pmTemplateVolume: "Volumen de impresión",
   pmBedHint: "El volumen de impresión es la base de «¿Cabe en la cama?» en el catálogo.",
   pmEdit: "Editar",
   pmLoadSpools: "Cargar bobinas en Material Manager →",

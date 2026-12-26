@@ -127,3 +127,15 @@ it('still lays three colour layers side by side', async () => {
   const geometry = JSON.parse((await screen.findByTestId('geometry')).textContent!);
   expect(geometry.meshes.map((mesh: { position: Record<string, number> }) => mesh.position['0'])).toEqual([100, 121, 142]);
 });
+
+it('moves both bounded tops up and the remainder down', async () => {
+  const cut: SplitResult = { sessionId: 'cut', backend: 'kernel', exact: true, capped: true, parts: [[1,-1], [-1,1], [-1,-1]].map((sides, index) => ({
+    index, file: `${index}.3mf`, triangles: 1, volumeMm3: 10, bboxMin: [0, 0, 0], bboxMax: [1, 1, 1], sides, watertight: true,
+  })) };
+  vi.mocked(invoke).mockResolvedValue(buffer(0));
+  show(<SplitResultPreview result={cut} planes={[0, 20].map(x => ({
+    origin: [x, 0, 20], normal: [0, 0, 1], region: { shape: 'rect', width: 12, height: 12, centerU: 0, centerV: 0, rotationDeg: 0 },
+  }))} spread={4} highlighted={null} />);
+  const geometry = JSON.parse((await screen.findByTestId('geometry')).textContent!);
+  expect(geometry.resultParts).toMatchObject([1, 1, -1].map(side => ({ side, direction: [0, 0, side / 2] })));
+});

@@ -264,7 +264,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     return () => { current = false; };
   }, []);
   const whereTarget: WhereTarget | null = useMemo(() => {
-    const printer = printers?.find(p => p.id === fitPrinterId) ?? printers?.find(hasBuildVolume);
+    const printer = fitPrinterId === null ? printers?.find(hasBuildVolume) : printers?.find(p => p.id === fitPrinterId);
     return printer && hasBuildVolume(printer) ? { id: printer.id, name: printer.name } : null;
   }, [printers, fitPrinterId]);
 
@@ -420,7 +420,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
       sessionsRef.current.add(result.sessionId);
       setLastResult(result);
       sourcePlanes.current = cutPlanes;
-      sourceChosen.current = initialSelection(result.parts, settings.keep);
+      sourceChosen.current = initialSelection(result.parts, settings.keep, cutPlanes.every(p => p.region));
       setChosen(sourceChosen.current);
       setHighlighted(null);
       setPhase({ kind: 'result', result });
@@ -726,7 +726,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             {!('files' in phase.result) && !!phase.result.skippedSections && (
               <p role="status" className="status-warn m-0 rounded-[6px] border px-3 py-2 text-small">{skippedText(t, phase.result.skippedSections)}</p>
             )}
-            <SplitResultPanel onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
+            <SplitResultPanel bounded={sourcePlanes.current.length > 0 && sourcePlanes.current.every(p => p.region)} onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
               saving={saving} saved={saved} error={saveError && !saveDialog ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} onOpenInSlicer={onOpenInSlicer} />
             <label className="block text-small">{t('splitSpread')} · <span className="tabular-nums">{resultSpread} mm</span>
               <input type="range" min={0} max={box ? Math.max(...sizeOf(box)) : 100} step={0.1} value={resultSpread} onChange={e => setResultSpread(Number(e.target.value))} className="block w-full accent-[var(--accent)]" />

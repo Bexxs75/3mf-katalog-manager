@@ -3,7 +3,7 @@ import { useT } from '../../i18n/LanguageContext';
 import { getSplitGeometry, SPLIT_VIEW_TRIANGLES, type SplitOutput } from '../../lib/api/splitter';
 import { decodeModelGeometry, type GeometryColor, type ParsedMesh } from '../../lib/parseModelGeometry';
 import { toAppError, type AppError } from '../../lib/errors';
-import { boundsOf, centerOf, normalize, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
+import { boundsOf, centerOf, normalize, resultPlaneIndex, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { SplitErrorText } from './useSplitOperation';
 import { SplitPreview } from './SplitPreview';
@@ -55,18 +55,24 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
     const box = boundsOf(meshes.map(mesh => mesh.position));
     if (!box) return null;
     const center = centerOf(box);
+    const bounded = planes.every(p => p.region);
     let firstMesh = 0;
     const parts = laid.map((part, index) => {
       const partCenter = centerOf(boundsOf(part.map(mesh => mesh.position))!);
       let direction: Vec3;
+      let side: number | undefined;
       if ('parts' in result && planes.length) {
+        const { sides } = result.parts[index];
+        const face = resultPlaneIndex(sides, bounded);
+        side = sides[face];
         direction = [0, 0, 0];
-        result.parts[index].sides.forEach((side, p) => planes[p]?.normal.forEach((value, k) => { direction[k] += side * value / 2; }));
+        sides.forEach((sign, p) => {
+          if (!bounded || p === face) planes[p]?.normal.forEach((value, k) => { direction[k] += sign * value / 2; });
+        });
       } else {
         direction = normalize(partCenter.map((value, k) => value - center[k]) as Vec3);
         if (direction.every(value => value === 0)) direction = [Math.cos(index * 2 * Math.PI / count), Math.sin(index * 2 * Math.PI / count), 0];
       }
-      const side = 'parts' in result && planes.length ? result.parts[index].sides[0] : undefined;
       // After a colour split every part shows its filament's colour.
       const color = 'files' in result ? result.partColors?.[result.files[index]]?.color : undefined;
       const item = { index: 'parts' in result ? result.parts[index].index : index, firstMesh, meshCount: part.length, direction, side, ...(color ? { color } : {}) };

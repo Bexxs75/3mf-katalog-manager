@@ -254,9 +254,14 @@ export function sideCombinations(planes: CutPlane[], box: Box): number[][] {
   return combos;
 }
 
-/** Part label as the interface shows it: A/B for one plane, A1.. for more. */
-export function partLabel(sides: number[]): string {
-  if (sides.length === 1) return sides[0] > 0 ? 'A' : 'B';
+/** Bounded faces share a cut-off side. Use the first separating face for its direction. */
+export function resultPlaneIndex(sides: number[], bounded: boolean): number {
+  return bounded ? Math.max(0, sides.indexOf(1)) : 0;
+}
+
+/** Bounded faces share one A/B label. Otherwise each plane contributes a letter. */
+export function partLabel(sides: number[], bounded = false): string {
+  if (bounded || sides.length === 1) return sides[resultPlaneIndex(sides, bounded)] > 0 ? 'A' : 'B';
   return sides.map(s => (s > 0 ? 'A' : 'B')).join('');
 }
 

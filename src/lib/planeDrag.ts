@@ -193,10 +193,10 @@ export function hasBuildVolume(p: { bedXMm: number | null; bedYMm: number | null
   return positive(p.bedXMm) && positive(p.bedYMm) && positive(p.bedZMm);
 }
 
-/** Prefer the selected printer, falling back to the first one with a bed size. */
+/** Use the first sized bed only when no printer was selected. */
 export function defaultBed(printers: { id?: string; name: string; bedXMm: number | null; bedYMm: number | null; bedShape?: 'rect' | 'circle' }[], printerId?: string | null): DefaultBed | null {
   const sized = (p: typeof printers[number]) => positive(p.bedXMm) && positive(p.bedYMm);
-  const printer = printers.find(p => p.id === printerId && sized(p)) ?? printers.find(sized);
+  const printer = printerId == null ? printers.find(sized) : printers.find(p => p.id === printerId && sized(p));
   if (!printer) return null;
   return { name: printer.name, width: printer.bedXMm!, depth: printer.bedYMm!, round: printer.bedShape === 'circle' };
 }

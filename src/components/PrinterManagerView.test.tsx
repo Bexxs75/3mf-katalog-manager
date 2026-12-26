@@ -87,7 +87,7 @@ it('creates a printer from a template: fills name, details and default units', a
   expect(within(listbox).getByRole('group', { name: 'Filament: Creality' })).toBeInTheDocument();
   fireEvent.change(listbox, { target: { value: within(listbox).getByRole('option', { name: 'K2 Plus' }).getAttribute('value') } });
   expect(within(dialog).getByLabelText('Name')).toHaveValue('Creality K2 Plus');
-  expect(dialog).toHaveTextContent('Bauraum X × Y × Z 350 × 350 × 350 mm');
+  expect(dialog).toHaveTextContent('Bauraum 350 × 350 × 350 mm');
   fireEvent.submit(dialog.querySelector('form')!);
   // One backend step: details and units travel with the printer, nothing is added afterwards.
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('add_printer', {
@@ -664,6 +664,7 @@ it.each([['de', true], ['en', false]] as const)('shows where the chosen template
   const listbox = within(dialog).getByRole('listbox');
   fireEvent.change(listbox, { target: { value: within(listbox).getByRole('option', { name: 'K2 Plus' }).getAttribute('value') } });
   const info = within(dialog).getByTestId('template-info');
+  expect(info).toHaveTextContent(language === 'de' ? 'Bauraum 350 × 350 × 350 mm' : 'Build volume 350 × 350 × 350 mm');
   expect(within(info).getByRole('link', { name: 'creality.com' })).toBeInTheDocument();
   expect(info).toHaveTextContent(language === 'de' ? 'Quelle: creality.com' : 'Source: creality.com');
   if (withNote) expect(info).toHaveTextContent('Hinweis: '); else expect(info).not.toHaveTextContent('Note');

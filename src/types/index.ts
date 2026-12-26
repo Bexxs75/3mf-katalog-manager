@@ -722,6 +722,7 @@ export interface ImportJobResult {
   counts: ImportCounts;
 }
 export interface ImportProgress {
+  source?: ImportSource;
   jobId: string;
   state: ImportState;
   scanComplete: boolean;

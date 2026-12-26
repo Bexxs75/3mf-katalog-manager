@@ -204,7 +204,7 @@ function TemplateInfo({ template }: { template: PrinterTemplate }) {
   const sized = volume.every(v => v !== null);
   if (!sized && !template.source && !note && !preview) return null;
   return <div data-testid="template-info" className="flex flex-col gap-0.5 text-caption text-[var(--ink-3)]">
-    {sized && <span>{t('pmBed')} {volume.map(v => v!.toLocaleString(language)).join(' × ')} mm</span>}
+    {sized && <span>{t('pmTemplateVolume')} {volume.map(v => v!.toLocaleString(language)).join(' × ')} mm</span>}
     {preview && <img src={preview} alt="" width={64} height={64} style={{ width: 64, height: 64 }} className="rounded-lg border border-[var(--line)] bg-[var(--panel)] object-cover" />}
     {template.source && <span>{t('pmTemplateSource')}: {isSafeHttpUrl(template.source)
       ? <ExternalLink url={template.source} label={host ?? template.source} title={template.source} className="text-[var(--accent)] hover:underline">{host ?? template.source}</ExternalLink>

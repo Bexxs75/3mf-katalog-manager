@@ -623,6 +623,8 @@ fn slicer_report_requires_a_drop_grant_and_keeps_its_label() {
         source
     );
     assert_eq!(serde_json::to_string(&source).unwrap(), "\"slicerReport\"");
+    let job = service.enqueue(source, None, true, None).unwrap();
+    assert_eq!(serde_json::to_value(job.progress()).unwrap()["source"], "slicerReport");
 }
 
 #[test]

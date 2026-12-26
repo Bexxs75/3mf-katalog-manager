@@ -54,6 +54,8 @@ describe('cut plane math', () => {
     expect(sideCombinations([z, outside], box)).toEqual([[1, -1], [-1, -1]]);
     expect(partLabel([1])).toBe('A');
     expect(partLabel([-1, 1])).toBe('BA');
+    expect(partLabel([-1, 1], true)).toBe('A');
+    expect(partLabel([-1, -1], true)).toBe('B');
   });
 
   it('computes the bounding box and the cap outline of a cube', () => {

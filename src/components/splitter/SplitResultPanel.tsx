@@ -4,22 +4,23 @@ import { FILAMENT_PALETTE } from '../../lib/filamentColors';
 import { useFormatCount, useT } from '../../i18n/LanguageContext';
 import type { SavedParts, SplitPart, SplitOutput } from '../../lib/api/splitter';
 import { catalogActionButton } from '../CatalogActionDialog';
-import { partLabel } from '../../lib/splitPlanes';
+import { partLabel, resultPlaneIndex } from '../../lib/splitPlanes';
 import { useNumberFormat } from './useFormat';
 import type { TextKey } from './useSplitOperation';
 import { PART_DENSITY } from './ColorSplitPanel';
 import type { KeepParts } from './PlaneCutPanel';
 import { SavedPartsList } from './SavedPartsList';
 
-/** Parts ticked after a cut: all, or only the ones on side A / B of the first plane. */
-export function initialSelection(parts: SplitPart[], keep: KeepParts): Set<number> {
+/** Parts ticked after a cut: all, or only the ones on side A / B of the first plane or the combined bounded cut. */
+export function initialSelection(parts: SplitPart[], keep: KeepParts, bounded = false): Set<number> {
   const wanted = keep === 'a' ? 1 : keep === 'b' ? -1 : 0;
-  return new Set(parts.filter(p => !wanted || p.sides[0] === wanted).map(p => p.index));
+  return new Set(parts.filter(p => !wanted || p.sides[resultPlaneIndex(p.sides, bounded)] === wanted).map(p => p.index));
 }
 
 const dims = (part: SplitPart) => [0, 1, 2].map(k => Math.round(part.bboxMax[k] - part.bboxMin[k])).join(' × ');
 
 interface Props {
+  bounded?: boolean;
   onHighlight?: (index: number | null) => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
   result: SplitOutput;
@@ -35,7 +36,7 @@ interface Props {
 }
 
 /** The result of a cut; it takes the place of the tool tabs until the user goes back. */
-export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, saving, saved, error, onShowInCatalog, onOpenInSlicer }: Props) {
+export function SplitResultPanel({ bounded = false, headingRef, result, chosen, onHighlight, onChosen, saving, saved, error, onShowInCatalog, onOpenInSlicer }: Props) {
   const t = useT();
   const count = useFormatCount();
   const num = useNumberFormat();
@@ -137,7 +138,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
               <input type="checkbox" className="mt-0.5" checked={chosen.has(part.index)} onChange={e => toggle(part.index, e.target.checked)} />
               <span aria-hidden="true" className="w-3 h-3 mt-1 shrink-0 border border-[var(--line-strong)]" style={{ background: FILAMENT_PALETTE[(part.index * 5 + 4) % FILAMENT_PALETTE.length] }} />
               <span className="min-w-0 flex-1">
-                <span className="font-semibold">{t('splitPartName').replace('{0}', String(part.index + 1)).replace('{1}', partLabel(part.sides))}</span>
+                <span className="font-semibold">{t('splitPartName').replace('{0}', String(part.index + 1)).replace('{1}', partLabel(part.sides, bounded))}</span>
                 <span className="block text-caption text-[var(--ink-2)] tabular-nums">
                   {dims(part)} mm · {t('splitPartVolume').replace('{0}', num(part.volumeMm3 / 1000, 1))} · {t('splitTriangles').replace('{0}', num(part.triangles))}
                 </span>

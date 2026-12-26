@@ -299,6 +299,7 @@ pub(crate) fn cut_plane(
                         .map(|p| {
                             crate::geometry::uncut_side(
                                 p,
+                                &mesh,
                                 mesh.positions.first().copied().unwrap_or_default(),
                             )
                         })
@@ -380,13 +381,18 @@ pub(crate) fn cut_plane(
     } else {
         None
     };
+    let bounded = planes.iter().all(|p| p.region.is_some());
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, piece) in pieces.iter().enumerate() {
         if format == OutputFormat::ThreeMf {
-            if let Some(group) = groups
-                .iter_mut()
-                .find(|group| pieces[group[0]].sides == piece.sides)
-            {
+            if let Some(group) = groups.iter_mut().find(|group| {
+                let sides = &pieces[group[0]].sides;
+                if bounded {
+                    sides.contains(&1) == piece.sides.contains(&1)
+                } else {
+                    *sides == piece.sides
+                }
+            }) {
                 group.push(i);
                 continue;
             }

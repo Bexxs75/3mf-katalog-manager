@@ -244,6 +244,7 @@ pub struct ImportJobResult {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportProgress {
+    pub source: ImportSource,
     pub job_id: String,
     pub state: ImportState,
     pub scan_complete: bool,
@@ -326,6 +327,7 @@ impl<A: ArchiveTypes> ImportJob<A> {
         let d = self.data.lock().unwrap();
         let counts = d.groups.counts();
         ImportProgress {
+            source: self.source,
             job_id: self.id.clone(),
             state: ImportState::from_control(self.control_state.load(Ordering::Acquire)),
             scan_complete: d.scan_complete,

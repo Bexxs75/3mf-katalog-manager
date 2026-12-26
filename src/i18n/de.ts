@@ -796,6 +796,7 @@ export const de: Translations = {
   abrasiveWarning: "{printer} hat eine Messingdüse, die Datei nutzt aber abrasives Filament ({filament}). Besser eine gehärtete Düse verwenden, Messing verschleißt dabei schnell.",
   abrasiveHint: "Nur ein Hinweis. Erkannt wird am Filamenttyp der Datei (z. B. PLA-CF, PA-GF, Glow).",
   pmBed: "Bauraum X × Y × Z",
+  pmTemplateVolume: "Bauraum",
   pmBedHint: "Der Bauraum ist die Grundlage für „Passt aufs Druckbett?“ im Katalog.",
   pmEdit: "Bearbeiten",
   pmLoadSpools: "Spulen im Material Manager einlegen →",

@@ -324,3 +324,16 @@ it('names the folder a slicer report file was moved to', async () => {
   await act(async () => events.handlers['import://finished']({ payload: { ...finished(), source: 'slicerReport' } }));
   expect(result.current.meta?.targetName).toBe('/base');
 });
+
+it('labels only progress from the slicer report with its destination', async () => {
+  const { result } = setup();
+  let resolve!: () => void;
+  vi.mocked(invoke).mockReturnValueOnce(new Promise<void>(done => { resolve = done; }));
+  const pending = result.current.importReport('r1', '/out/a.3mf', 'm1');
+  act(() => events.handlers['import://progress']({ payload: progress('other', 'queued') }));
+  expect(result.current.meta).toEqual({ jobId: 'other', source: 'files' });
+  act(() => events.handlers['import://progress']({ payload: { ...progress(), source: 'slicerReport' } }));
+  expect(result.current.meta).toEqual({ jobId: 'j1', source: 'slicerReport', targetName: '/base' });
+  resolve();
+  await pending;
+});

@@ -189,6 +189,7 @@ describe('WoTeilen', () => {
     fireEvent.click(header());
     expect(header()).toHaveAttribute('aria-expanded', 'false');
     expect(localStorage.getItem('3mf-katalog-split-where-open')).toBe('closed');
+    expect(first.onPreview).toHaveBeenLastCalledWith(null);
     first.again({ fileId: '8' });
     await waitFor(() => expect(describe_).toHaveBeenCalledWith('8', 'p1'));
     // A freshly opened splitter reads the same choice.

@@ -805,6 +805,7 @@ export interface Translations {
   abrasiveWarning: string;
   abrasiveHint: string;
   pmBed: string;
+  pmTemplateVolume: string;
   pmBedHint: string;
   pmEdit: string;
   pmLoadSpools: string;

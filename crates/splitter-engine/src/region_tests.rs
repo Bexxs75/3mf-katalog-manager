@@ -331,3 +331,48 @@ fn limited_cut_skipping_every_section_reports_nothing_to_cut_across_objects() {
     assert_eq!(error.message_key, "splitterErrNoEnclosedSection");
     assert_eq!(error.params.get("skipped").map(String::as_str), Some("1"));
 }
+
+#[cfg(feature = "manifold")]
+#[test]
+fn floating_cube_must_be_fully_inside_the_cut_face() {
+    for (width, side) in [(None, 1), (Some(32), 1), (Some(29), -1)] {
+        let dir = TestDir::new("floating-cube");
+        let mut plane = json!({"origin": [15,5,5], "normal": [0,0,1]});
+        if let Some(width) = width {
+            plane["region"] =
+                json!({"shape":"rect","width":12,"height":width,"centerV":0.5,"onlyEnclosed":true});
+        }
+        let data = call(
+            json!({"input": two_cubes(&dir), "outputDir": dir.0.join("out"), "planes":[plane]}),
+        )
+        .unwrap();
+        let result: CutPlaneResult = serde_json::from_value(data).unwrap();
+        let whole = result.parts.iter().find(|p| p.caps.is_empty()).unwrap();
+        assert_eq!(whole.sides, [side], "width {width:?}");
+    }
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn separate_rectangles_group_both_tops_and_both_remainders() {
+    let dir = TestDir::new("two-faces");
+    let cube = splitter_testkit::models::cuboid([10.0, 10.0, 40.0]);
+    let mut other = cube.clone();
+    for p in &mut other.positions {
+        p[0] += 20.0;
+    }
+    let input = dir.0.join("boxes.3mf");
+    let doc = Document::from_meshes(&[("Left", &cube), ("Right", &other)]).unwrap();
+    std::fs::write(&input, doc.write().unwrap()).unwrap();
+    let face = |x: i32| json!({"origin":[x,5,20],"normal":[0,0,1],"region":{"shape":"rect","width":12,"height":12}});
+    let data =
+        call(json!({"input":input,"outputDir":dir.0.join("out"),"planes":[face(5),face(25)]}))
+            .unwrap();
+    let result: CutPlaneResult = serde_json::from_value(data).unwrap();
+    assert_eq!(result.parts.len(), 4);
+    let (tops, rest): (Vec<_>, Vec<_>) = result.parts.iter().partition(|p| p.bbox_min[2] >= 20.0);
+    assert_eq!(tops.len(), 2);
+    assert_eq!(tops[0].file, tops[1].file);
+    assert_eq!(rest[0].file, rest[1].file);
+    assert_ne!(tops[0].file, rest[0].file);
+}

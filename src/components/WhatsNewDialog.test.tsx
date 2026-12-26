@@ -130,3 +130,27 @@ it('renders repeated note text without duplicate React keys', () => {
     errors.mockRestore();
   }
 });
+
+const desktopPrefixes = {
+  en: ['Model splitter,', 'Splitter, choosing', 'Splitter, connectors', 'Splitter, colours', 'Splitter, AI', 'Picture packs',
+    'Splitter: plainer', 'Slicer reports:', 'Colour layers:', '"Reset catalog"', 'Settings window:', 'Model chooser and settings'],
+  de: ['Modell-Splitter,', 'Splitter, Modellwahl', 'Splitter, Verbindungen', 'Splitter, Farben', 'Splitter, KI', 'Bilder-Pakete',
+    'Splitter: einfachere', 'Slicer-Meldungen:', 'Farbschichten:', '„Katalog zurücksetzen“', 'Einstellungsfenster:', 'Modellwahl und Einstellungsfenster'],
+  es: ['Divisor de modelos,', 'Divisor, elección', 'Divisor, conexiones', 'Divisor, colores', 'Divisor, acceso', 'Paquetes de imágenes',
+    'Divisor: términos', 'Avisos del laminador:', 'Capas de color:', '«Restablecer catálogo»', 'Ventana de ajustes:', 'Elección del modelo y ventana'],
+  fr: ['Découpeur de modèles,', 'Découpeur, choix', 'Découpeur, connexions', 'Découpeur, couleurs', 'Découpeur, accès', 'Paquets d’images',
+    'Découpeur : termes', 'Signalements du trancheur', 'Couches de couleur', '« Réinitialiser le catalogue »', 'Fenêtre des réglages', 'Choix du modèle et fenêtre'],
+};
+
+it.each(['de', 'en', 'es', 'fr'] as const)('hides exactly the desktop notes for 0.21.0 on the web (%s)', language => {
+  vi.stubEnv('VITE_TARGET', 'web');
+  uiSettings.setItem('3mf-katalog-language', language);
+  render(<LanguageProvider><WhatsNewDialog versions={['0.21.0']} onClose={vi.fn()} /></LanguageProvider>);
+  const notes = Object.values(releaseNotes['0.21.0'].notes[language]!).flat();
+  const hidden = desktopPrefixes[language].map(prefix => {
+    const matches = notes.filter(text => text.startsWith(prefix));
+    expect(matches, prefix).toHaveLength(1);
+    return matches[0];
+  });
+  expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(notes.filter(text => !hidden.includes(text)));
+});

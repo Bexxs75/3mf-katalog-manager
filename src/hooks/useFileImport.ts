@@ -64,14 +64,18 @@ export function useFileImport(args: UseFileImportArgs) {
     if (!mounted.current) return;
     if (completed.current.has(progress.jobId)) return;
     const previous = jobs.current.get(progress.jobId);
-    jobs.current.set(progress.jobId, { meta: previous?.meta ?? {jobId: progress.jobId, source: 'files'}, progress });
+    const meta: ImportJobMeta = previous?.meta ?? {
+      jobId: progress.jobId, source: progress.source ?? 'files',
+      ...(progress.source === 'slicerReport' ? { targetName: reportTarget.current } : {}),
+    };
+    jobs.current.set(progress.jobId, { meta, progress });
     persist();
   }, [persist]);
   const receiveFinished = useCallback(async (value: ImportJobResult) => {
     if (!mounted.current || completed.current.has(value.jobId)) return;
     completed.current.add(value.jobId);
     const job = jobs.current.get(value.jobId);
-    lastMeta.current = { ...job?.meta, jobId: value.jobId, source: value.source, ...(value.source === 'slicerReport' ? { targetName: reportTarget.current } : {}) };
+    lastMeta.current = { ...job?.meta, jobId: value.jobId, source: value.source, ...(value.source === 'slicerReport' ? { targetName: job?.meta.targetName ?? reportTarget.current } : {}) };
     setLastJob({ meta: lastMeta.current, progress: { ...(job?.progress ?? initialProgress(value.jobId)), state: value.state, counts: value.counts, scanComplete: value.scanComplete, archivesSkipped: value.archivesSkipped, inFlight: 0 } });
     jobs.current.delete(value.jobId); setResult(value); persist();
     // Failed or cancelled jobs can still have imported models and their tags.

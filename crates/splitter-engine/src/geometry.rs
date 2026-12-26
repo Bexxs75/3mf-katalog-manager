@@ -63,10 +63,33 @@ pub struct CutOptions {
     pub separate_pieces: bool,
 }
 
-/// A bounded cut takes only the separated part above the plane. Everything else
-/// stays with the remainder, including branches missed by the region.
-pub(crate) fn uncut_side(plane: &CutPlane, point: [f64; 3]) -> i8 {
-    if plane.region.is_none() && plane.distance(point) >= 0.0 {
+/// Keep the existing reference point for unbounded planes. Bounded cuts
+/// require the entire mesh to lie in the positive half of the prism.
+pub(crate) fn uncut_side(plane: &CutPlane, mesh: &Mesh, point: [f64; 3]) -> i8 {
+    use splitter_mesh::math::{cross, dot, sub};
+    let Some(region) = kernel::to_kernel_region(plane) else {
+        return if plane.distance(point) >= 0.0 { 1 } else { -1 };
+    };
+    let Ok(face) = splitter_kernel::Plane::from_point_normal(plane.origin, plane.normal) else {
+        return -1;
+    };
+    let Some(poly) = region.polygon(&face) else {
+        return -1;
+    };
+    // Both shapes are convex and wound counter-clockwise around the normal.
+    let walls: Vec<_> = poly
+        .iter()
+        .zip(poly.iter().cycle().skip(1))
+        .map(|(&a, &b)| (a, cross(plane.normal, sub(b, a))))
+        .collect();
+    if !mesh.positions.is_empty()
+        && mesh.positions.iter().all(|&v| {
+            plane.distance(v) >= 0.0
+                && walls
+                    .iter()
+                    .all(|&(a, inward)| dot(sub(v, a), inward) >= 0.0)
+        })
+    {
         1
     } else {
         -1
@@ -156,7 +179,7 @@ pub mod kernel {
     use splitter_kernel::{KernelChoice, Plane, Side, Splitter};
     use splitter_protocol::CutRegion as WireRegion;
 
-    fn to_kernel_region(plane: &CutPlane) -> Option<splitter_kernel::CutRegion> {
+    pub(super) fn to_kernel_region(plane: &CutPlane) -> Option<splitter_kernel::CutRegion> {
         use splitter_kernel::RegionShape;
         let shape = match plane.region? {
             WireRegion::Rect {
@@ -286,7 +309,7 @@ pub mod kernel {
                 let sides = sides
                     .iter()
                     .zip(planes)
-                    .map(|(side, plane)| side.unwrap_or_else(|| uncut_side(plane, centre)))
+                    .map(|(side, plane)| side.unwrap_or_else(|| uncut_side(plane, &mesh, centre)))
                     .collect();
                 pieces.push(Piece {
                     mesh,

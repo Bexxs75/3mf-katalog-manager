@@ -796,6 +796,7 @@ export const en: Translations = {
   abrasiveWarning: "{printer} has a brass nozzle, but this file uses abrasive filament ({filament}). A hardened nozzle is better, brass wears out quickly.",
   abrasiveHint: "Only a hint. It is based on the filament type stored in the file (e.g. PLA-CF, PA-GF, glow).",
   pmBed: "Build volume X × Y × Z",
+  pmTemplateVolume: "Build volume",
   pmBedHint: "The build volume is the basis for “Fits on the print bed?” in the catalog.",
   pmEdit: "Edit",
   pmLoadSpools: "Load spools in Material Manager →",
