@@ -137,12 +137,22 @@ describe('WoTeilen', () => {
     expect(within(panel).getByRole('checkbox', { name: /Z \(Höhe\): 1 Ebene bei 150,6 mm/ })).toBeChecked();
     expect(panel).toHaveTextContent(de.splitWhereParts.replace('{0}', '6'));
     expect(within(panel).getByRole('button', { name: de.splitWhereApply.replace('{0}', '3') })).toBeEnabled();
-    // The ticked planes are drawn in the preview.
+    // The ticked planes are drawn in the preview only while the card is being looked at.
+    expect(onPreview).toHaveBeenLastCalledWith(null);
+    const card = screen.getByRole('region', { name: de.splitWhereTitle });
+    fireEvent.pointerEnter(card);
     expect(onPreview).toHaveBeenLastCalledWith([
       { id: 'where-x-200', axis: 'x', position: 200, tilt: 0, tiltDirection: 0 },
       { id: 'where-x-400', axis: 'x', position: 400, tilt: 0, tiltDirection: 0 },
       { id: 'where-z-150.6', axis: 'z', position: 150.6, tilt: 0, tiltDirection: 0 },
     ]);
+    fireEvent.pointerLeave(card);
+    expect(onPreview).toHaveBeenLastCalledWith(null);
+    // Keyboard: focus inside shows it, leaving the card hides it.
+    fireEvent.focus(header());
+    expect(onPreview).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ id: 'where-x-200' })]));
+    fireEvent.blur(header(), { relatedTarget: document.body });
+    expect(onPreview).toHaveBeenLastCalledWith(null);
   });
 
   it('names a turned best position', async () => {
@@ -156,6 +166,7 @@ describe('WoTeilen', () => {
     describe_.mockResolvedValue(tooBig);
     const { onApply, onPreview } = show();
     await opened();
+    fireEvent.pointerEnter(screen.getByRole('region', { name: de.splitWhereTitle }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Z \(Höhe\)/ }));
     const apply = screen.getByRole('button', { name: de.splitWhereApply.replace('{0}', '2') });
     expect(onPreview).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'where-x-200' }), expect.objectContaining({ id: 'where-x-400' })]);

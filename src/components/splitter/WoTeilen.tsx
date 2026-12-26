@@ -98,7 +98,9 @@ export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply,
 
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
-  useEffect(() => { previewRef.current?.(open && !applied && specs.length > 0 && !tooMany ? specs : null); }, [open, specKey, applied, tooMany]);
+  // The suggestion is drawn only while the card is being looked at: otherwise the preview shows what "Split" cuts.
+  const [looking, setLooking] = useState(false);
+  useEffect(() => { previewRef.current?.(looking && open && !applied && specs.length > 0 && !tooMany ? specs : null); }, [looking, open, specKey, applied, tooMany]);
   useEffect(() => () => previewRef.current?.(null), []);
 
   const cuts = summary ? planeCount(summary.axes) : 0;
@@ -113,7 +115,9 @@ export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply,
   else { line = cuts ? count(t('splitWhereNoFitCuts'), cuts) : t('splitWhereNoFit'); icon = 'warning'; tone = 'text-[var(--warn)]'; }
 
   return (
-    <section aria-label={t('splitWhereTitle')} className="rounded-[4px] border border-[var(--line)] bg-[var(--panel-2)]">
+    <section aria-label={t('splitWhereTitle')} className="rounded-[4px] border border-[var(--line)] bg-[var(--panel-2)]"
+      onPointerEnter={() => setLooking(true)} onPointerLeave={() => setLooking(false)} onFocus={() => setLooking(true)}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setLooking(false); }}>
       <button type="button" aria-expanded={open} aria-controls={`${id}-panel`} onClick={toggle}
         className={`w-full min-h-9 px-2 flex items-center gap-2 bg-transparent border-0 text-left cursor-pointer text-small text-[var(--ink)] ${focus}`}>
         <span aria-hidden="true" className={`inline-flex flex-none ${tone}`}><Icon name={icon} size={16} /></span>

@@ -193,7 +193,11 @@ describe('SplitterWorkspace', () => {
     const card = await screen.findByRole('region', { name: de.splitWhereTitle });
     expect(splitter.describeSplitModel).toHaveBeenCalledWith('7', 'p1');
     await waitFor(() => expect(within(card).getByRole('button', { name: new RegExp(de.splitWhereTitle) })).toHaveAttribute('aria-expanded', 'true'));
-    // Suggested, not yet taken over: the preview shows it instead of the plane tool's own plane.
+    // Suggested, not yet taken over: while the card is looked at, the preview shows it; away from it, what "Split" would cut.
+    const suggested = [{ origin: [10, 5, 20], normal: [1, 0, 0] }];
+    await waitFor(() => expect(within(card).getByRole('button', { name: de.splitWhereApply.replace('{0}', '1') })).toBeEnabled());
+    expect(planesOf()).not.toEqual(suggested);
+    fireEvent.pointerEnter(card);
     await waitFor(() => expect(planesOf()).toEqual([{ origin: [10, 5, 20], normal: [1, 0, 0] }]));
     goTo(de.splitToolPlane);
     fireEvent.change(screen.getByLabelText(de.splitPosition), { target: { value: '30' } });
@@ -227,6 +231,7 @@ describe('SplitterWorkspace', () => {
     });
     open();
     const card = await screen.findByRole('region', { name: de.splitWhereTitle });
+    fireEvent.pointerEnter(card);
     await waitFor(() => expect(planesOf()).toHaveLength(2));
     goTo(de.splitToolPlane);
     fireEvent.change(screen.getByLabelText(de.splitPosition), { target: { value: '30' } });
