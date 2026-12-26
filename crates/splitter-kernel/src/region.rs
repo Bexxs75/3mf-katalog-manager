@@ -188,7 +188,6 @@ mod split {
             // Recutting a previous cap at exactly the same height can leave an invalid
             // intermediate mesh for the boolean, even when this prism is far away.
             if misses_prism(&piece.mesh.positions, &poly, plane) {
-                warnings.push("cut region contains no material".into());
                 return Ok(None);
             }
             let c = self.raw_split(piece, plane, input_defects, warnings)?;
@@ -210,7 +209,6 @@ mod split {
             let k = ManifoldKernel;
             let mut part = k.boolean(&above, &pr, BoolOp::Intersection)?;
             if part.is_empty() {
-                warnings.push("cut region contains no material".into());
                 return Ok(None);
             }
             if region.only_enclosed {

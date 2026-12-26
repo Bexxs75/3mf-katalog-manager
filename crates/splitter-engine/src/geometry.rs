@@ -131,6 +131,8 @@ pub enum GeometryError {
 
 /// What a running computation may ask of its caller.
 pub trait Job {
+    /// Record a successful separation for the multi-object region summary.
+    fn separated(&mut self, _plane: usize) {}
     fn cancelled(&self) -> bool;
     /// `done` of `total` units of the current step (triangles, planes, ...).
     fn progress(&mut self, done: u64, total: Option<u64>);
@@ -277,10 +279,13 @@ pub mod kernel {
             // The kernel always caps: an uncapped part is not printable, so `cap` is
             // accepted for the protocol but has no "off" here yet.
             let tree = Splitter::new(KernelChoice::Auto)
-                .split_multi_regions(&to_kernel(mesh), &kernel_planes, &regions)
+                .split_object_regions(&to_kernel(mesh), &kernel_planes, &regions)
                 .map_err(|e| GeometryError::Failed(e.to_string()))?;
             if job.cancelled() {
                 return Err(GeometryError::Cancelled);
+            }
+            for k in tree.nodes.iter().filter_map(|node| node.cut) {
+                job.separated(k);
             }
             for warning in &tree.warnings {
                 eprintln!("kernel: {}", splitter_protocol::redact_paths(warning));

@@ -112,19 +112,42 @@ impl Input {
     }
 }
 
-/// Owns only files created with create_new; cleans them up even after a late cancellation.
 pub(super) fn write_files(
     output: &str,
     files: &[Vec<u8>],
     cancel: &AtomicBool,
     progress: &mut ProgressSink<'_>,
 ) -> Result<Vec<String>, EngineError> {
+    write_outputs(output, cancel, progress, Some(files.len()), |emit| {
+        for (i, bytes) in files.iter().enumerate() {
+            emit(i, Output::Bytes(bytes))?;
+        }
+        Ok(())
+    })
+}
+
+pub(super) enum Output<'a> {
+    Bytes(&'a [u8]),
+    Copy(&'a str),
+}
+
+/// Reserve each numbered path exclusively. A producer can discover more outputs
+/// as it goes, and a failure in either production or writing rolls back the batch.
+pub(super) fn write_outputs(
+    output: &str,
+    cancel: &AtomicBool,
+    progress: &mut ProgressSink<'_>,
+    total: Option<usize>,
+    produce: impl FnOnce(
+        &mut dyn FnMut(usize, Output<'_>) -> Result<(), EngineError>,
+    ) -> Result<(), EngineError>,
+) -> Result<Vec<String>, EngineError> {
     let dir = jobs::check_output_dir(output)?;
     let mut created = Vec::new();
     let result = (|| {
-        let mut names = Vec::new();
+        let mut names = std::collections::BTreeMap::new();
         progress.set_stage("write");
-        for (i, bytes) in files.iter().enumerate() {
+        produce(&mut |i, data| {
             jobs::check_cancel(cancel)?;
             let name = format!("part-{:02}.3mf", i + 1);
             let path = dir.join(&name);
@@ -133,17 +156,28 @@ pub(super) fn write_files(
                 .create_new(true)
                 .open(&path)
                 .map_err(|e| jobs::io_error(&e))?;
-            created.push(path);
-            for chunk in bytes.chunks(256 * 1024) {
-                jobs::check_cancel(cancel)?;
-                file.write_all(chunk).map_err(|e| jobs::io_error(&e))?;
+            created.push(path.clone());
+            match data {
+                Output::Bytes(bytes) => {
+                    for chunk in bytes.chunks(256 * 1024) {
+                        jobs::check_cancel(cancel)?;
+                        file.write_all(chunk).map_err(|e| jobs::io_error(&e))?;
+                    }
+                    file.flush().map_err(|e| jobs::io_error(&e))?;
+                }
+                Output::Copy(source) => {
+                    std::fs::copy(source, &path).map_err(|e| jobs::io_error(&e))?;
+                }
             }
-            file.flush().map_err(|e| jobs::io_error(&e))?;
-            names.push(name);
-            progress.report(i as u64 + 1, Some(files.len() as u64));
+            names.insert(i, name);
+            progress.report(names.len() as u64, total.map(|n| n as u64));
+            jobs::check_cancel(cancel)
+        })?;
+        if total.is_none() {
+            progress.report(names.len() as u64, Some(names.len() as u64));
         }
         jobs::check_cancel(cancel)?;
-        Ok(names)
+        Ok(names.into_values().collect())
     })();
     if result.is_err() {
         let leftovers: Vec<_> = created

@@ -82,7 +82,18 @@ impl HalfBuilder {
 
 impl Slicer for ReferenceSlicer {
     fn cut(&self, mesh: &Mesh, plane: &Plane, cap_attr: u32) -> Result<(Mesh, Mesh), CutError> {
-        let d = section::distances(mesh, plane);
+        let mut d = section::distances(mesh, plane);
+        // Earlier cuts can leave nominally coincident vertices on opposite sides by
+        // a few ulps. Apply the section's zero-is-negative rule before clipping
+        // both polygons and caps, so roundoff cannot create an isolated tiny loop.
+        for (distance, point) in d.iter_mut().zip(&mesh.positions) {
+            let scale = (0..3)
+                .map(|k| (point[k].abs() + plane.point[k].abs()) * plane.normal[k].abs())
+                .sum::<f64>();
+            if distance.abs() <= 8.0 * f64::EPSILON * scale {
+                *distance = 0.0;
+            }
+        }
         let mut all: Vec<[f64; 3]> = mesh.positions.clone();
         let mut cut_ix: HashMap<EdgeKey, u32> = HashMap::new();
         let mut cut_vertex = |k: EdgeKey, all: &mut Vec<[f64; 3]>| -> u32 {

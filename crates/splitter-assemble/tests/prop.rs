@@ -290,3 +290,62 @@ fn face_matching_noise_split_face_regression() {
         amp
     );
 }
+
+#[test]
+fn origin_reassembly_three_cut_bracket() {
+    let (mesh, centre, spread) = model(4);
+    let cuts: [([f64; 3], f64, f64, f64); 3] = [
+        (
+            [0.7094757579007946, 0.6587606056901161, -0.2503569718259991],
+            -0.7412066240073294,
+            -0.4939047818565569,
+            -0.7786733451026502,
+        ),
+        (
+            [0.531843682825504, -0.7594748727661084, -0.37462009379571237],
+            -0.773120539046803,
+            0.24968681158780107,
+            0.22268931229073183,
+        ),
+        (
+            [
+                -0.9506710655917827,
+                -0.30397813090430625,
+                0.061820878176458025,
+            ],
+            0.5759140201723105,
+            0.9777741799051998,
+            -0.4685585401772113,
+        ),
+    ];
+
+    let planes: Vec<_> = cuts
+        .iter()
+        .map(|(n, a, b, c)| {
+            (
+                [
+                    centre[0] + a * spread,
+                    centre[1] + b * spread,
+                    centre[2] + c * spread,
+                ],
+                *n,
+            )
+        })
+        .collect();
+    let pieces = split(&mesh, &planes);
+    assert!(pieces.iter().all(watertight));
+    let sc = scatter(&pieces, &mut Rng(18276601897440826102), true);
+    let asm = assemble_by_origin(&sc.parts, &Tolerance::default());
+    let welded = build(
+        &sc.parts,
+        &asm.transforms,
+        &BuildOptions {
+            mode: BodyMode::WeldSeams,
+            ..Default::default()
+        },
+    );
+
+    assert_eq!(welded.mode, BodyMode::WeldSeams);
+    assert!(welded.is_watertight());
+    assert!(hausdorff(&welded.mesh, &mesh, true) < 1e-8);
+}

@@ -341,3 +341,28 @@ proptest! {
         check(&m, &bed(b, b, b), &FitOptions::default());
     }
 }
+
+#[test]
+fn rotated_box_cut_15() {
+    let m = transformed(
+        &cuboid(
+            [0.; 3],
+            [451.4450064467131, 399.51790789571356, 280.9947199998963],
+        ),
+        &rot_z(34.46633917803067_f64.to_radians()),
+        [10., 20., 0.],
+    );
+    let mut spec = bed(120., 120., 120.);
+    spec.margin = 0.;
+    check(
+        &m,
+        &spec,
+        &FitOptions {
+            orientation: OrientationMode::Free,
+            bed_rotation: BedRotation::Free,
+            cut_mode: CutMode::AxisAligned,
+            max_parts: 200,
+            ..Default::default()
+        },
+    );
+}

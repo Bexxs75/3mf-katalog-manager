@@ -1,6 +1,6 @@
 use crate::{
     bed, jobs,
-    ops_mesh::{self, Input},
+    ops_mesh::{self, Input, Output},
     project, ProgressSink,
 };
 use serde_json::{json, Value};
@@ -13,6 +13,7 @@ use splitter_mesh::{
 use splitter_protocol::{add_connectors as wire, CapInfo, EngineError};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    rc::Rc,
     sync::atomic::AtomicBool,
 };
 
@@ -353,35 +354,56 @@ fn owners<'a>(
 
 /// A part read from its file: the selected object and its welded mesh in model coordinates.
 struct Part {
-    input: Input,
+    input: Rc<Input>,
     object: BuildObject,
     mesh: Mesh,
 }
 
-fn read_part(
-    part: &wire::ConnectorInput,
-    max: u64,
-    cancel: &AtomicBool,
-) -> Result<Part, EngineError> {
-    let input = Input::read(&part.input, max, cancel)?;
-    let mut objects = input.selected(part.object_id)?;
-    if objects.len() != 1 {
-        return Err(ops_mesh::bad("connector_object_ambiguous"));
+// Keep a parsed document only until the last request for that file has read it.
+#[derive(Default)]
+struct Inputs {
+    first: Vec<usize>,
+    remaining: BTreeMap<usize, usize>,
+    shared: BTreeMap<usize, Rc<Input>>,
+}
+
+impl Inputs {
+    fn read_part(
+        &mut self,
+        k: usize,
+        part: &wire::ConnectorInput,
+        max: u64,
+        cancel: &AtomicBool,
+    ) -> Result<Part, EngineError> {
+        let key = self.first[k];
+        let input = match self.shared.remove(&key) {
+            Some(input) => input,
+            None => Rc::new(Input::read(&part.input, max, cancel)?),
+        };
+        let remaining = self.remaining.get_mut(&key).expect("known file");
+        *remaining -= 1;
+        if *remaining > 0 {
+            self.shared.insert(key, input.clone());
+        }
+        let mut objects = input.selected(part.object_id)?;
+        if objects.len() != 1 {
+            return Err(ops_mesh::bad("connector_object_ambiguous"));
+        }
+        let object = objects.remove(0);
+        let mut mesh = splitter_mesh::weld_vertices(&input.mesh_cancellable(&object, cancel)?, 0.0);
+        // A part on the bed goes back to where its caps were measured.
+        if let Some(t) = part.placement {
+            let back = Transform(t)
+                .inverse()
+                .ok_or_else(|| ops_mesh::bad("invalid_part_placement"))?;
+            move_mesh(&mut mesh, &back);
+        }
+        Ok(Part {
+            input,
+            object,
+            mesh,
+        })
     }
-    let object = objects.remove(0);
-    let mut mesh = splitter_mesh::weld_vertices(&input.mesh_cancellable(&object, cancel)?, 0.0);
-    // A part on the bed goes back to where its caps were measured.
-    if let Some(t) = part.placement {
-        let back = Transform(t)
-            .inverse()
-            .ok_or_else(|| ops_mesh::bad("invalid_part_placement"))?;
-        move_mesh(&mut mesh, &back);
-    }
-    Ok(Part {
-        input,
-        object,
-        mesh,
-    })
 }
 
 fn move_mesh(mesh: &mut Mesh, t: &Transform) {
@@ -402,6 +424,7 @@ struct Face {
 }
 
 struct Loaded {
+    inputs: Inputs,
     parts: BTreeMap<usize, Part>,
     // At the first request index for each file, all objects explicitly requested from it.
     requested: BTreeMap<usize, BTreeSet<u32>>,
@@ -421,11 +444,21 @@ fn load_parts(
     }) {
         return Err(project::unsupported("connector_requires_3mf"));
     }
+    let mut inputs = Inputs::default();
     let mut first = BTreeMap::new();
     let mut requested = BTreeMap::<usize, BTreeSet<u32>>::new();
     for (k, part) in args.parts.iter().enumerate() {
-        let path = std::fs::canonicalize(&part.input).map_err(|e| jobs::io_error(&e))?;
-        let index = *first.entry(path).or_insert(k);
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            let file = std::fs::metadata(&part.input).map_err(|e| jobs::io_error(&e))?;
+            (file.dev(), file.ino())
+        };
+        #[cfg(not(unix))]
+        let identity = std::fs::canonicalize(&part.input).map_err(|e| jobs::io_error(&e))?;
+        let index = *first.entry(identity).or_insert(k);
+        inputs.first.push(index);
+        *inputs.remaining.entry(index).or_default() += 1;
         let ids = requested.entry(index).or_default();
         // An omitted ID is valid only for a single-object file, so it overlaps any other entry.
         if index != k && (part.object_id.is_none() || ids.is_empty()) {
@@ -441,7 +474,7 @@ fn load_parts(
     for o in owners {
         for i in [o.a, o.b] {
             if let std::collections::btree_map::Entry::Vacant(slot) = parts.entry(i) {
-                let part = read_part(&args.parts[i], max, cancel)?;
+                let part = inputs.read_part(i, &args.parts[i], max, cancel)?;
                 if !splitter_mesh::analyze(&part.mesh).is_clean() {
                     return Err(ops_mesh::failed("connector_input_not_watertight"));
                 }
@@ -449,7 +482,11 @@ fn load_parts(
             }
         }
     }
-    Ok(Loaded { parts, requested })
+    Ok(Loaded {
+        parts,
+        requested,
+        inputs,
+    })
 }
 
 /// Both regions of every pair, verified before Boolean operations alter any outline.
@@ -777,8 +814,12 @@ fn plan_loaded(
 }
 
 /// A part file with its loose dowels: built together so their origin count and part ids agree.
-/// Returns the new build ID and the part's file followed by one file per dowel.
-fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<(u32, Vec<Vec<u8>>), EngineError> {
+/// Emit the part first, then each dowel, retaining only one encoded file.
+fn encode_with_dowels(
+    part: &Part,
+    dowels: &[&Mesh],
+    mut emit: impl FnMut(usize, Vec<u8>) -> Result<(), EngineError>,
+) -> Result<u32, EngineError> {
     let doc0 = &part.input.doc;
     let mut pieces = vec![project::split_part(
         doc0,
@@ -809,7 +850,8 @@ fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<(u32, Vec<Vec<u8>
         .ok_or_else(|| ops_mesh::failed("project_update_failed"))?
         .object_id;
     if pieces.len() == 1 && part.input.objects.len() == 1 {
-        return Ok((id, vec![doc.write().map_err(project::invalid)?]));
+        emit(0, doc.write().map_err(project::invalid)?)?;
+        return Ok(id);
     }
     let all: BTreeSet<_> = doc
         .build_objects()
@@ -817,7 +859,6 @@ fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<(u32, Vec<Vec<u8>
         .iter()
         .map(|o| o.object_id)
         .collect();
-    let mut files = Vec::new();
     for i in 0..pieces.len() {
         let keep = report
             .parts
@@ -825,9 +866,9 @@ fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<(u32, Vec<Vec<u8>
             .filter(|p| p.part == i)
             .map(|p| p.object_id)
             .collect();
-        files.push(project::select(&doc, &keep, &all)?);
+        emit(i, project::select(&doc, &keep, &all)?)?;
     }
-    Ok((id, files))
+    Ok(id)
 }
 
 fn untouched_file(input: &Input, id: u32) -> Result<Vec<u8>, EngineError> {
@@ -883,8 +924,9 @@ pub(crate) fn run(
     progress.set_stage("read");
     progress.report(0, None);
     let Loaded {
+        mut inputs,
         mut parts,
-        requested,
+        mut requested,
     } = load_parts(&args, &owners, max, cancel)?;
     let faces = {
         let parts = &parts;
@@ -1015,7 +1057,7 @@ pub(crate) fn run(
     if let Some(b) = &s.bed {
         for (k, input) in args.parts.iter().enumerate() {
             if input.placement.is_some() && !parts.contains_key(&k) {
-                untouched.insert(k, read_part(input, max, cancel)?);
+                untouched.insert(k, inputs.read_part(k, input, max, cancel)?);
             }
         }
         // Every part and dowel on the plates again, none overlapping (pegs and dowels changed
@@ -1062,50 +1104,94 @@ pub(crate) fn run(
             move_mesh(mesh, &Transform(t));
         }
     }
-    // Requested parts in order, then unlisted siblings in build order, then dowels.
-    let mut files = Vec::new();
-    let mut results = Vec::new();
-    let mut sibling_files = Vec::new();
-    let mut sibling_results = Vec::new();
-    let mut dowel_files = Vec::new();
-    let mut dowel_results = Vec::new();
-    let mut next_dowel = 0;
-    for (k, input) in args.parts.iter().enumerate() {
-        jobs::check_cancel(cancel)?;
-        let old = input.placement.map(Transform);
-        let modified = parts.remove(&k);
-        let touched = modified.is_some();
-        let part = match modified.or_else(|| untouched.remove(&k)) {
-            Some(part) => part,
-            None => read_part(input, max, cancel)?,
-        };
-        if let Some(ids) = requested.get(&k) {
-            for object in &part.input.objects {
-                if object.object_id == part.object.object_id || ids.contains(&object.object_id) {
-                    continue;
+    // Number requested parts first, then siblings in build order, then dowels.
+    // Only owners of loose dowels need to wait for the final sibling count.
+    // They are already resident. Visit them again in request order at the end.
+    let deferred: BTreeSet<_> = dowels.iter().map(|(owner, _)| *owner).collect();
+    let mut results = BTreeMap::new();
+    let mut next = args.parts.len();
+    let names = ops_mesh::write_outputs(&args.output_dir, cancel, progress, None, |emit| {
+        for (visit, k) in (0..args.parts.len())
+            .chain(deferred.iter().copied())
+            .enumerate()
+        {
+            jobs::check_cancel(cancel)?;
+            let input = &args.parts[k];
+            let modified = parts.remove(&k);
+            let touched = modified.is_some();
+            let part = match modified.or_else(|| untouched.remove(&k)) {
+                Some(part) => part,
+                None => inputs.read_part(k, input, max, cancel)?,
+            };
+            if let Some(ids) = requested.remove(&k) {
+                for object in &part.input.objects {
+                    if object.object_id == part.object.object_id || ids.contains(&object.object_id)
+                    {
+                        continue;
+                    }
+                    if next + dowels.len() >= splitter_protocol::MAX_PARTS {
+                        return Err(EngineError::new(splitter_protocol::ErrorKind::TooManyParts));
+                    }
+                    jobs::check_cancel(cancel)?;
+                    let mesh = splitter_mesh::weld_vertices(
+                        &part.input.mesh_cancellable(object, cancel)?,
+                        0.0,
+                    );
+                    emit(
+                        next,
+                        Output::Bytes(&untouched_file(&part.input, object.object_id)?),
+                    )?;
+                    results.insert(
+                        next,
+                        (
+                            Some(object.object_id),
+                            false,
+                            splitter_mesh::analyze(&mesh).is_clean(),
+                            mesh.signed_volume(),
+                            None,
+                            0,
+                        ),
+                    );
+                    next += 1;
                 }
-                if args.parts.len() + dowels.len() + sibling_files.len()
-                    >= splitter_protocol::MAX_PARTS
-                {
-                    return Err(EngineError::new(splitter_protocol::ErrorKind::TooManyParts));
-                }
-                jobs::check_cancel(cancel)?;
-                let mesh = splitter_mesh::weld_vertices(
-                    &part.input.mesh_cancellable(object, cancel)?,
-                    0.0,
-                );
-                sibling_files.push(untouched_file(&part.input, object.object_id)?);
-                sibling_results.push((
-                    Some(object.object_id),
-                    false,
-                    splitter_mesh::analyze(&mesh).is_clean(),
-                    mesh.signed_volume(),
-                    None,
-                    0,
-                ));
             }
-        }
-        if touched {
+
+            if deferred.contains(&k) && visit < args.parts.len() {
+                parts.insert(k, part);
+                continue;
+            }
+            let old = input.placement.map(Transform);
+            let new = placed.get(&k).copied().or(old);
+            if !touched {
+                if part.input.objects.len() == 1 && old == new {
+                    emit(k, Output::Copy(&input.input))?;
+                } else {
+                    let mut file = if part.input.objects.len() == 1 {
+                        std::fs::read(&input.input).map_err(|e| jobs::io_error(&e))?
+                    } else {
+                        untouched_file(&part.input, part.object.object_id)?
+                    };
+                    if let (Some(old), Some(new)) = (old, new) {
+                        if old != new {
+                            file = moved(file, &delta(&old, &new)?, max)?;
+                        }
+                    }
+                    emit(k, Output::Bytes(&file))?;
+                }
+                results.insert(
+                    k,
+                    (
+                        Some(part.object.object_id),
+                        false,
+                        splitter_mesh::analyze(&part.mesh).is_clean(),
+                        part.mesh.signed_volume(),
+                        new,
+                        plates.get(&k).copied().unwrap_or(0),
+                    ),
+                );
+
+                continue;
+            }
             let own: Vec<(usize, &Mesh)> = dowels
                 .iter()
                 .enumerate()
@@ -1113,64 +1199,49 @@ pub(crate) fn run(
                 .map(|(d, (_, m))| (d, m))
                 .collect();
             let meshes: Vec<&Mesh> = own.iter().map(|(_, m)| *m).collect();
-            let (id, encoded) = encode_with_dowels(&part, &meshes)?;
-            let mut encoded = encoded.into_iter();
-            let new = placed.get(&k).copied().or(old);
-            let mut file = encoded.next().expect("part file");
-            if let (Some(old), Some(new)) = (old, new) {
-                file = moved(file, &delta(&old, &new)?, max)?;
-            }
-            files.push(file);
-            results.push((
-                Some(id),
-                false,
-                true,
-                part.mesh.signed_volume(),
-                new,
-                plates.get(&k).copied().unwrap_or(0),
-            ));
-            for ((d, m), mut file) in own.iter().zip(encoded) {
-                let new = dowel_placed[*d];
-                if let (Some(old), Some(new)) = (old, new) {
-                    file = moved(file, &delta(&old, &new)?, max)?;
+
+            let id = encode_with_dowels(&part, &meshes, |i, mut file| {
+                let (index, target) = if i == 0 {
+                    (k, new)
+                } else {
+                    let (d, m) = own[i - 1];
+                    let index = next;
+                    next += 1;
+                    results.insert(
+                        index,
+                        (
+                            None,
+                            true,
+                            true,
+                            m.signed_volume(),
+                            dowel_placed[d],
+                            dowel_plates[d],
+                        ),
+                    );
+                    (index, dowel_placed[d])
+                };
+                if let (Some(old), Some(target)) = (old, target) {
+                    file = moved(file, &delta(&old, &target)?, max)?;
                 }
-                dowel_files.push(file);
-                dowel_results.push((None, true, true, m.signed_volume(), new, dowel_plates[*d]));
-                next_dowel += 1;
-            }
-        } else {
-            let mut file = if part.input.objects.len() == 1 {
-                std::fs::read(&input.input).map_err(|e| jobs::io_error(&e))?
-            } else {
-                untouched_file(&part.input, part.object.object_id)?
-            };
-            let new = placed.get(&k).copied().or(old);
-            if let (Some(old), Some(new)) = (old, new) {
-                if old != new {
-                    file = moved(file, &delta(&old, &new)?, max)?;
-                }
-            }
-            files.push(file);
-            let clean = splitter_mesh::analyze(&part.mesh).is_clean();
-            results.push((
-                Some(part.object.object_id),
-                false,
-                clean,
-                part.mesh.signed_volume(),
-                new,
-                plates.get(&k).copied().unwrap_or(0),
-            ));
+                emit(index, Output::Bytes(&file))
+            })?;
+            results.insert(
+                k,
+                (
+                    Some(id),
+                    false,
+                    true,
+                    part.mesh.signed_volume(),
+                    new,
+                    plates.get(&k).copied().unwrap_or(0),
+                ),
+            );
         }
-    }
-    debug_assert_eq!(next_dowel, dowels.len());
-    files.extend(sibling_files);
-    results.extend(sibling_results);
-    files.extend(dowel_files);
-    results.extend(dowel_results);
-    let names = ops_mesh::write_files(&args.output_dir, &files, cancel, progress)?;
+        Ok(())
+    })?;
     let parts = names
         .into_iter()
-        .zip(results)
+        .zip(results.into_values())
         .map(
             |(file, (object_id, dowel, watertight, volume, placement, plate))| {
                 wire::ConnectorPartResult {
@@ -1208,12 +1279,17 @@ fn connector_files_contain_only_the_selected_half_or_dowel() {
             };
             let mesh = input.mesh(object).unwrap();
             let part = Part {
-                input,
+                input: Rc::new(input),
                 object: object.clone(),
                 mesh,
             };
             for dowels in [vec![], vec![&dowel]] {
-                let (id, files) = encode_with_dowels(&part, &dowels).unwrap();
+                let mut files = Vec::new();
+                let id = encode_with_dowels(&part, &dowels, |_, file| {
+                    files.push(file);
+                    Ok(())
+                })
+                .unwrap();
                 assert_eq!(files.len(), 1 + dowels.len());
                 for (i, bytes) in files.iter().enumerate() {
                     let doc = Document::read(bytes).unwrap();

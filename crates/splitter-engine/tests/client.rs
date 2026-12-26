@@ -371,3 +371,50 @@ fn a_silent_program_times_out_at_the_handshake() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[cfg(feature = "manifold")]
+#[test]
+fn cut_region_warns_only_for_planes_missing_both_objects() {
+    use splitter_testkit::models;
+    let dir = std::env::temp_dir().join(format!("splitter-region-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let input = dir.join("boxes.3mf");
+    let out = dir.join("out");
+    std::fs::create_dir(&out).unwrap();
+    let a = models::cube(10.);
+    let mut b = a.clone();
+    b.translate([40., 0., 0.]);
+    let doc = splitter_3mf::Document::from_meshes(&[("a", &a), ("b", &b)]).unwrap();
+    std::fs::write(&input, doc.write().unwrap()).unwrap();
+    let plane =
+        |x: f64| json!({"origin":[x,5,5],"normal":[0,0,1],"region":{"shape":"circle","radius":10}});
+    let mut child = Command::new(ENGINE)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin,"{}",json!({"id":1,"cmd":"hello","args":{"protocol":{"min":2,"max":2},"client":"t","clientVersion":"0"}})).unwrap();
+    writeln!(stdin,"{}",json!({"id":2,"cmd":"cut_plane","args":{"input":input,"outputDir":out,"planes":[plane(5.),plane(100.)]}})).unwrap();
+    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+        let msg: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        assert!(msg.get("error").is_none(), "{msg}");
+        if msg["id"] == 2 && msg["type"] == "result" {
+            break;
+        }
+    }
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+    assert!(std::fs::read_dir(&out).unwrap().count() > 0, "{stderr}");
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(!stderr.contains("contains no material"), "{stderr}");
+    assert!(!stderr.contains("plane 1 separated nothing"), "{stderr}");
+    assert_eq!(
+        stderr.matches("plane 2 separated nothing").count(),
+        1,
+        "{stderr}"
+    );
+}

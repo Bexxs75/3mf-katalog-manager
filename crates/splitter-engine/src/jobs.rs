@@ -103,11 +103,16 @@ pub(crate) fn wait(
 
 /// Adapter between a geometry backend and the protocol job.
 struct ProtocolJob<'a, 'b> {
+    separated: &'a mut [bool],
     cancel: &'a AtomicBool,
     progress: &'a mut ProgressSink<'b>,
 }
 
 impl crate::geometry::Job for ProtocolJob<'_, '_> {
+    fn separated(&mut self, plane: usize) {
+        self.separated[plane] = true;
+    }
+
     fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
@@ -268,6 +273,7 @@ pub(crate) fn cut_plane(
     let mut exact = true;
     let mut capped = true;
     let mut skipped_sections = 0u32;
+    let mut separated = vec![false; planes.len()];
     let mut did_cut = false;
     for object in &objects {
         check_cancel(cancel)?;
@@ -285,7 +291,11 @@ pub(crate) fn cut_plane(
             &mesh,
             &planes,
             options,
-            &mut ProtocolJob { cancel, progress },
+            &mut ProtocolJob {
+                cancel,
+                progress,
+                separated: &mut separated,
+            },
         ) {
             Ok(outcome) => {
                 // A single piece can carry skipped sections without any separation.
@@ -354,6 +364,11 @@ pub(crate) fn cut_plane(
             return Err(EngineError::new(ErrorKind::TooManyParts)
                 .param("count", pieces.len())
                 .param("max", MAX_PARTS));
+        }
+    }
+    for (k, plane) in planes.iter().enumerate() {
+        if plane.region.is_some() && !separated[k] {
+            eprintln!("kernel: cut region of plane {} separated nothing", k + 1);
         }
     }
     if !did_cut || pieces.len() < 2 {

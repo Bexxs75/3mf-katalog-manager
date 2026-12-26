@@ -1077,31 +1077,7 @@ fn connectors_on_one_cube_do_not_duplicate_the_other_cubes_halves() {
         ("body", false),
     ] {
         let dir = TestDir::new(&format!("two-cubes-{peg}"));
-        let left = models::cube(40.0);
-        let mut right = left.clone();
-        right.translate([70.0, 0.0, 0.0]);
-        let doc = Document::from_meshes(&[("Left", &left), ("Right", &right)]).unwrap();
-        let path = dir.0.join("cubes.3mf");
-        std::fs::write(&path, doc.write().unwrap()).unwrap();
-        let result = call(
-            "cut_plane",
-            json!({"input":path, "outputDir":dir.0.join("out"),
-            "planes":[{"origin":[0,0,20], "normal":[0,0,1]}]}),
-        )
-        .unwrap();
-        let cut: splitter_protocol::CutPlaneResult = serde_json::from_value(result).unwrap();
-        assert_eq!(cut.parts.len(), 4);
-        assert_eq!(cut.parts[0].file, cut.parts[1].file);
-        let mut inputs: Vec<_> = cut
-            .parts
-            .iter()
-            .map(|p| {
-                json!({
-                    "input":dir.0.join("out").join(&p.file), "partId":p.part_id,
-                    "objectId":p.object_id, "caps":p.caps
-                })
-            })
-            .collect();
+        let (cut, mut inputs) = two_cube_inputs(&dir);
         if subset {
             inputs = vec![inputs[0].clone(), inputs[2].clone()];
         }
@@ -1118,6 +1094,9 @@ fn connectors_on_one_cube_do_not_duplicate_the_other_cubes_halves() {
         .unwrap();
         let parts = result["parts"].as_array().unwrap();
         assert_eq!(parts.len(), if peg == "body" { 5 } else { 4 });
+        for (i, part) in parts.iter().enumerate() {
+            assert_eq!(part["file"], format!("part-{:02}.3mf", i + 1));
+        }
         let upper = if peg == "body" { 31936.0 } else { 32064.0 };
         let mut volumes = [upper, 32000.0, 31936.0, 32000.0, 128.0];
         if subset {
@@ -1135,8 +1114,142 @@ fn connectors_on_one_cube_do_not_duplicate_the_other_cubes_halves() {
                 let original = &cut.parts[untouched.next().unwrap()];
                 let source = load(&dir.0.join("out").join(&original.file));
                 let object = source.selected(original.object_id).unwrap().remove(0);
-                assert_eq!(mesh.bounding_box(), source.mesh(&object).unwrap().bounding_box());
+                assert_eq!(
+                    mesh.bounding_box(),
+                    source.mesh(&object).unwrap().bounding_box()
+                );
             }
         }
     }
+}
+
+#[cfg(feature = "manifold")]
+fn two_cube_inputs(dir: &TestDir) -> (splitter_protocol::CutPlaneResult, Vec<Value>) {
+    let left = models::cube(40.0);
+    let mut right = left.clone();
+    right.translate([70.0, 0.0, 0.0]);
+    let doc = Document::from_meshes(&[("Left", &left), ("Right", &right)]).unwrap();
+    let path = dir.0.join("cubes.3mf");
+    std::fs::write(&path, doc.write().unwrap()).unwrap();
+    let result = call(
+        "cut_plane",
+        json!({"input":path, "outputDir":dir.0.join("out"),
+            "planes":[{"origin":[0,0,20], "normal":[0,0,1]}]}),
+    )
+    .unwrap();
+    let cut: splitter_protocol::CutPlaneResult = serde_json::from_value(result).unwrap();
+    assert_eq!(cut.parts.len(), 4);
+    assert_eq!(cut.parts[0].file, cut.parts[1].file);
+    let inputs: Vec<_> = cut
+        .parts
+        .iter()
+        .map(|p| {
+            json!({
+                "input":dir.0.join("out").join(&p.file), "partId":p.part_id,
+                "objectId":p.object_id, "caps":p.caps
+            })
+        })
+        .collect();
+    (cut, inputs)
+}
+
+#[cfg(all(unix, feature = "manifold"))]
+#[test]
+fn alias_paths_must_not_duplicate_parts() {
+    for alias in ["same", "dot", "symlink", "hardlink"] {
+        let dir = TestDir::new(&format!("alias-{alias}"));
+        let (cut, mut inputs) = two_cube_inputs(&dir);
+        let orig = dir.0.join("out").join(&cut.parts[1].file);
+        let link = dir.0.join("out").join("alias.3mf");
+        let other = match alias {
+            "same" => orig.clone(),
+            "dot" => dir
+                .0
+                .join("out")
+                .join(".")
+                .join("..")
+                .join("out")
+                .join(&cut.parts[1].file),
+            "symlink" => {
+                std::os::unix::fs::symlink(&orig, &link).unwrap();
+                link.clone()
+            }
+            _ => {
+                std::fs::hard_link(&orig, &link).unwrap();
+                link.clone()
+            }
+        };
+        inputs[1]["input"] = json!(other);
+        let cap = &cut.parts[0].caps[0];
+        let out = dir.0.join("connected");
+        std::fs::create_dir(&out).unwrap();
+        let result = call(
+            "add_connectors",
+            json!({"parts":inputs, "outputDir":out,
+            "pairs":[{"capA":cap.cap_id, "capB":cap.pair.as_ref().unwrap().cap_id}],
+            "spec":{"shape":"cuboid", "peg":"partial", "sizeMm":4, "lengthMm":4, "clearanceMm":0},
+            "count":{"kind":"fixed","count":1}}),
+        )
+        .unwrap();
+        let parts = result["parts"].as_array().unwrap();
+
+        assert_eq!(parts.len(), 4, "{alias}");
+        for (i, part) in parts.iter().enumerate() {
+            assert_eq!(part["file"], format!("part-{:02}.3mf", i + 1));
+        }
+    }
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn connector_stream_cancel_precedes_late_bad_input() {
+    struct CancelOnWrite(Arc<AtomicBool>, std::path::PathBuf);
+    impl Write for CancelOnWrite {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.1.join("part-01.3mf").exists() {
+                self.0.store(true, Ordering::Relaxed);
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let dir = TestDir::new("stream-cancel");
+    let mut args = connector_args(&dir);
+    let bad = dir.0.join("bad.3mf");
+    std::fs::write(&bad, b"invalid").unwrap();
+    args["parts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"input":bad,"partId":"unused","caps":[]}));
+    let dest = dir.0.join("connected");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let out = Out {
+        writer: Arc::new(Mutex::new(Box::new(CancelOnWrite(
+            cancel.clone(),
+            dest.clone(),
+        )))),
+        broken: Arc::new(AtomicBool::new(false)),
+    };
+    let mut progress = ProgressSink {
+        out: &out,
+        id: 1,
+        stage: "read",
+        last: None,
+    };
+    let error = crate::ops_add_connectors::run(
+        serde_json::from_value(args.clone()).unwrap(),
+        DEFAULT_MAX_FILE_BYTES,
+        &cancel,
+        &mut progress,
+    )
+    .unwrap_err();
+    assert_eq!(error.code, ErrorKind::Cancelled);
+    assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0);
+
+    // Without cancellation the malformed last part fails after earlier writes.
+    let error = call("add_connectors", args).unwrap_err();
+    assert_eq!(error.code, ErrorKind::MeshUnreadable);
+    assert_eq!(std::fs::read_dir(dest).unwrap().count(), 0);
 }

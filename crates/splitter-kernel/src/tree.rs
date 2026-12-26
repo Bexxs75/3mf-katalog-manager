@@ -115,6 +115,24 @@ impl Splitter {
         planes: &[Plane],
         regions: &[Option<CutRegion>],
     ) -> Result<CutTree, EngineError> {
+        let mut tree = self.split_object_regions(mesh, planes, regions)?;
+        for (k, region) in regions.iter().take(planes.len()).enumerate() {
+            if region.is_some() && !tree.nodes.iter().any(|node| node.cut == Some(k)) {
+                tree.warnings
+                    .push(format!("cut region of plane {} separated nothing", k + 1));
+            }
+        }
+        Ok(tree)
+    }
+
+    /// Cut one object of a multi-object job. The caller summarizes missed regions
+    /// after collecting the cut indices from all objects' nodes.
+    pub fn split_object_regions(
+        &self,
+        mesh: &Mesh,
+        planes: &[Plane],
+        regions: &[Option<CutRegion>],
+    ) -> Result<CutTree, EngineError> {
         let p = self.prepare(mesh)?;
         let mut warnings = p.warnings;
         let mut nodes = vec![node(None, None, p.piece, p.defects)];
@@ -126,7 +144,6 @@ impl Splitter {
         for (k, plane) in planes.iter().enumerate() {
             let mut new_leaves = Vec::with_capacity(leaves.len() * 2);
             let region = regions.get(k).copied().flatten();
-            let mut separated = false;
             for &leaf in &leaves {
                 let piece = nodes[leaf].piece.take().expect("leaf has a piece");
                 let c = match &region {
@@ -148,7 +165,6 @@ impl Splitter {
                     new_leaves.push(leaf);
                     continue;
                 };
-                separated = true;
                 diag.cap_conflicts += c.raw.diagnostics.cap_conflicts;
                 diag.shell_fallbacks += c.raw.diagnostics.shell_fallbacks;
                 let s = finish_split(c.raw, plane, k, &mut next, self.options.cap_attr);
@@ -162,9 +178,6 @@ impl Splitter {
                 faces.extend(s.faces);
             }
             leaves = new_leaves;
-            if region.is_some() && !separated {
-                warnings.push(format!("cut region of plane {} separated nothing", k + 1));
-            }
         }
         let mut tree = CutTree {
             nodes,

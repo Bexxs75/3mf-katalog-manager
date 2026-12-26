@@ -35,8 +35,8 @@ fn point_in_polygon(p: P2, poly: &[P2]) -> bool {
     inside
 }
 
-fn in_triangle(p: P2, a: P2, b: P2, c: P2) -> bool {
-    cross2(a, b, p) >= 0.0 && cross2(b, c, p) >= 0.0 && cross2(c, a, p) >= 0.0
+fn in_triangle(p: P2, a: P2, b: P2, c: P2, eps: f64) -> bool {
+    cross2(a, b, p) >= -eps && cross2(b, c, p) >= -eps && cross2(c, a, p) >= -eps
 }
 
 /// Ear-clipping triangulation of a polygon with holes. `loops[0]` is the outer loop (counter-clockwise),
@@ -87,9 +87,9 @@ pub fn triangulate(loops: &[Vec<P2>]) -> Vec<[usize; 3]> {
                 continue;
             }
             let inside = if pp[1] > pm[1] {
-                in_triangle(q, pm, pi, pp)
+                in_triangle(q, pm, pi, pp, 0.0)
             } else {
-                in_triangle(q, pm, pp, pi)
+                in_triangle(q, pm, pp, pi, 0.0)
             };
             if inside {
                 let tan = (q[1] - pm[1]).abs() / (q[0] - pm[0]).max(1e-300);
@@ -131,9 +131,11 @@ pub fn triangulate(loops: &[Vec<P2>]) -> Vec<[usize; 3]> {
             if cr < 0.0 {
                 continue;
             }
+            // Use the same collinearity bound on the ear boundary. Otherwise a
+            // rounded point on the diagonal can be stranded in a zero-area ring.
             let blocked = ring.iter().any(|&r| {
                 let q = pts[r];
-                q != a && q != b && q != c && in_triangle(q, a, b, c)
+                q != a && q != b && q != c && in_triangle(q, a, b, c, eps)
             });
             if !blocked {
                 out.push([ia, ib, ic]);
