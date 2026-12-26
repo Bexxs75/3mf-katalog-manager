@@ -219,7 +219,8 @@ fn unit_normal([a, b, c]: [[f64; 3]; 3]) -> [f64; 3] {
 }
 
 /// Bounding box, enclosed volume (signed sum of tetrahedra; positive for an
-/// outward-oriented closed mesh) and whether every edge has exactly two triangles.
+/// outward-oriented closed mesh) and whether every edge has exactly two triangles
+/// (triangles with a repeated corner do not count).
 pub struct Measures {
     pub bbox_min: [f64; 3],
     pub bbox_max: [f64; 3],
@@ -243,14 +244,18 @@ pub fn measure(mesh: &Mesh) -> Measures {
         volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
             + a[2] * (b[0] * c[1] - b[1] * c[0]))
             / 6.0;
+        // Welding can leave zero-area triangles with a repeated corner. Like in the STL reader
+        // they are no surface: their edges would make a closed mesh look open.
+        if tri[0] == tri[1] || tri[1] == tri[2] || tri[0] == tri[2] {
+            continue;
+        }
         for k in 0..3 {
             let (u, v) = (tri[k], tri[(k + 1) % 3]);
             // Directed: an edge of a consistently oriented closed mesh appears once each way.
             *edges.entry((u.min(v), u.max(v))).or_default() += if u < v { 1 } else { 1 << 16 };
         }
     }
-    let watertight =
-        !mesh.triangles.is_empty() && edges.values().all(|&count| count == 1 + (1 << 16));
+    let watertight = !edges.is_empty() && edges.values().all(|&count| count == 1 + (1 << 16));
     Measures {
         bbox_min,
         bbox_max,

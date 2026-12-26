@@ -422,6 +422,53 @@ fn object_missed_by_plane_occurs_only_in_its_own_side_file() {
     }
 }
 
+/// Exporters bridge two vertices at the same place with zero-area triangles. Reading paint welds
+/// the vertices, which leaves triangles with a repeated corner; they must not make a closed part
+/// that no plane touches look open, and a missing triangle must still be found.
+#[test]
+fn uncut_painted_part_with_zero_area_triangles_is_closed_unless_a_triangle_is_missing() {
+    for (label, open) in [("bridged-closed", false), ("bridged-open", true)] {
+        let mut bridged = crate::project::to_shared(&layered_box(1));
+        let [b, p, q] = bridged.triangles[0];
+        let twin = bridged.positions.len() as u32;
+        bridged.positions.push(bridged.positions[b as usize]);
+        bridged.triangles[0] = [twin, p, q];
+        bridged.triangles.extend([[b, p, twin], [b, twin, q]]);
+        if open {
+            bridged.triangles.remove(5);
+        }
+        bridged.tri_attr = vec![0; bridged.triangles.len()];
+
+        let cut = crate::project::to_shared(&layered_box(1));
+        let mut doc = Document::from_meshes(&[("Cut", &cut), ("Uncut", &bridged)]).unwrap();
+        let root = doc.root_model_path().to_owned();
+        let model = doc.model_mut(&root).unwrap();
+        for object in model.objects_mut() {
+            let mesh = object.mesh_mut().unwrap();
+            mesh.tri_columns.push(TriColumn::from_values(
+                "paint_color",
+                (0..mesh.triangles.len()).map(|_| Some("4")),
+            ));
+        }
+        model
+            .build_mut()
+            .elements_mut()
+            .nth(1)
+            .unwrap()
+            .set_attr("transform", "1 0 0 0 1 0 0 0 1 0 0 20");
+        let dir = TestDir::new(label);
+        let input = dir.0.join("bridged.3mf");
+        std::fs::write(&input, doc.write().unwrap()).unwrap();
+
+        let result = execute(&dir, &input, None, plane());
+        assert_eq!(result.parts.len(), 3);
+        for part in &result.parts {
+            let uncut = part.caps.is_empty();
+            assert_eq!(part.watertight, !(uncut && open), "{label}: {part:?}");
+        }
+    }
+}
+
 #[test]
 fn invalid_paint_and_instancing_are_reported_without_output() {
     for label in ["invalid-paint", "multiple-instances"] {
