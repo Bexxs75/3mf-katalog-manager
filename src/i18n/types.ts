@@ -2407,6 +2407,7 @@ export interface Translations {
   sfiDoneCopied: PluralForms;
   sfiScanSkipped: string;
   sfiDoneSkipped: PluralForms;
+  sfiSourceChanged: string;
   sfiDoneInvalid: PluralForms;
   sfiDoneKept: string;
   sfiCancelledTitle: string;

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage, useT } from '../i18n/LanguageContext';
 import { formatBytes, formatPrintDuration, formatWeightG } from '../i18n/format';
 import { toAppError, type AppError } from '../lib/errors';
@@ -39,14 +39,13 @@ export function SlicerReportInbox({ models, onImportReport }: Props) {
     if (r.id in chosen) return chosen[r.id];
     return r.suggestion ? { id: r.suggestion.fileId, name: r.suggestion.fileName } : null;
   };
-  const afterAction = (message: string) => {
-    setStatus(message);
-    // Focus goes to the next report, or to the status line when none is left.
-    window.setTimeout(() => {
-      const next = document.querySelector<HTMLElement>('[data-sr-report] [data-sr-first]');
-      (next ?? statusRef.current)?.focus();
-    }, 0);
-  };
+  const [focusAfter, setFocusAfter] = useState<string | null>(null);
+  useEffect(() => {
+    if (busy || focusAfter === null || open.some(r => r.id === focusAfter)) return;
+    const next = document.querySelector<HTMLElement>('[data-sr-report] [data-sr-first]');
+    (next ?? statusRef.current)?.focus();
+    setFocusAfter(null);
+  }, [busy, focusAfter, open]);
 
   const assign = async (r: SlicerReport) => {
     const model = modelOf(r);
@@ -68,7 +67,8 @@ export function SlicerReportInbox({ models, onImportReport }: Props) {
       return;
     }
     setBusy(false);
-    afterAction((withImport ? t('srAssignedIncluded') : `${t('srAssigned')} ${t('srAssignedKept')}`)
+    setFocusAfter(r.id);
+    setStatus((withImport ? t('srAssignedIncluded') : `${t('srAssigned')} ${t('srAssignedKept')}`)
       .replace('{file}', r.fileName).replace('{model}', model.name));
   };
 
@@ -77,7 +77,8 @@ export function SlicerReportInbox({ models, onImportReport }: Props) {
     setError(null);
     try {
       await resolve(r.id, 'dismiss');
-      afterAction(t('srDismissed').replace('{file}', r.fileName));
+      setFocusAfter(r.id);
+      setStatus(t('srDismissed').replace('{file}', r.fileName));
     } catch (e) {
       setError({ text: t('srActionFailed'), error: toAppError(e) });
     }
@@ -133,7 +134,7 @@ export function SlicerReportInbox({ models, onImportReport }: Props) {
                     className={`${catalogActionButton} !border-[var(--accent)]`} disabled={busy} onClick={() => void assign(r)}>{t('srAssign')}</button>
                 )}
                 {!r.isTest && (
-                  <button type="button" className={catalogActionButton} disabled={busy}
+                  <button type="button" data-sr-first={!model && index === 0 ? '' : undefined} className={catalogActionButton} disabled={busy}
                     ref={(el) => { if (picking === r.id) pickAnchor.current = el; }} onClick={() => setPicking(r.id)}>{t('srPick')}</button>
                 )}
                 <button type="button" data-sr-first={r.isTest && index === 0 ? '' : undefined} data-initial-focus={r.isTest && index === 0 ? '' : undefined}

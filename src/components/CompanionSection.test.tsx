@@ -300,13 +300,20 @@ describe('restoring removed companions', () => {
   it('offers "Rückgängig" in the notice, restores that file, reloads and keeps focus in the section', async () => {
     handlers.remove_companion = () => { list = list.filter((item) => item.id !== 'c1'); };
     handlers.restore_companion = () => { list = [photo, pdf, note]; return pdf; };
+    let finish!: () => void;
+    const reload = new Promise<void>(resolve => { finish = resolve; });
+    handlers.list_companions = async () => {
+      if (!list.includes(pdf)) await reload;
+      return list;
+    };
     renderSection();
     await screen.findByText('Anleitung.pdf');
     fireEvent.click(screen.getByRole('button', { name: 'Weitere Aktionen für Anleitung.pdf' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Entfernen' }));
     const status = await screen.findByRole('status');
     const undo = within(status).getByRole('button', { name: 'Rückgängig' });
-    // Undo does nothing while the removal and its reload are still running.
+    expect(undo).toBeDisabled();
+    finish();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Hinzufügen …' })).not.toHaveAttribute('aria-disabled'));
     await waitFor(() => expect(undo).toBeEnabled());
     fireEvent.click(undo);

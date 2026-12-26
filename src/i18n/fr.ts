@@ -2365,6 +2365,7 @@ export const fr: Translations = {
   sfiDoneCopied: {"one": "{count} fichier copié.", "other": "{count} fichiers copiés."},
   sfiScanSkipped: "Éléments ignorés lors de l’analyse : {count}",
   sfiDoneSkipped: {"one": "{count} était déjà dans le catalogue et a été ignoré.", "other": "{count} étaient déjà dans le catalogue et ont été ignorés."},
+  sfiSourceChanged: "Le fichier a été supprimé ou modifié pendant l’importation.",
   sfiDoneInvalid: {"one": "{count} fichier n'a pas pu être lu et a été ignoré :", "other": "{count} fichiers n'ont pas pu être lus et ont été ignorés :"},
   sfiDoneKept: "Les originaux de « {name} » sont inchangés.",
   sfiCancelledTitle: "Annulé.",

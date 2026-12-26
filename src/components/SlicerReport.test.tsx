@@ -190,12 +190,25 @@ describe('notice and inbox', () => {
     expect(within(items[1]).queryByRole('checkbox')).toBeNull();
   });
 
+  it('focuses the next report and then the status at commit without a timer', async () => {
+    reports = [report(), report({ id: '2' })];
+    wrap(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'open' }));
+    const buttons = await screen.findAllByRole('button', { name: de.srDismiss });
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(buttons[0]); });
+      expect(screen.getByRole('button', { name: de.srAssign })).toHaveFocus();
+      await act(async () => { fireEvent.click(buttons[1]); });
+      expect(within(screen.getByRole('dialog')).getByRole('status')).toHaveFocus();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('assigns the suggested model without touching the file and says where the file stays', async () => {
     const onImport = vi.fn().mockResolvedValue(undefined);
     wrap(<Harness onImport={onImport} />);
     fireEvent.click(await screen.findByRole('button', { name: 'open' }));
     const assign = await screen.findByRole('button', { name: 'Zuordnen' });
-    // Inside act: the status line is rendered before the zero timeout that moves the focus to it.
     await act(async () => { fireEvent.click(assign); });
     await waitFor(() => expect(calls('resolve_slicer_report')[0][1]).toEqual({ id: '1', action: 'link', modelFileId: '7' }));
     const status = await screen.findByText(/wurde „Box.3mf“ zugeordnet/);

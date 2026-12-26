@@ -212,7 +212,7 @@ describe('ServerFolderPicker', () => {
       const onFinished = vi.fn();
       const { onClose } = await startCopy({ copyImport: { allowed: true, onFinished } });
       vi.mocked(sourceImport.getSourceImportJob).mockResolvedValueOnce(job({ total: 3, done: 1 })).mockResolvedValue(job({
-        state: 'completed', total: 3, done: 3, files: [file('a.3mf', 'imported'), file('b.3mf', 'duplicate'), file('c.stl', 'invalid')],
+        state: 'completed', total: 3, done: 3, files: [file('a.3mf', 'imported'), file('b.3mf', 'duplicate'), { ...file('c.stl', 'invalid'), kind: 'source_changed' }],
       }));
       fireEvent.click(screen.getByRole('button', { name: de.sfpImport }));
       await screen.findByRole('button', { name: de.sfiStop });
@@ -224,7 +224,7 @@ describe('ServerFolderPicker', () => {
       expect(done.parentElement).toHaveTextContent('1 war schon im Katalog und wurde übersprungen.');
       expect(done.parentElement).toHaveTextContent('Die Originale in „Dragons“ sind unverändert.');
       expect(screen.getByText(/1 Datei ließ sich nicht lesen/)).toBeInTheDocument();
-      expect(screen.getByText('c.stl')).toBeInTheDocument();
+      expect(screen.getByText(/c\.stl/)).toHaveTextContent(de.sfiSourceChanged);
       expect(onFinished).toHaveBeenCalledTimes(1);
       const close = footerClose();
       await waitFor(() => expect(close).toHaveFocus());

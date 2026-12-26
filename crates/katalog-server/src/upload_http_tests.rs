@@ -2398,6 +2398,102 @@ fn source_fixture(in_place: bool) -> Fixture {
 }
 
 #[tokio::test]
+async fn source_import_continues_after_removed_and_resized_files() {
+    let f = source_fixture(false);
+    let source = &f.app.config.source_roots[0];
+    for name in ["a.obj", "b.obj", "c.obj"] {
+        std::fs::write(source.join(name), MODEL).unwrap();
+    }
+    // Hold the first sorted file at its database insert, after the walk.
+    let conn = f.app.writer.as_ref().unwrap().conn.clone();
+    let (release, wait) = std::sync::mpsc::channel();
+    let (locked, ready) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _lock = conn.lock().unwrap();
+        locked.send(()).unwrap();
+        wait.recv().unwrap();
+    });
+    ready.recv().unwrap();
+    let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !f.dir.join("models/a.obj").exists() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    std::fs::remove_file(source.join("b.obj")).unwrap();
+    std::fs::write(source.join("c.obj"), b"changed").unwrap();
+    release.send(()).unwrap();
+    holder.join().unwrap();
+
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["state"], "completed", "{result}");
+    assert_eq!(result["done"], 4);
+    assert_eq!(result["total"], 4);
+    let files = result["files"].as_array().unwrap();
+    assert_eq!(files[0]["state"], "imported");
+    for (file, name) in files[1..3].iter().zip(["b.obj", "c.obj"]) {
+        assert_eq!(file["name"], name);
+        assert_eq!(file["state"], "invalid");
+        assert_eq!(file["kind"], "source_changed");
+        assert!(!f.dir.join("models").join(name).exists());
+    }
+    assert_eq!(files[3]["state"], "duplicate");
+}
+
+#[tokio::test]
+async fn source_import_fails_when_the_source_folder_is_left_empty() {
+    let f = source_fixture(false);
+    let source = &f.app.config.source_roots[0];
+    for name in ["a.obj", "b.obj", "c.obj"] {
+        std::fs::write(source.join(name), MODEL).unwrap();
+    }
+    // Hold the first sorted file at its database insert, after the walk.
+    let conn = f.app.writer.as_ref().unwrap().conn.clone();
+    let (release, wait) = std::sync::mpsc::channel();
+    let (locked, ready) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _lock = conn.lock().unwrap();
+        locked.send(()).unwrap();
+        wait.recv().unwrap();
+    });
+    ready.recv().unwrap();
+    let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !f.dir.join("models/a.obj").exists() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    std::fs::remove_file(source.join("b.obj")).unwrap();
+    for name in ["a.obj", "c.obj", "source.obj"] {
+        std::fs::remove_file(source.join(name)).unwrap();
+    }
+    release.send(()).unwrap();
+    holder.join().unwrap();
+
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["state"], "failed", "{result}");
+}
+
+#[tokio::test]
+async fn source_import_reports_an_unreadable_file_without_calling_it_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = source_fixture(false);
+    let locked = f.app.config.source_roots[0].join("locked.obj");
+    std::fs::write(&locked, MODEL).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["state"], "completed", "{result}");
+    assert_eq!(result["files"][0]["state"], "invalid");
+    assert!(result["files"][0]["kind"].is_null(), "{result}");
+    assert_eq!(result["files"][1]["state"], "imported");
+}
+
+#[tokio::test]
 async fn source_import_http_copies_byte_equal_and_imports_in_place() {
     for in_place in [false, true] {
         let f = source_fixture(in_place);

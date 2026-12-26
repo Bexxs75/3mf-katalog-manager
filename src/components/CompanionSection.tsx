@@ -476,7 +476,7 @@ export function CompanionSection({ fileId, variant }: Props) {
           {undoTarget && (
             <>
               {' '}
-              <button type="button" {...lockProps} onClick={() => void restore(undoTarget)}
+              <button type="button" {...lockProps} disabled={lockProps.disabled || busy} onClick={() => void restore(undoTarget)}
                 className="font-semibold text-[var(--accent)] underline cursor-pointer disabled:opacity-50 disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
                 {t('undoButton')}
               </button>

@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../../test/renderWithDiagnostics';
@@ -45,10 +46,7 @@ function show(extra: Partial<React.ComponentProps<typeof WoTeilen>> = {}) {
   return { onApply, again };
 }
 const header = () => screen.getByRole('button', { name: new RegExp(de.splitWhereTitle) });
-/** The panel is open and the reset that follows every answer has run: a click before that would be undone by it. */
 const opened = async () => {
-  // Act first: an answer that arrives inside act has its effects run when act returns.
-  await act(async () => {});
   await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
 };
 
@@ -56,6 +54,23 @@ beforeEach(() => { localStorage.setItem('3mf-katalog-language', 'de'); describe_
 afterEach(() => localStorage.clear());
 
 describe('WoTeilen', () => {
+  it('keeps a click on the first commit before passive effects run', async () => {
+    describe_.mockResolvedValue(tooBig);
+    let clicked = false;
+    const clickFirst = () => {
+      const box = document.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      if (box && !clicked) {
+        clicked = true;
+        box.click();
+      }
+    };
+    await act(async () => {
+      render(<LanguageProvider><Profiler id="choices" onRender={clickFirst}><WoTeilen fileId="7" printer={printer} scope={undefined} onApply={vi.fn()} /></Profiler></LanguageProvider>);
+    });
+    expect(clicked).toBe(true);
+    expect(screen.getAllByRole('checkbox')[0]).not.toBeChecked();
+  });
+
   it('measures while loading and does not block: the header says so and the panel stays closed without a choice', async () => {
     let finish: (r: DescribeModelResult) => void = () => {};
     describe_.mockReturnValue(new Promise(resolve => { finish = resolve; }));

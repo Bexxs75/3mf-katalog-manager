@@ -2365,6 +2365,7 @@ export const de: Translations = {
   sfiDoneCopied: {"one": "{count} Datei kopiert.", "other": "{count} Dateien kopiert."},
   sfiScanSkipped: "Beim Durchsuchen übersprungen: {count}",
   sfiDoneSkipped: {"one": "{count} war schon im Katalog und wurde übersprungen.", "other": "{count} waren schon im Katalog und wurden übersprungen."},
+  sfiSourceChanged: "Die Datei wurde während des Imports entfernt oder geändert.",
   sfiDoneInvalid: {"one": "{count} Datei ließ sich nicht lesen und wurde übersprungen:", "other": "{count} Dateien ließen sich nicht lesen und wurden übersprungen:"},
   sfiDoneKept: "Die Originale in „{name}“ sind unverändert.",
   sfiCancelledTitle: "Abgebrochen.",

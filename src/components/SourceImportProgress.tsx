@@ -88,7 +88,7 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
         <div className="text-small">
           <p>{count(t('sfiDoneInvalid'), invalid.length)}</p>
           <ul className="list-disc pl-5 font-code [overflow-wrap:anywhere]">
-            {invalid.slice(0, MAX_LISTED).map(f => <li key={f.uploadId}>{displayName(f.name)}</li>)}
+            {invalid.slice(0, MAX_LISTED).map(f => <li key={f.uploadId}>{displayName(f.name)}{f.kind === 'source_changed' && <> – {t('sfiSourceChanged')}</>}</li>)}
           </ul>
         </div>
       )}

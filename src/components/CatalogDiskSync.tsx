@@ -36,7 +36,13 @@ function SyncDialog({ scan, error, failedPaths, busy, onClose, onRetry, onApply 
   const [paths, setPaths] = useState<ReadonlySet<string>>(() => initialPaths(scan));
   const [renameIds, setRenameIds] = useState<ReadonlySet<string>>(() => initialRenames(scan));
   const [rootChoices, setRootChoices] = useState<ReadonlyMap<string, RootChoice>>(() => new Map());
-  useEffect(() => { setPaths(initialPaths(scan)); setRenameIds(initialRenames(scan)); setRootChoices(new Map()); }, [scan]);
+  const [previousScan, setPreviousScan] = useState(scan);
+  if (previousScan !== scan) {
+    setPreviousScan(scan);
+    setPaths(initialPaths(scan));
+    setRenameIds(initialRenames(scan));
+    setRootChoices(new Map());
+  }
   const radioGroup = useId();
   const unavailable = scan?.unavailableRoots ?? [];
   const removeRoots = removedRoots(unavailable, rootChoices);
@@ -47,7 +53,6 @@ function SyncDialog({ scan, error, failedPaths, busy, onClose, onRetry, onApply 
   });
   const selectable = !!scan && (scan.newFiles.length > 0 || scan.renamedFiles.length > 0 || scan.duplicateFiles.length > 0);
   const hasMissing = !!scan && (scan.missingFiles.length > 0 || scan.missingFolders.length > 0);
-  // The reset effect runs after the render that drops the scan; do not trust stale ticks until then.
   // Copies can be applied with nothing ticked: that is how the user declines them, and the backend remembers them.
   const canApply = (!!scan && (paths.size + renameIds.size > 0 || scan.duplicateFiles.length > 0)) || (remove && hasMissing) || removeRoots.size > 0;
   // The trash notice can be the only finding; then the all-zero counters would only add noise.

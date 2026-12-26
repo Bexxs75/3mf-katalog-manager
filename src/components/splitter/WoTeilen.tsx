@@ -80,7 +80,12 @@ export function WoTeilen({ fileId, printer, scope, disabled, onApply, currentPla
   const scopeKey = scope?.join(',') ?? 'all';
   const summary: WhereSummary | null = useMemo(() => (state.status === 'ready' ? summarize(state.result, scope) : null), [state, scopeKey]);
   // A new answer or other figures start from "every axis ticked" and "not taken over".
-  useEffect(() => { setUnticked(new Set()); setAppliedKey(null); }, [state, scopeKey]);
+  const [previous, setPrevious] = useState({ state, scopeKey });
+  if (previous.state !== state || previous.scopeKey !== scopeKey) {
+    setPrevious({ state, scopeKey });
+    setUnticked(new Set());
+    setAppliedKey(null);
+  }
 
   const fits = !summary?.fit || summary.fit.fitsAsIs;
   const ticked: AxisSuggestion[] = summary && !fits ? summary.axes.filter(a => !unticked.has(a.axis)) : [];

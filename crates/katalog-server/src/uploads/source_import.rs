@@ -186,7 +186,10 @@ fn copy_file<'a>(
         target.write_all(&buffer[..n]).map_err(io_error)?;
         remaining -= n as u64;
     }
-    if cancelled() || source.read(&mut buffer[..1]).map_err(io_error)? != 0 {
+    if cancelled() {
+        return Err("cancelled".into());
+    }
+    if source.read(&mut buffer[..1]).map_err(io_error)? != 0 {
         return Err(ImportError::coded(ErrorCode::SourceFolderMoved));
     }
     target.sync_all().map_err(io_error)?;
@@ -279,6 +282,21 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
         view.total = walked.files.len();
         view.skipped = walked.skipped;
     }
+    let finish = |record| {
+        {
+            let mut view = job.view.lock().unwrap();
+            view.done += 1;
+            view.files.push(record);
+        }
+        rt.publish(job, false);
+    };
+    let changed = |mut record: FileResult| -> ImportResult<()> {
+        // A missing selection or a replaced root is still a job failure.
+        fs.directory(&source_root).map_err(io_error)?;
+        record.kind = Some("source_changed".into());
+        finish(record);
+        Ok(())
+    };
     for (index, (source_path, size)) in walked.files.into_iter().enumerate() {
         if stopped(app, job) {
             break;
@@ -289,20 +307,47 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
             .ok_or_else(|| ImportError::coded(ErrorCode::SourcePathInvalid))?;
         job.view.lock().unwrap().current = Some(name.into());
         rt.publish(job, false);
-        let source = fs.open_file(&source_path).map_err(io_error)?;
-        if source.metadata().map_err(io_error)?.len() != size {
-            return Err(ImportError::coded(ErrorCode::SourceFolderMoved));
-        }
+        let mut record = FileResult {
+            upload_id: format!("source-{index}"),
+            name: name.into(),
+            state: "invalid".into(),
+            file_id: None,
+            existing_file_id: None,
+            existing_file_name: None,
+            kind: None,
+            models: None,
+            skipped: None,
+        };
+        let source = match fs.open_file(&source_path) {
+            Ok(file) if file.metadata().is_ok_and(|m| m.len() == size) => file,
+            // Present but unreadable: the generic "could not be read", not "removed or changed".
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                fs.directory(&source_root).map_err(io_error)?;
+                finish(record);
+                continue;
+            }
+            _ => {
+                changed(record)?;
+                continue;
+            }
+        };
         let mut copied = if in_place {
             None
         } else {
-            Some(copy_file(
+            match copy_file(
                 &destination,
                 name,
                 source.try_clone().map_err(io_error)?,
                 size,
                 || stopped(app, job),
-            )?)
+            ) {
+                Ok(copy) => Some(copy),
+                Err(e) if e.message == ErrorCode::SourceFolderMoved.as_str() => {
+                    changed(record)?;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
         };
         let path = copied
             .as_ref()
@@ -317,17 +362,10 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
             name,
             app.config.upload.as_ref().unwrap().limits,
         );
-        let mut record = FileResult {
-            upload_id: format!("source-{index}"),
-            name: name.into(),
-            state: "invalid".into(),
-            file_id: None,
-            existing_file_id: None,
-            existing_file_name: None,
-            kind: None,
-            models: None,
-            skipped: None,
-        };
+        if in_place && matches!(&parsed, Err(reason) if reason == "changed") {
+            changed(record)?;
+            continue;
+        }
         if let Ok(new_file) = parsed {
             let parent = path.parent().unwrap();
             let mut database = Database {
@@ -369,12 +407,24 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
                 record.kind = Some(duplicate.kind.clone());
             }
         }
-        {
-            let mut view = job.view.lock().unwrap();
-            view.done += 1;
-            view.files.push(record);
-        }
-        rt.publish(job, false);
+        finish(record);
+    }
+    // An unmounted share leaves an empty mount point behind: that is a failed job, not a finished one.
+    let lost = job
+        .view
+        .lock()
+        .unwrap()
+        .files
+        .iter()
+        .any(|f| f.kind.as_deref() == Some("source_changed"));
+    if lost
+        && !stopped(app, job)
+        && std::fs::read_dir(&source_root)
+            .map_err(io_error)?
+            .next()
+            .is_none()
+    {
+        return Err(ImportError::coded(ErrorCode::SourceFolderMoved));
     }
     Ok(())
 }

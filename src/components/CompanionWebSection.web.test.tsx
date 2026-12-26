@@ -122,13 +122,16 @@ describe('CompanionWebSection', () => {
 
     it('removes without asking, offers undo, and undo restores the same file', async () => {
       manage.allowed = true;
-      api.list.mockResolvedValueOnce([pdf, png]).mockResolvedValueOnce([png]).mockResolvedValue([pdf, png]);
+      let finish!: () => void;
+      const reload = new Promise<void>(resolve => { finish = resolve; });
+      api.list.mockResolvedValueOnce([pdf, png]).mockReturnValueOnce(reload.then(() => [png])).mockResolvedValue([pdf, png]);
       show();
       fireEvent.click(await screen.findByRole('button', { name: /„Anleitung\.pdf“ entfernen/ }));
       await waitFor(() => expect(api.remove).toHaveBeenCalledWith('2'));
       expect(await screen.findByText(/wurde in den Papierkorb gelegt/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Rückgängig' })).toBeDisabled();
+      finish();
       await waitFor(() => expect(screen.queryByText('Anleitung.pdf')).toBeNull());
-      // Undo does nothing while the removal and its reload are still running.
       await waitFor(() => expect(screen.getByRole('button', { name: /Hinzufügen/ })).toBeEnabled());
       fireEvent.click(screen.getByRole('button', { name: 'Rückgängig' }));
       await waitFor(() => expect(api.restore).toHaveBeenCalledWith('2'));
