@@ -21,9 +21,9 @@ import { capturePng, type PreviewCapture } from './previewCapture';
 import type { ConnectorMarker } from '../../lib/connectorPlan';
 import type { FitPlanPart } from '../../lib/fitPlanView';
 import { Icon, type IconName } from '../Icon';
+import { useNumberFormat } from './useFormat';
 
-/** More parts than this are not drawn one by one: every part is a full clipped copy of the model. */import { useNumberFormat } from './useFormat';
-
+/** More parts than this are not drawn one by one: every part is a full clipped copy of the model. */
 export const MAX_PREVIEW_PARTS = 16;
 
 /** Above this many triangles the section outline is left out while dragging, so the plane keeps up with the pointer. */

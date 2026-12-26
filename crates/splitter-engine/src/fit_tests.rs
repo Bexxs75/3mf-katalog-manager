@@ -549,3 +549,16 @@ fn rotated_box_41_executes_planned_faces() {
         &spec,
     );
 }
+
+#[test]
+fn fit_preview_reads_obj() {
+    let dir = TestDir::new("fit-obj");
+    let path = dir.0.join("part.obj");
+    std::fs::write(
+        &path,
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n",
+    )
+    .unwrap();
+    let message = request(&dir, &path, "plan_fit", &printer(), options());
+    assert!(matches!(message, Message::Result { .. }), "{message:?}");
+}

@@ -231,7 +231,11 @@ pub(crate) fn run(
         .is_some_and(|e| e.eq_ignore_ascii_case("3mf"));
     // Connectors work on 3MF parts only, so a fit for them writes 3MF even for an STL source.
     let write_3mf = is_project || args.project_parts;
+    let is_obj = Path::new(&args.input)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("obj"));
     if !is_project
+        && !is_obj
         && !Path::new(&args.input)
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("stl"))
@@ -252,6 +256,9 @@ pub(crate) fn run(
             },
         )
         .map_err(project::invalid)?
+    } else if is_obj {
+        let mesh = crate::ops_mesh::obj_mesh(file, max_bytes)?;
+        Document::from_meshes(&[("Object", &mesh)]).map_err(project::invalid)?
     } else {
         let mesh = mesh_io::read_stl(file, size, &|| cancel.load(Ordering::Relaxed)).map_err(
             |e| match e {

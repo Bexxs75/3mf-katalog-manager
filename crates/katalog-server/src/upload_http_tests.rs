@@ -2485,6 +2485,10 @@ async fn source_import_reports_an_unreadable_file_without_calling_it_removed() {
     let locked = f.app.config.source_roots[0].join("locked.obj");
     std::fs::write(&locked, MODEL).unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // Root reads it anyway; then there is nothing to test.
+    if std::fs::File::open(&locked).is_ok() {
+        return;
+    }
     let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
     let result = wait_result(&f, &start["jobId"]).await;
     assert_eq!(result["state"], "completed", "{result}");

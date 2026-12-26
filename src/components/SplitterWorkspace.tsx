@@ -713,7 +713,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             )}
             <SplitResultPanel bounded={sourcePlanes.current.length > 0 && sourcePlanes.current.every(p => p.region)} onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
               saving={saving} saved={saved} error={saveError && !saveDialog ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} onOpenInSlicer={onOpenInSlicer} />
-            <label className="block text-small">{t('splitSpread')} · <span className="tabular-nums">{resultSpread} mm</span>
+            <label className="block text-small">{t('splitSpread')} · <span className="tabular-nums">{num(resultSpread, 1)} mm</span>
               <input type="range" min={0} max={box ? Math.max(...sizeOf(box)) : 100} step={0.1} value={resultSpread} onChange={e => setResultSpread(Number(e.target.value))} className="block w-full accent-[var(--accent)]" />
             </label>
             <div className="flex flex-wrap gap-2">

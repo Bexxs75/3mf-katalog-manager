@@ -3,7 +3,7 @@ import { useImportLock } from '../hooks/ImportLockContext';
 import { useOpenSplitterArea } from '../hooks/SplitterNavigationContext';
 
 /** Models the splitter can read. */
-export const isSplittableType = (fileType?: string) => !fileType || fileType === '3mf' || fileType === 'stl';
+export const isSplittableType = (fileType?: string) => !fileType || fileType === '3mf' || fileType === 'stl' || fileType === 'obj';
 
 /** "Edit with AI in the splitter" (button and menu entry): exactly one model, one the splitter can read. */
 export const canSplitWithAi = (count: number, fileType?: string) => count === 1 && isSplittableType(fileType);

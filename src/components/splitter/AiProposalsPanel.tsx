@@ -61,10 +61,11 @@ export function proposedPlanes(proposals: AiProposal[]): CutPlane[] {
 const CHAIN_KEYS = new Set(['id', 'after']);
 
 /** A step's values as rows (`planes › 1 › offsetMm: 5`); only numbers and fixed names come from the app. */
-function stepRows(value: unknown, path: string[] = []): [string, string][] {
-  if (Array.isArray(value)) return value.flatMap((v, i) => stepRows(v, [...path, String(i + 1)]));
-  if (value && typeof value === 'object') return Object.entries(value).filter(([k]) => path.length > 0 || !CHAIN_KEYS.has(k)).flatMap(([k, v]) => stepRows(v, [...path, k]));
-  return [[path.join(' › '), String(value)]];
+function stepRows(value: unknown, num: (n: number, digits: number) => string, path: string[] = []): [string, string][] {
+  if (Array.isArray(value)) return value.flatMap((v, i) => stepRows(v, num, [...path, String(i + 1)]));
+  if (value && typeof value === 'object') return Object.entries(value).filter(([k]) => path.length > 0 || !CHAIN_KEYS.has(k)).flatMap(([k, v]) => stepRows(v, num, [...path, k]));
+  // Whole numbers stay as they are: they are ids and counts, which must not get thousands separators.
+  return [[path.join(' › '), typeof value === 'number' && !Number.isInteger(value) ? num(value, 3) : String(value)]];
 }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -120,7 +121,7 @@ function ProposalReview({ review, waiting = false }: { review: AiProposalReview;
       ? t('aiProposalRunGone') : t('aiProposalRunParts').replace('{n}', String(review.runParts))}</p>}
     <p className="m-0 text-caption text-[var(--ink-2)]">{t('aiProposalStep')}</p>
     {review.steps.map((step, i) => <dl key={i} className="m-0 grid max-h-40 grid-cols-[auto_1fr] gap-x-3 overflow-auto text-caption">
-      {stepRows(step).map(([key, value]) => <div key={key} className="contents">
+      {stepRows(step, num).map(([key, value]) => <div key={key} className="contents">
         <dt className="text-[var(--ink-2)]">{key}</dt><dd className="m-0 break-words">{value}</dd>
       </div>)}
     </dl>)}

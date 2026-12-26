@@ -346,6 +346,16 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
                     changed(record)?;
                     continue;
                 }
+                // Network shares answer a read of a deleted file with an error, not with its old content.
+                Err(e)
+                    if e.message == ErrorCode::SourceFolderUnreadable.as_str()
+                        && fs
+                            .open_file(&source_path)
+                            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+                {
+                    changed(record)?;
+                    continue;
+                }
                 Err(e) => return Err(e),
             }
         };
