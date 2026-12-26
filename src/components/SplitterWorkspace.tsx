@@ -154,7 +154,18 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   // "Where to split?": the printer the splitter works with (the first one until the fit tool picks another) and the planes it suggests.
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [fitPrinterId, setFitPrinterId] = useState<string | null>(null);
+  const [planeEdited, setPlaneEdited] = useState(false);
   const [wherePreview, setWherePreview] = useState<PlaneSpec[] | null>(null);
+  const lastSuggestion = useRef<string | null>(null);
+  // Other suggested planes than before are drawn again, even after the straight cut was edited.
+  const showSuggestion = useCallback((planes: PlaneSpec[] | null) => {
+    if (planes) {
+      const key = JSON.stringify(planes);
+      if (lastSuggestion.current !== null && lastSuggestion.current !== key) setPlaneEdited(false);
+      lastSuggestion.current = key;
+    }
+    setWherePreview(planes);
+  }, []);
   // The planes of the AI's open cut proposals: drawn like the user's own until the proposal is settled.
   const [aiPlanes, setAiPlanes] = useState<CutPlane[]>([]);
   const [resultSpread, setResultSpread] = useState(0);
@@ -297,6 +308,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
   /** Every change of the plane settings (form or drag in the preview) can be undone. */
   const changeSettings = useCallback((next: PlaneCutSettings) => {
+    setPlaneEdited(true);
     setSettings(previous => {
       if (previous && previous !== next) {
         const h = history.current;
@@ -350,8 +362,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   // A cut face is sent (and drawn) only for an engine that lists `cut_region`; an older one would ignore it and cut everything.
   const canRegion = engine.status === 'ready' && (engine.info.features ?? []).includes(FEATURE_CUT_REGION);
   const cutPlanes = useMemo(() => (settings && box ? settings.planes.map(p => cutPlaneOf(p, box, canRegion)) : []), [settings, box, canRegion]);
-  // The suggested planes of "Where to split?" are drawn until they are taken over into the plane tool.
-  const wherePlanes = useMemo(() => (wherePreview && box ? wherePreview.map(p => cutPlaneOf(p, box)) : null), [wherePreview, box]);
+  // A late or refreshed suggestion must not override an edited straight cut.
+  const wherePlanes = useMemo(() => (!planeEdited && wherePreview && box ? wherePreview.map(p => cutPlaneOf(p, box)) : null), [planeEdited, wherePreview, box]);
   const takeOverPlanes = (planes: PlaneSpec[]) => {
     if (!settings || !planes.length) return;
     changeSettings({ ...settings, planes, selectedId: planes[0].id });
@@ -569,7 +581,10 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const sidesShown = phase.kind === 'result'
     ? 'parts' in phase.result && sourcePlanes.current.length > 0
     : tool === 'plane' && !plannedView;
-  const onOnly = sidesShown ? setOnly : undefined;
+  const onOnly = sidesShown ? (side: Side) => {
+    if (phase.kind !== 'result') setPlaneEdited(true);
+    setOnly(side);
+  } : undefined;
 
   // A model that cannot be loaded says what happened, why and what to do, instead of loading on.
   const loadFailure = geometry.status === 'failed' ? geometry.error : null;
@@ -676,7 +691,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             disabled={running || !!saving || phase.kind === 'result'} />}
 
           {phase.kind !== 'result' && printers && canDescribe && <WoTeilen fileId={fileId} printer={whereTarget} scope={scope} disabled={running || !!saving || !settings}
-            onPreview={setWherePreview} onApply={takeOverPlanes} currentPlaneIds={settings?.planes.map(p => p.id)} />}
+            onPreview={showSuggestion} onApply={takeOverPlanes} currentPlaneIds={settings?.planes.map(p => p.id)} />}
 
           <div hidden={phase.kind === 'result'}>
             <AiProposalsPanel fileId={fileId} disabled={running || !!saving} onBusy={setOperationBusy} onRun={onAiRun} onResult={acceptResult} onPlanes={setAiPlanes} />
