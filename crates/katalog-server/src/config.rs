@@ -925,18 +925,11 @@ pub fn validate_upload_config(config: &mut Config) -> Result<(), String> {
         .auth_file
         .canonicalize()
         .unwrap_or_else(|_| config.auth_file.clone());
-    let db_dir = parent(&db_location)
-        .canonicalize()
-        .map_err(|_| "DB-Verzeichnis ist nicht zugänglich".to_string())?;
-    let auth_dir = parent(&auth_location)
-        .canonicalize()
-        .map_err(|_| "Auth-Verzeichnis ist nicht zugänglich".to_string())?;
-    let configured_db_dir = parent(&config.db_path)
-        .canonicalize()
-        .map_err(|_| "DB-Verzeichnis ist nicht zugänglich".to_string())?;
-    let configured_auth_dir = parent(&config.auth_file)
-        .canonicalize()
-        .map_err(|_| "Auth-Verzeichnis ist nicht zugänglich".to_string())?;
+    // The first start creates the database folder after this check.
+    let db_dir = resolved(&parent(&db_location))?;
+    let auth_dir = resolved(&parent(&auth_location))?;
+    let configured_db_dir = resolved(&parent(&config.db_path))?;
+    let configured_auth_dir = resolved(&parent(&config.auth_file))?;
     let trash = configured_db_dir.join("trash");
     let mut excluded = vec![
         db_dir,
@@ -1107,9 +1100,11 @@ fn resolved(path: &std::path::Path) -> Result<PathBuf, String> {
             other => normalized.push(other.as_os_str()),
         }
     }
-    if let (Some(parent), Some(name)) = (normalized.parent(), normalized.file_name()) {
-        if let Ok(parent) = parent.canonicalize() {
-            return Ok(parent.join(name));
+    // Resolve symlinks in the part that exists, so overlap checks also hold for missing folders.
+    for existing in normalized.ancestors() {
+        if let Ok(real) = existing.canonicalize() {
+            let rest = normalized.strip_prefix(existing).expect("an ancestor");
+            return Ok(real.join(rest));
         }
     }
     Ok(normalized)
@@ -1312,7 +1307,7 @@ mod tests {
             ])
         };
         let valid = make(&base.join("models/upload"), &models).unwrap();
-        let upload = valid.upload.unwrap();
+        let upload = valid.upload.clone().unwrap();
         assert_eq!(
             upload.dir,
             base.join("models/upload").canonicalize().unwrap()
@@ -1324,6 +1319,19 @@ mod tests {
         assert_eq!(upload.limits.max_vertices, 6_000_000);
         assert_eq!(std::fs::read_dir(&upload.dir).unwrap().count(), 0);
         assert!(make(&base.join("outside"), &models).is_err());
+        // A fresh install has no database folder yet; inside the upload folder it stays refused.
+        let with_db = |db: std::path::PathBuf| {
+            config(&[
+                ("KATALOG_DB", &db.to_string_lossy()),
+                ("KATALOG_AUTH_FILE", &auth),
+                ("KATALOG_ROOTS", &models),
+                ("KATALOG_WRITE", "1"),
+                ("KATALOG_ALLOWED_HOSTS", "localhost:8080"),
+                ("KATALOG_UPLOAD_DIR", &valid.upload.as_ref().unwrap().dir.to_string_lossy()),
+            ])
+        };
+        assert!(with_db(base.join("db/new/deeper/catalog.db")).is_ok());
+        assert!(with_db(base.join("models/upload/new/deeper/catalog.db")).is_err());
         let all = base.to_string_lossy();
         for forbidden in ["db", "db/trash", "auth", "static", ""] {
             assert!(make(&base.join(forbidden), &all).is_err(), "{forbidden}");
