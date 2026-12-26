@@ -679,3 +679,40 @@ fn existing_face_does_not_create_an_unpaired_cap() {
     assert!(part.faces.iter().all(|f| *f == FaceTag::SURFACE));
     assert!(rest.faces.iter().all(|f| *f == FaceTag::SURFACE));
 }
+
+#[test]
+fn a_second_face_at_the_same_height_keeps_the_first_cut_face() {
+    // Two pins and a floating box: the second face cuts off only the box, but overlaps the first cut.
+    let m = splitter_mesh::merge(&[
+        block_with_pins(&[8.0, 32.0]),
+        translated(models::cuboid([10.0; 3]), [13.0, 15.0, 14.0]),
+    ]);
+    let beside = CutRegion {
+        origin: [0.0, 0.0, 10.0],
+        only_enclosed: false,
+        shape: RegionShape::Rect {
+            width: 14.0,
+            height: 14.0,
+            center: [20.0, -18.0],
+            rotation_deg: 0.0,
+        },
+    };
+    let z = z_plane(12.0);
+    let t = cut(&m, &[z, z], &[Some(circle_at(8.0, 8.0)), Some(beside)]);
+    assert_all_closed(&t, &m);
+    let mut cap_area = 0.0;
+    for (_, p) in t.leaves() {
+        for (tri, face) in p.mesh.triangles.iter().zip(&p.faces) {
+            if face.cap_number().is_some() {
+                let [a, b, c] = tri.map(|v| p.mesh.positions[v as usize]);
+                let n = splitter_mesh::math::cross(
+                    splitter_mesh::math::sub(b, a),
+                    splitter_mesh::math::sub(c, a),
+                );
+                cap_area += 0.5 * splitter_mesh::math::dot(n, n).sqrt();
+            }
+        }
+    }
+    // both sides of the first pin's cut, nothing else
+    assert!(rel_close(cap_area, 2.0 * ngon(5.0), 1e-6), "{cap_area}");
+}

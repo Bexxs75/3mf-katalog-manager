@@ -250,6 +250,9 @@ mod split {
             {
                 part = above;
                 c.raw.below
+            } else if !part.faces.contains(&WALL) && !part.faces.contains(&FaceTag::NEW_CAP) {
+                // Nothing new is capped: a prism bottom would only overwrite an earlier cut face.
+                k.boolean(piece, &part, BoolOp::Difference)?
             } else if !part.faces.contains(&WALL)
                 && part.faces.contains(&FaceTag::NEW_CAP)
                 && piece.mesh.triangles.iter().any(|tri| {
@@ -260,7 +263,11 @@ mod split {
                 // A prism bottom on an existing surface can replace its tags.
                 // Keep the plane split's cap footprint and reattach the other features.
                 let remaining = k.boolean(&above, &pr, BoolOp::Difference)?;
-                k.boolean(&c.raw.below, &remaining, BoolOp::Union)?
+                if remaining.is_empty() {
+                    k.boolean(piece, &part, BoolOp::Difference)?
+                } else {
+                    k.boolean(&c.raw.below, &remaining, BoolOp::Union)?
+                }
             } else {
                 let mut cutter = prism(&poly, plane.normal, 0.0, top + margin);
                 // prism emits alternating bottom and top triangles before the walls.
