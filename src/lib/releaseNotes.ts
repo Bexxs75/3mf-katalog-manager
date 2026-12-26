@@ -3,10 +3,16 @@ import { version } from '../../package.json';
 
 export const currentVersion = version;
 export interface ReleaseGroups { new: string[]; improved: string[]; fixed: string[] }
-export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
+export interface ReleaseNote {
+  /** Zero-based entry indices shared by all translations of this release. */
+  desktopOnly?: Partial<Record<keyof ReleaseGroups, number[]>>;
+  date: string;
+  notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups };
+}
 export const releaseNotes: Record<string, ReleaseNote> = {
   "0.21.0": {
     "date": "2026-12-25",
+    "desktopOnly": { "new": [0, 1, 2, 3, 4, 6], "improved": [0], "fixed": [1, 2, 3, 4, 5] },
     "notes": {
       "en": {
         "new": [

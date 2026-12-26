@@ -87,6 +87,7 @@ it('creates a printer from a template: fills name, details and default units', a
   expect(within(listbox).getByRole('group', { name: 'Filament: Creality' })).toBeInTheDocument();
   fireEvent.change(listbox, { target: { value: within(listbox).getByRole('option', { name: 'K2 Plus' }).getAttribute('value') } });
   expect(within(dialog).getByLabelText('Name')).toHaveValue('Creality K2 Plus');
+  expect(dialog).toHaveTextContent('Bauraum X × Y × Z 350 × 350 × 350 mm');
   fireEvent.submit(dialog.querySelector('form')!);
   // One backend step: details and units travel with the printer, nothing is added afterwards.
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('add_printer', {

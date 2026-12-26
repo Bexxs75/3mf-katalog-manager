@@ -2402,6 +2402,10 @@ async fn source_import_http_copies_byte_equal_and_imports_in_place() {
     for in_place in [false, true] {
         let f = source_fixture(in_place);
         let source = f.app.config.source_roots[0].join("source.obj");
+        // A non-UTF-8 name cannot be read by the source directory iterator.
+        use std::os::unix::ffi::OsStrExt;
+        let unreadable = std::ffi::OsStr::from_bytes(b"\xff.obj");
+        std::fs::write(source.with_file_name(unreadable), MODEL).unwrap();
         let response = f
             .invoke("start_source_import", json!({"rootIdx":0,"rel":""}))
             .await;
@@ -2410,6 +2414,7 @@ async fn source_import_http_copies_byte_equal_and_imports_in_place() {
         let result = wait_result(&f, &id).await;
         assert_eq!(result["state"], "completed", "{result}");
         assert_eq!(result["files"][0]["state"], "imported", "{result}");
+        assert_eq!(result["skipped"], 1);
         assert_eq!(std::fs::read(&source).unwrap(), MODEL);
         assert_eq!(source_catalog_count(&f), 1);
         assert_eq!(f.dir.join("models/source.obj").exists(), !in_place);

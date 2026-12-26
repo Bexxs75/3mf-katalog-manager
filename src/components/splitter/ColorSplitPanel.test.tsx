@@ -150,12 +150,18 @@ it('says so when pins were asked for but no face fits them', async () => {
 });
 
 it('names a damaged mesh and how to fix it', async () => {
-  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed })
-    .mockRejectedValueOnce({ message: 'splitterFailed', expected: true, params: ['splitterErrColorMeshOpen'] });
-  show(<ColorSplitPanel {...props()} palette={[]} />);
-  await screen.findByText(de.splitRatingYellow);
-  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
-  expect(await screen.findByRole('alert')).toHaveTextContent(de.splitterErrColorMeshOpen);
+  const original = Element.prototype.scrollIntoView;
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  try {
+    vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed })
+      .mockRejectedValueOnce({ message: 'splitterFailed', expected: true, params: ['splitterErrColorMeshOpen'] });
+    show(<ColorSplitPanel {...props()} palette={[]} />);
+    await screen.findByText(de.splitRatingYellow);
+    fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(de.splitterErrColorMeshOpen);
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+  } finally { Element.prototype.scrollIntoView = original; }
 });
 
 it('offers printable colour parts first where the engine has them, with depth, wall and the multi-colour alternative', async () => {
@@ -414,4 +420,13 @@ it('counts colour areas in the singular and the plural', async () => {
   await screen.findAllByText(/Filament 1/);
   expect(document.body.textContent).toMatch(/12 mm² · 1 Farbfläche(?!n)/);
   expect(document.body.textContent).toMatch(/24 mm² · 4 Farbflächen/);
+});
+
+it('distinguishes extra filament from saved time', async () => {
+  const object = analyzed.objects[0];
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: { objects: [
+    { ...object, savings: { ...object.savings, savedFilamentGrams: -3 } },
+  ] } });
+  open();
+  expect(await screen.findByText(/9,0 min weniger · 3,0 g Filament mehr/)).toBeInTheDocument();
 });

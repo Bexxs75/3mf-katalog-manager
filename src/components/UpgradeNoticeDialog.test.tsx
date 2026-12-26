@@ -39,6 +39,16 @@ const renderDialog = (props: { wait?: boolean; onSettled?: () => void } = {}) =>
 beforeEach(() => { localStorage.setItem('3mf-katalog-language', 'de'); vi.mocked(invoke).mockReset(); });
 
 describe('UpgradeNoticeDialog', () => {
+  it('shows ordinary Windows paths for the folder and both files', async () => {
+    const folder = String.raw`\\?\C:\copies`;
+    answer({ ...base, folder, backup: { ...base.backup, path: folder + '\\copy.db' }, catalogFile: String.raw`\\?\UNC\server\share\catalog.db` });
+    renderDialog();
+    const dialog = await screen.findByRole('dialog', { name: de.rwTitle });
+    expect(dialog).not.toHaveTextContent('\\\\?\\');
+    expect(dialog).toHaveTextContent(String.raw`C:\copies\copy.db`);
+    expect(dialog).toHaveTextContent(String.raw`\\server\share\catalog.db`);
+  });
+
   it('after an update names versions, the copy, the folder and the steps back', async () => {
     answer(base);
     renderDialog();

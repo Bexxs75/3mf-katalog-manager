@@ -61,11 +61,13 @@ export function useSplitOperation(fileId: string, onBusy: (busy: boolean) => voi
 
 export function OperationStatus({ busy, progress, error }: { busy: boolean; progress: SplitProgress | null; error: AppError | null }) {
   const t = useT();
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (error) alert.current?.scrollIntoView?.({ block: 'nearest' }); }, [error]);
   const percent = progress?.total ? Math.max(0, Math.min(100, Math.round(progress.done / progress.total * 100))) : undefined;
   return <>
     {busy && <div role="status" className="space-y-1 text-small"><p>{t('splitRunning')}{percent !== undefined && ` · ${percent} %`}</p>
       <progress className="w-full" max={100} value={percent} aria-label={t('splitProgressLabel')} /></div>}
-    {error && <p role="alert" className="text-small text-[var(--crit)] break-words"><SplitErrorText error={error} /></p>}
+    {error && <p ref={alert} role="alert" className="text-small text-[var(--crit)] break-words"><SplitErrorText error={error} /></p>}
   </>;
 }
 

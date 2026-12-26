@@ -1,3 +1,4 @@
+import { useLanguage } from '../../i18n/LanguageContext';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 /** Reads typed text as a number. Point and comma both count as the decimal separator; half-typed text ("-", "1.", "") gives `null`. */
@@ -9,7 +10,7 @@ export function parseDecimal(text: string): number | null {
 }
 
 /** How a value is shown once the field is left. */
-export const formatDecimal = (value: number) => String(value);
+const formatDecimal = (value: number, language: string) => language === 'en' ? String(value) : String(value).replace('.', ',');
 
 interface Props {
   id: string;
@@ -27,7 +28,8 @@ interface Props {
  * normalised value is shown after the field was left or Enter was pressed, or when something else changed the value.
  */
 export function DecimalField({ id, value, onValue, className, describedBy, disabled }: Props) {
-  const [draft, setDraft] = useState(() => formatDecimal(value));
+  const { language } = useLanguage();
+  const [draft, setDraft] = useState(() => formatDecimal(value, language));
 
   // Bumped when the field is left, so the draft is replaced by the (possibly clamped) value after the parent has rendered it.
   const [settled, setSettled] = useState(0);
@@ -44,9 +46,9 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
   // Any other change (handle drag, button, other plane) shows up at once, even while the field still has the focus.
   useLayoutEffect(() => {
     if (ownChange.current) ownChange.current = false;
-    else setDraft(formatDecimal(value));
-  }, [value]);
-  useLayoutEffect(() => { if (settled > 0) setDraft(formatDecimal(value)); }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
+    else setDraft(formatDecimal(value, language));
+  }, [value, language]);
+  useLayoutEffect(() => { if (settled > 0) setDraft(formatDecimal(value, language)); }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const settle = () => { setSettled(n => n + 1); };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

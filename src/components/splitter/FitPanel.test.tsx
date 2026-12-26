@@ -13,7 +13,7 @@ const printer = { id: '91', name: 'Round', bedShape: 'circle', bedXMm: 220, bedY
 const open = () => { const p = props(); show(<FitPanel {...p} />); return p; };
 
 it('loads catalog printers, displays bed details and plans numbered faces with printerId', async () => {
-  vi.mocked(invoke).mockResolvedValueOnce([printer]).mockResolvedValueOnce({ sessionId: null, files: [], result: fit }).mockResolvedValueOnce({ sessionId: 'fit', files: source.files, result: { ...fit, files: source.connectorParts } });
+  vi.mocked(invoke).mockResolvedValueOnce([{ ...printer, id: '0', name: 'Empty', bedZMm: null }, printer]).mockResolvedValueOnce({ sessionId: null, files: [], result: fit }).mockResolvedValueOnce({ sessionId: 'fit', files: source.files, result: { ...fit, files: source.connectorParts } });
   const p = open();
   await screen.findByText('Round', { selector: 'option' });
   expect(invoke).toHaveBeenCalledWith('list_printers');

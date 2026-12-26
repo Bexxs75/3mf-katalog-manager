@@ -175,3 +175,10 @@ it('does not restore without file management permission and stops when it is los
   await expect(restoreFilesWeb(['1'])).rejects.toMatchObject({ expected: true });
   expect(calls).toHaveLength(0);
 });
+
+it('explains an occupied folder name without a generic refresh warning', async () => {
+  respond = () => Response.json({ kind: 'folder_exists' }, { status: 409 });
+  await expect(fileOp('create_folder', { parentId: '1', name: 'A' })).rejects.toMatchObject({
+    plain: true, message: expect.stringContaining('Ordner oder eine Datei'),
+  });
+});

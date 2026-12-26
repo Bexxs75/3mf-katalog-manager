@@ -144,6 +144,14 @@ describe('note when the colour fill paints the whole object', () => {
     expect(store.wholeObjectNote).toBe(false);
   });
 
+  it('recognises a whole body in a mesh with two disconnected bodies', () => {
+    const store = quadStore();
+    store.mesh = buildPaintMesh([quad, { ...quad, position: quad.position.map(v => v + 20) }], [], { targetEdgeMm: 100 });
+    store.set({ mode: 'bucket' });
+    store.fill([2, 0, 2], 0, [0, -1, 0]);
+    expect(store.wholeObjectNote).toBe(true);
+  });
+
   it('stays quiet when the fill only covers part of the model', () => {
     const store = quadStore();
     store.mesh!.colors[1] = 3; // the second triangle already has another colour

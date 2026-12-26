@@ -82,9 +82,11 @@ export function useBundleSelection(bundleId: string, members: PanelMember[], cur
     mark: (id: string) => slicerMenu && selected.has(id) && (
       <span aria-hidden="true" className="inline-flex rounded-full p-0.5 bg-[var(--accent)] text-[var(--accent-ink)]"><Icon name="check" size={14} /></span>
     ),
-    action: slicerMenu && ids.length > 0 && (
-      <button type="button" className="self-start my-1 px-2.5 py-1 rounded-[5px] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
-        onClick={() => onOpenInSlicer(ids)}>{label(ids.length)}</button>
+    action: slicerMenu && (
+      <div className="min-h-10 flex items-center">
+        {ids.length > 0 && <button type="button" className="px-2.5 py-1 rounded-[5px] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
+          onClick={() => onOpenInSlicer(ids)}>{label(ids.length)}</button>}
+      </div>
     ),
     menu: slicerMenu && menu && targets.length > 0 && (
       <CatalogSurfaceMenu x={menu.x} y={menu.y} label={t('bundleMemberMenu')} onClose={() => setMenu(null)}

@@ -328,6 +328,11 @@ async fn folder_commands_and_backups_before_removal() {
             .await,
     )
     .await;
+    let duplicate = f
+        .invoke("create_folder", json!({"parentId":parent,"name":"A"}))
+        .await;
+    assert_eq!(duplicate.status(), 409);
+    assert_eq!(value(duplicate).await["kind"], "folder_exists");
     assert_eq!(
         f.invoke("rename_folder", json!({"folderId":a,"name":"B"}))
             .await

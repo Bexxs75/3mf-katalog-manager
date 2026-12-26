@@ -607,6 +607,25 @@ fn splitter_source_is_authorized_like_a_drop_and_keeps_its_own_label() {
 }
 
 #[test]
+fn slicer_report_requires_a_drop_grant_and_keeps_its_label() {
+    let fixture = Fixture::new();
+    let paths = vec![fixture.stl(1)];
+    let service = ImportJobs::default();
+    let source = ImportSource::SlicerReport;
+    assert!(service
+        .authorize_models(source, &paths, false, &[])
+        .is_err());
+    service.observe_drop(&paths);
+    assert_eq!(
+        service
+            .authorize_models(source, &paths, false, &[])
+            .unwrap(),
+        source
+    );
+    assert_eq!(serde_json::to_string(&source).unwrap(), "\"slicerReport\"");
+}
+
+#[test]
 fn folder_contents_rejects_sensitive_roots() {
     let fixture = Fixture::new();
     let service = ImportJobs::default();

@@ -59,6 +59,7 @@ export function useFileImport(args: UseFileImportArgs) {
     try { sessionStorage.setItem(storageKey, JSON.stringify(remembered)); } catch { /* Storage may be unavailable. Events still work. */ }
     if (mounted.current) update(v => v + 1);
   }, []);
+  const reportTarget = useRef<string | undefined>(undefined);
   const receiveProgress = useCallback((progress: ImportProgress) => {
     if (!mounted.current) return;
     if (completed.current.has(progress.jobId)) return;
@@ -70,7 +71,7 @@ export function useFileImport(args: UseFileImportArgs) {
     if (!mounted.current || completed.current.has(value.jobId)) return;
     completed.current.add(value.jobId);
     const job = jobs.current.get(value.jobId);
-    lastMeta.current = { ...job?.meta, jobId: value.jobId, source: value.source };
+    lastMeta.current = { ...job?.meta, jobId: value.jobId, source: value.source, ...(value.source === 'slicerReport' ? { targetName: reportTarget.current } : {}) };
     setLastJob({ meta: lastMeta.current, progress: { ...(job?.progress ?? initialProgress(value.jobId)), state: value.state, counts: value.counts, scanComplete: value.scanComplete, archivesSkipped: value.archivesSkipped, inFlight: 0 } });
     jobs.current.delete(value.jobId); setResult(value); persist();
     // Failed or cancelled jobs can still have imported models and their tags.
@@ -134,7 +135,7 @@ export function useFileImport(args: UseFileImportArgs) {
     let saved: ImportJobMeta[] = [];
     try {
       const parsed: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]');
-      if (Array.isArray(parsed)) saved = parsed.filter(m => m && typeof m.jobId === 'string' && ['files','folder','folderContents','dropped','splitter','archive','setupAdopt'].includes(m.source));
+      if (Array.isArray(parsed)) saved = parsed.filter(m => m && typeof m.jobId === 'string' && ['files','folder','folderContents','dropped','splitter','slicerReport','archive','setupAdopt'].includes(m.source));
     } catch { /* Ignore stale session data. */ }
     for (const meta of saved) {
       if (!jobs.current.has(meta.jobId) && !completed.current.has(meta.jobId)) jobs.current.set(meta.jobId, {meta, progress: initialProgress(meta.jobId)});
@@ -194,8 +195,11 @@ export function useFileImport(args: UseFileImportArgs) {
     // A file the system opened: the same job as a dropped file, vouched for by the backend through its id.
     importExternal: (sourceId: string) => track(addExternalToCatalog(sourceId, args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId), {source: 'dropped', targetName: args.catalogBaseDir ? args.targetName ?? args.catalogBaseDir : undefined}),
     // A file named by a slicer report (it moves the file). The job events refresh the lists and show progress.
-    importReport: (reportId: string, reportedPath: string, modelId: string) =>
-      api.importSlicerReport(reportId, reportedPath, modelId, args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId),
+    importReport: (reportId: string, reportedPath: string, modelId: string) => {
+      // The command returns only when the job is done, so the row's folder name is noted beforehand.
+      reportTarget.current = args.catalogBaseDir ? args.targetName ?? args.catalogBaseDir : undefined;
+      return api.importSlicerReport(reportId, reportedPath, modelId, args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId);
+    },
     importFolder: () => track(api.startImport('folder'), {source: 'folder'}),
     // Start errors reach the caller (the source folder dialog shows them); progress problems go to `error`.
     importSourceFiles: async (paths: string[]) => {

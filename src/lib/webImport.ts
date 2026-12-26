@@ -19,7 +19,7 @@ const REASON_KEYS: Record<string, UploadTextKey> = {
 export const reasonKey = (kind: string | null | undefined): UploadTextKey | null => (kind && REASON_KEYS[kind]) || null;
 export interface WebUpload { uploadId: string; name: string; size: number; time: number; state: 'uploaded' | 'duplicate' | 'invalid' | 'imported'; result: unknown; archive?: boolean }
 export interface WebImportFile { uploadId: string; name: string; state: string; fileId: string | null; existingFileId: string | null; existingFileName?: string | null; kind: string | null; models?: number; skipped?: number }
-export interface WebImportJob { jobId: string; state: string; current: string | null; total: number; done: number; files: WebImportFile[]; kind: string | null; source?: boolean }
+export interface WebImportJob { jobId: string; state: string; current: string | null; total: number; done: number; files: WebImportFile[]; kind: string | null; source?: boolean; skipped?: number }
 export interface UploadRow { id: number; uploadId?: string; name: string; percent: number; state: 'queued' | 'uploading' | 'retrying' | 'uploaded' | 'cancelled' | 'error'; error?: UploadTextKey }
 interface View { queue: UploadRow[]; uploads: WebUpload[]; jobs: WebImportJob[]; connection: 'connecting' | 'connected' | 'disconnected'; error: UploadTextKey | null; busy: boolean; result: WebImportJob | null }
 interface Failure { status?: number; kind?: string; code?: string; message?: string; retryAfter?: string | null }

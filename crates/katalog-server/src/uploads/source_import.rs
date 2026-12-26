@@ -62,6 +62,7 @@ pub(super) async fn start(app: Arc<App>, session: Session, args: Value) -> Respo
             state: "queued".into(),
             current: None,
             total: 0,
+            skipped: 0,
             done: 0,
             files: Vec::new(),
             kind: None,
@@ -276,6 +277,7 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
         let mut view = job.view.lock().unwrap();
         view.state = "importing".into();
         view.total = walked.files.len();
+        view.skipped = walked.skipped;
     }
     for (index, (source_path, size)) in walked.files.into_iter().enumerate() {
         if stopped(app, job) {

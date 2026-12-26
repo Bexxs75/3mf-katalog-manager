@@ -1,3 +1,4 @@
+import { stripVerbatimPrefix } from '../lib/displayName';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLanguage, useT } from '../i18n/LanguageContext';
 import { formatBytes } from '../i18n/format';
@@ -82,7 +83,8 @@ export function UpgradeNoticeDialog({ wait = false, onSettled }: { wait?: boolea
       ? t('rwSchemaUnchanged').replace('{schema}', String(n.toSchema))
       : <>{n.fromSchema}{arrow}{sr}{n.toSchema}</>;
   const modified = n.backup ? formatModified(n.backup.modified, language) : null;
-  const folder = n.container ? t('rwInContainer').replace('{path}', n.folder) : n.folder;
+  const path = stripVerbatimPrefix(n.folder);
+  const folder = n.container ? t('rwInContainer').replace('{path}', path) : path;
   const install = n.fromVersion
     ? (n.previousReleaseUrl ? t('rwStepInstallKnown') : t('rwStepInstallKnownNoLink')).replace('{version}', n.fromVersion)
     : t('rwStepInstallUnknown');
@@ -113,7 +115,7 @@ export function UpgradeNoticeDialog({ wait = false, onSettled }: { wait?: boolea
           <ol className="list-decimal pl-5 space-y-1">
             <li>{t('rwStepClose')}</li>
             <li>{install}</li>
-            <li>{n.backup && withCode(t('rwStepCopy'), { backup: n.backup.path, catalog: n.catalogFile })}</li>
+            <li>{n.backup && withCode(t('rwStepCopy'), { backup: stripVerbatimPrefix(n.backup.path), catalog: stripVerbatimPrefix(n.catalogFile) })}</li>
           </ol>
         </section>}
       <div role="note" className="p-3 border border-[var(--warn)] rounded">

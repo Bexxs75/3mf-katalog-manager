@@ -276,11 +276,13 @@ describe('BundlePanel member menu', () => {
     expect(onOpenInSlicer).toHaveBeenLastCalledWith(['c']);
     fireEvent.click(a, { metaKey: true });
     expect(a).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByText('Auswahl im Slicer öffnen (1)')).toBeInTheDocument();
+    const slot = screen.getByText('Auswahl im Slicer öffnen (1)').parentElement;
+    expect(slot).toHaveClass('min-h-10');
     fireEvent.click(b);
     expect(onOpenMember).toHaveBeenCalledExactlyOnceWith('b');
     expect(b).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByText(/Auswahl im Slicer öffnen/)).toBeNull();
+    expect(slot).toBeInTheDocument();
   });
 
   it('offers "Open in slicer" for the right-clicked member and opens only that one', () => {

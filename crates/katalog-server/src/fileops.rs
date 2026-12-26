@@ -3,7 +3,7 @@
 use super::*;
 use crate::fileops_safety::DestructiveKind;
 use crate::fileops_startup::{DbAdapter, ServerLedger};
-use katalog_core::fsops::{self, FileOps, FolderTrashSnapshot, TrashSnapshot};
+use katalog_core::fsops::{self, FileOps, FolderTrashSnapshot, FsDatabase, TrashSnapshot};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 #[path = "disk_start_sync.rs"]
@@ -612,7 +612,15 @@ fn execute(
         Command::Create(parent, name) => ops
             .create_folder(Some(parent), &name)
             .map(|id| json!(id.to_string()))
-            .map_err(core_error),
+            .map_err(|error| {
+                if matches!(error, fsops::Error::Conflict)
+                    && create_target_exists(ops, parent, &name).unwrap_or(false)
+                {
+                    err(409, "folder_exists")
+                } else {
+                    core_error(error)
+                }
+            }),
         Command::RenameFolder(id, name) => unit(ops.rename_folder(id, &name)),
         Command::MoveFolder(id, parent) => unit(ops.move_folder(id, parent)),
         Command::RemoveFolder(id, _) => {
@@ -824,6 +832,25 @@ fn reserve_folder_trash(app: &App, count: usize, now: u64) -> Result<(), Box<Res
         .reserve_folder(count, now)
         .map_err(budget_error)
 }
+// A stale catalog row can cause the same conflict as an occupied name. Check
+// the actual entry through the same confined directory handles as create_folder.
+fn create_target_exists(ops: &mut Ops, parent: i64, name: &str) -> fsops::Result<bool> {
+    let name = fsops::validate_name(name)?;
+    let folder: String = ops.db.with_conn(|conn| {
+        Ok(
+            conn.query_row("SELECT path FROM folders WHERE id=?1", [parent], |r| {
+                r.get(0)
+            })?,
+        )
+    })?;
+    let path = std::path::Path::new(&folder).join(name);
+    let target = ops.context.resolve(
+        path.to_str().ok_or(fsops::Error::PathUnresolvable)?,
+        fsops::Access::Directory,
+    )?;
+    Ok(target.parent.entry_identity(&target.name).is_ok())
+}
+
 pub(super) fn folder_ids(app: &App, id: i64) -> Result<Vec<i64>, Box<Response>> {
     let conn = app
         .writer

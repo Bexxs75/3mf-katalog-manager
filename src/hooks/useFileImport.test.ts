@@ -317,3 +317,10 @@ it('ignores self drops until the native drag has ended', async () => {
   await act(async () => events.handlers.drop({payload:{type:'drop', paths:['/tmp/external.stl'],position:{x:0,y:0}}}));
   expect(invoke).toHaveBeenCalledWith('start_dropped_import', expect.anything());
 });
+
+it('names the folder a slicer report file was moved to', async () => {
+  const { result } = setup();
+  await act(async () => { await result.current.importReport('r1', '/out/a.3mf', 'm1'); });
+  await act(async () => events.handlers['import://finished']({ payload: { ...finished(), source: 'slicerReport' } }));
+  expect(result.current.meta?.targetName).toBe('/base');
+});

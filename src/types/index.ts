@@ -685,7 +685,7 @@ export interface ConfirmResult {
   failed: number;
 }
 
-export type ImportSource = 'files' | 'folder' | 'folderContents' | 'dropped' | 'splitter' | 'setupAdopt' | 'archive';
+export type ImportSource = 'files' | 'folder' | 'folderContents' | 'dropped' | 'splitter' | 'slicerReport' | 'setupAdopt' | 'archive';
 export type ImportState = 'queued' | 'scanning' | 'importing' | 'placing' | 'cancelling' | 'cancelled' | 'finished' | 'failed';
 export interface ImportCounts {
   imported: number;

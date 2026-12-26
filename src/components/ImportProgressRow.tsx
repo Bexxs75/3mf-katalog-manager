@@ -32,7 +32,7 @@ export function ImportProgressRow({ progress: p, meta, result, queued, onCancel,
   const counts = result ? countsWithArchiveModels(result.counts, result.groups) : p.counts;
   // Models imported but not moved to the target folder are still in the catalog.
   const importedTotal = counts.imported + counts.importedNotPlaced;
-  const source = t(meta.source === 'folderContents' ? 'impFolderContents' : meta.source === 'files' ? 'impFiles' : meta.source === 'dropped' ? 'impDropped' : meta.source === 'splitter' ? 'impSplitter' : meta.source === 'archive' ? 'impArchive' : 'impFolder');
+  const source = t(meta.source === 'folderContents' ? 'impFolderContents' : meta.source === 'files' ? 'impFiles' : meta.source === 'dropped' ? 'impDropped' : meta.source === 'splitter' ? 'impSplitter' : meta.source === 'slicerReport' ? 'impSlicerReport' : meta.source === 'archive' ? 'impArchive' : 'impFolder');
   const target = meta.targetName ? t('impTarget').replace('{name}', displayName(meta.targetName)) : t('impStay');
   // Skipped or unplaced files must not look like plain success; the chip text changes too so colour is not the only cue.
   const withIssues = state === 'finished' && (counts.skipped > 0 || counts.importedNotPlaced > 0);

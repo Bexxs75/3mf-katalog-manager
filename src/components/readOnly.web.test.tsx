@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.hoisted(() => vi.stubEnv('VITE_TARGET', 'web'));
 vi.mock('../lib/transport', () => ({ invoke: vi.fn().mockResolvedValue([]) }));
+import { WhatsNewDialog } from './WhatsNewDialog';
+import { releaseNotes } from '../lib/releaseNotes';
 import { ContextMenu } from './ContextMenu';
 import { ViewerErrorCard } from './ViewerErrorCard';
 import { KeyboardTipsDialog, EmptyCatalogTips } from './KeyboardTipsDialog';
@@ -60,4 +62,21 @@ it('opens confirmed web file actions only with fileOps capability', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb' }));
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(invoke).not.toHaveBeenCalled(); expect(action).not.toHaveBeenCalled();
+});
+
+it('keeps the empty catalog neutral when writing is enabled without uploads', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ authenticated: true, writable: true, uploadable: false, csrfToken: 'csrf' })));
+  await login('test');
+  render(<LanguageProviderWithDiagnostics><EmptyCatalogTips onOpenTips={vi.fn()} /></LanguageProviderWithDiagnostics>);
+  expect(screen.getByText(de.webEmptyCatalogWritable)).toBeInTheDocument();
+  expect(screen.queryByText(de.webReadOnly)).toBeNull();
+  expect(screen.queryByText(de.webEmptyCatalogUpload)).toBeNull();
+});
+
+it.each(['de', 'en', 'es', 'fr'] as const)('shows web news without desktop splitter entries in %s', language => {
+  localStorage.setItem('3mf-katalog-language', language);
+  render(<LanguageProviderWithDiagnostics><WhatsNewDialog versions={['0.21.0']} onClose={vi.fn()} /></LanguageProviderWithDiagnostics>);
+  const notes = releaseNotes['0.21.0'].notes[language]!;
+  expect(screen.getByText(notes.new[7])).toBeInTheDocument();
+  for (const text of [...notes.new.slice(0, 5), notes.improved[0], notes.fixed[2]]) expect(screen.queryByText(text)).toBeNull();
 });

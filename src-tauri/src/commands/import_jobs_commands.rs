@@ -53,12 +53,19 @@ pub(crate) fn submit_models(
     submit_models_confined(app, source, paths, target, allow_picker, Vec::new())
 }
 
+fn is_drop_source(source: ImportSource) -> bool {
+    matches!(
+        source,
+        ImportSource::Dropped | ImportSource::Splitter | ImportSource::SlicerReport
+    )
+}
+
 /// Whether the import resolves a target folder and moves the models into it. Files and
 /// folder contents always do. A drop only does when the caller named a folder; without
 /// one it is catalogued in place, as before.
 pub(crate) fn places_into_target(source: ImportSource, target: Option<&str>) -> bool {
     matches!(source, ImportSource::Files | ImportSource::FolderContents)
-        || (matches!(source, ImportSource::Dropped | ImportSource::Splitter) && target.is_some())
+        || (is_drop_source(source) && target.is_some())
 }
 /// Target folder id, whether the models are moved into it, and whether the target is
 /// unusable (not a catalog folder). A drop's target is never replaced by the catalog
@@ -69,7 +76,7 @@ fn resolve_target(
     base: Option<&str>,
     folders: &[db::models::FolderRecord],
 ) -> (Option<String>, bool, bool) {
-    let dropped = matches!(source, ImportSource::Dropped | ImportSource::Splitter);
+    let dropped = is_drop_source(source);
     let placement = base.is_some() || dropped;
     let target = target.or_else(|| {
         folders
@@ -476,6 +483,8 @@ mod drop_target_tests {
     fn a_drop_without_target_is_not_placed() {
         assert!(!places_into_target(ImportSource::Dropped, None));
         assert!(places_into_target(ImportSource::Dropped, Some("1")));
+        assert!(!places_into_target(ImportSource::SlicerReport, None));
+        assert!(places_into_target(ImportSource::SlicerReport, Some("1")));
         assert!(places_into_target(ImportSource::Files, None));
         assert!(!places_into_target(ImportSource::Folder, Some("1")));
     }

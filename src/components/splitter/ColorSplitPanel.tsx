@@ -119,6 +119,20 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const t = useT();
   const count = useFormatCount();
   const num = useNumberFormat();
+  const savingsText = (s: NonNullable<AnalyzeColorsResult['objects'][number]['savings']>) => {
+    const changes = s.before.changes - s.after.changes;
+    const minutes = s.savedTimeSeconds / 60;
+    const grams = s.savedFilamentGrams;
+    if (Math.min(changes, minutes, grams) >= 0) {
+      return t('splitSavings').replace('{0}', String(changes)).replace('{1}', num(minutes, 1, true)).replace('{2}', num(grams, 1, true)).replace('{3}', String(s.plates));
+    }
+    const delta = (value: number, unit: string, digits: number, less: 'splitLess' | 'splitFewer' = 'splitLess') => {
+      const amount = unit.replace('{0}', num(Math.abs(value), digits, true));
+      return value === 0 ? amount : t(value < 0 ? 'splitMore' : less).replace('{0}', amount);
+    };
+    return t('splitDifference').replace('{0}', delta(changes, t('splitDeltaChanges'), 0, 'splitFewer'))
+      .replace('{1}', delta(minutes, t('splitDeltaMinutes'), 1)).replace('{2}', delta(grams, t('splitDeltaGrams'), 1)).replace('{3}', String(s.plates));
+  };
   const id = useId();
   const operation = useSplitOperation(fileId, onBusy);
   const [analysis, setAnalysis] = useState<AnalyzeColorsResult | null>(null);
@@ -253,7 +267,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
             </button>
           </li>;
         })}</ul>
-        {object.savings && <p className="text-caption tabular-nums">{t('splitSavings').replace('{0}', String(object.savings.before.changes - object.savings.after.changes)).replace('{1}', num(object.savings.savedTimeSeconds / 60, 1, true)).replace('{2}', num(object.savings.savedFilamentGrams, 1, true)).replace('{3}', String(object.savings.plates))}</p>}
+        {object.savings && <p className="text-caption tabular-nums">{savingsText(object.savings)}</p>}
       </section>;
     })}
     <form onSubmit={e => { e.preventDefault(); if (painted) void split(); }}>

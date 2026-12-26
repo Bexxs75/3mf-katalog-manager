@@ -303,7 +303,13 @@ pub async fn import_slicer_report(
                 state.import_jobs.observe_drop(std::slice::from_ref(&path));
                 (path, report, model)
             };
-            let job = submit_models(&app, ImportSource::Dropped, vec![path], folder_id, false)?;
+            let job = submit_models(
+                &app,
+                ImportSource::SlicerReport,
+                vec![path],
+                folder_id,
+                false,
+            )?;
             Ok((share, job, report, model))
         }
     })

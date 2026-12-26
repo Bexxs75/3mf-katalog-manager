@@ -1,4 +1,5 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { LanguageProviderWithDiagnostics } from '../../test/renderWithDiagnostics';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { DecimalField, parseDecimal } from './DecimalField';
@@ -46,7 +47,7 @@ describe('DecimalField', () => {
     expect(input().value).toBe('-17.9');
     expect(calls).toEqual([-1, -17, -17.9]);
     fireEvent.blur(input());
-    expect(input().value).toBe('-17.9');
+    expect(input().value).toBe('-17,9');
   });
 
   it('accepts the point and the comma and keeps two decimals', () => {
@@ -57,7 +58,7 @@ describe('DecimalField', () => {
     type('39,15');
     expect(calls[calls.length - 1]).toBe(39.15);
     fireEvent.blur(input());
-    expect(input().value).toBe('39.15');
+    expect(input().value).toBe('39,15');
   });
 
   it('shows the normalised value after leaving, also when the parent clamped it', () => {
@@ -68,10 +69,23 @@ describe('DecimalField', () => {
     expect(input().value).toBe('0.5');
     type('0');
     fireEvent.blur(input());
-    expect(input().value).toBe('0.1');
+    expect(input().value).toBe('0,1');
     type('abc');
     fireEvent.blur(input());
-    expect(input().value).toBe('0.1');
+    expect(input().value).toBe('0,1');
+  });
+
+  it.each(['de', 'es', 'fr', 'en'])('settles both separators in %s without rounding the value', language => {
+    localStorage.setItem('3mf-katalog-language', language);
+    render(<LanguageProviderWithDiagnostics><Host /></LanguageProviderWithDiagnostics>);
+    for (const text of ['3.125', '3,125']) {
+      type(text);
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      expect(input().value).toBe(language === 'en' ? '3.125' : '3,125');
+      expect(calls[calls.length - 1]).toBe(3.125);
+      fireEvent.blur(input());
+      expect(input().value).toBe(language === 'en' ? '3.125' : '3,125');
+    }
   });
 
   it('takes the value on Enter without submitting the form', () => {
@@ -82,7 +96,7 @@ describe('DecimalField', () => {
     expect(notPrevented).toBe(false);
     expect(submitted).toBe(0);
     expect(calls[calls.length - 1]).toBe(12.5);
-    expect(input().value).toBe('12.5');
+    expect(input().value).toBe('12,5');
     expect(screen.getByRole('button', { name: 'elsewhere' })).toBeInTheDocument();
   });
 });

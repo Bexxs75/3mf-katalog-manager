@@ -5,6 +5,7 @@ import type { Box, CutPlane, Vec3 } from './splitPlanes';
 
 /** One planned part as the preview draws it: the half-spaces of the cuts on its way through the plan. */
 export interface FitPlanPart {
+  objectId: number;
   /** `side` 1 keeps the part in front of the plane normal, -1 behind it. */
   clips: { plane: CutPlane; side: 1 | -1 }[];
   /** Centre of the part, model coordinates; the label sits there. */
@@ -61,7 +62,7 @@ export function fitPlanView(result: FitResult): FitPlanView {
   const left = Math.min(0, ...placements.map(p => p.position?.[0] ?? 0));
   const right = Math.max(0, ...placements.map(p => (p.position?.[0] ?? 0) + p.footprint[0]));
   const plateStride = right - left + PLATE_SPACING_MM;
-  for (const { plan } of result.plans) {
+  for (const { objectId, plan } of result.plans) {
     planes.push(...plan.cuts.map(planeOf));
     for (const part of plan.parts) {
       const clips: FitPlanPart['clips'] = [];
@@ -74,6 +75,7 @@ export function fitPlanView(result: FitResult): FitPlanView {
       }
       const plate = part.placement?.plate ?? 0;
       parts.push({
+        objectId,
         clips: clips.reverse(), anchor: plan.nodes[part.node]?.centroid ?? [0, 0, 0], label: String(parts.length + 1), fits: part.fits,
         tilted: !!part.placement?.tilted, plate, toBed: part.placement ? bedMatrix(part.placement, plate * plateStride) : null,
       });

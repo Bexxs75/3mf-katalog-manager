@@ -3,6 +3,7 @@ import type { CheckMeshResult } from './api/splitter';
 export type MeshVerdictLevel = 'green' | 'yellow' | 'red';
 export interface MeshVerdict {
   level: MeshVerdictLevel;
+  unclean: boolean;
   holes: number;
   openEdges: number;
   looseParts: number;
@@ -21,5 +22,5 @@ export function meshVerdict(result: CheckMeshResult): MeshVerdict | null {
   const looseParts = sum(r => Math.max(0, (r.partCount ?? r.parts.length) - 1));
   const intersections = sum(r => r.self_intersections?.count ?? 0);
   const open = holes > 0 || openEdges > 0 || result.objects.some(o => !o.report.watertight);
-  return { level: open ? 'red' : looseParts > 0 || intersections > 0 ? 'yellow' : 'green', holes, openEdges, looseParts, intersections };
+  return { unclean: open && !holes && !openEdges, level: open ? 'red' : looseParts > 0 || intersections > 0 ? 'yellow' : 'green', holes, openEdges, looseParts, intersections };
 }

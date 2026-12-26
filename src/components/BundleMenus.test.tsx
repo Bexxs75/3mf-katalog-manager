@@ -55,6 +55,7 @@ describe('bundle card context menu', () => {
     expect(screen.getByRole('button', { name: 'Alle 3 zur Warteschlange hinzufügen' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Alle 3 als Favoriten markieren' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: de.bundleEdit })).toHaveFocus();
+    expect(screen.getByRole('button', { name: de.bundleEdit })).toHaveClass('block');
   });
 
   it('offers "Open in slicer" for all members, and only where a slicer can be opened', () => {

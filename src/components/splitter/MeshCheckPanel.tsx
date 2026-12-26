@@ -50,7 +50,7 @@ export function MeshCheckPanel({ fileId, onResult, onBusy, disabled, runSignal =
       {!report.objects.length && <p>{t('splitCheckEmpty')}</p>}
       {verdict && <div className="space-y-2" role="status">
         <p className="flex gap-2 items-start font-semibold"><span aria-hidden="true" className={`mt-1 w-3 h-3 shrink-0 rounded-full border border-current ${dotClass[verdict.level]}`} />
-          <span>{t(verdictKey[verdict.level]).replace('{0}', num(verdict.holes)).replace('{1}', num(verdict.openEdges))}</span></p>
+          <span>{t(verdict.unclean ? 'splitCheckUnclean' : verdictKey[verdict.level]).replace('{0}', num(verdict.holes)).replace('{1}', num(verdict.openEdges))}</span></p>
         {verdict.level !== 'green' && <button type="button" className={catalogActionButton} disabled={disabled || operation.busy} onClick={() => void edit(false)}>{t('splitRepairContinue')}</button>}
       </div>}
       <Advanced label={t('splitCheckDetails')}>

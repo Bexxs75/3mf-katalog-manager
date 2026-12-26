@@ -50,7 +50,7 @@ interface Props {
   autoMove?: boolean;
 }
 
-const ITEM = 'w-full text-left px-3 py-2 text-[length:var(--font-size-title)] text-[var(--ink)] cursor-pointer hover:bg-[var(--panel-2)] disabled:opacity-50';
+const ITEM = 'block w-full text-left px-3 py-2 text-[length:var(--font-size-title)] text-[var(--ink)] cursor-pointer hover:bg-[var(--panel-2)] disabled:opacity-50';
 
 /** Menu of a bundle card: every action works on all living members, and the text says how many. */
 export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueChoice, canDelete, onClose, onEdit, onTogglePrinted, onQueueAll, onToggleFavorite, onDissolve, onOpenInSlicer, onDelete, onMove, moveFileIds, organize, selectionCount, name, autoMove }: Props) {

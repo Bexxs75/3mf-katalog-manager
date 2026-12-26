@@ -134,3 +134,8 @@ describe('print bed', () => {
     expect(round[1][1]).toBeCloseTo(55);
   });
 });
+
+it('uses the selected printer for the preview bed', () => {
+  const bed = { id: '1', name: 'First', bedXMm: 200, bedYMm: 200 };
+  expect(defaultBed([bed, { ...bed, id: '2', name: 'Second' }], '2')?.name).toBe('Second');
+});

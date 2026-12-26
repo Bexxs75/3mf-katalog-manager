@@ -195,6 +195,9 @@ export interface Translations {
   webPhotoTooLarge: string;
   webPhotoFormat: string;
   webReadOnly: string;
+  webFolderExists: string;
+  webUploadDisabled: string;
+  webEmptyCatalogWritable: string;
   webEmptyCatalogUpload: string;
   webUnavailable: string;
   webSessionChecking: string;
@@ -643,6 +646,7 @@ export interface Translations {
   impQueued: string;
   impFiles: string;
   impDropped: string;
+  impSlicerReport: string;
   impSplitter: string;
   impFolder: string;
   impArchive: string;
@@ -2400,6 +2404,7 @@ export interface Translations {
   sfiStopping: string;
   sfiDoneTitle: string;
   sfiDoneCopied: PluralForms;
+  sfiScanSkipped: string;
   sfiDoneSkipped: PluralForms;
   sfiDoneInvalid: PluralForms;
   sfiDoneKept: string;
@@ -3075,6 +3080,13 @@ export interface Translations {
   splitReasonLong: string;
   splitReasonJagged: string;
   splitReasonCrumbs: string;
+  splitMore: string;
+  splitLess: string;
+  splitFewer: string;
+  splitDifference: string;
+  splitDeltaChanges: string;
+  splitDeltaMinutes: string;
+  splitDeltaGrams: string;
   splitSavings: string;
   splitColorSelection: string;
   splitAllColors: string;
@@ -3100,6 +3112,7 @@ export interface Translations {
   splitSavedPartsMenu: string;
   splitCheckGreen: string;
   splitCheckYellow: string;
+  splitCheckUnclean: string;
   splitCheckRed: string;
   splitRepairContinue: string;
   splitCheckDetails: string;

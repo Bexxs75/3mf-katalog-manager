@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { FILAMENT_PALETTE } from '../../lib/filamentColors';
 import type { GeometryColor, ParsedMesh } from '../../lib/parseModelGeometry';
 import {
-  buildPaintMesh, extendPath, paintBrush, paintFill, paintHeightBand, redoChange, roundPoint, strokesFit, undoChange,
+  buildPaintMesh, extendPath, fillRegion, paintBrush, paintFill, paintHeightBand, redoChange, roundPoint, strokesFit, undoChange,
   type PaintChange, type PaintMesh, type PaintMode, type PaintStroke,
 } from '../../lib/paintMesh';
 import type { Vec3 } from '../../lib/splitPlanes';
@@ -304,7 +304,8 @@ export class PaintStore {
     if (!this.fits(stroke)) return;
     const change = paintFill(this.mesh, triangle, color, mode === 'smart' ? { maxEdgeAngleDeg: angleDeg } : { sameColor: true });
     if (change.triangles.length) this.push({ stroke, change });
-    if (mode === 'bucket' && !this.wholeObjectNoted && change.triangles.length === this.mesh.count && this.past.length === 1) {
+    if (mode === 'bucket' && !this.wholeObjectNoted && this.past.length === 1 && change.triangles.length > 0 &&
+        (change.triangles.length === this.mesh.count || change.triangles.length === fillRegion(this.mesh, triangle, { connected: true }).length)) {
       this.wholeObjectNoted = true;
       this.wholeObjectNote = true;
       this.changed();

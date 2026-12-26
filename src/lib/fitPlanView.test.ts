@@ -7,8 +7,8 @@ it('keeps every planned part by the cuts on its way through the plan', () => {
   const plane = { origin: [0, 0, 1], normal: [0, 0, 1] };
   expect(view.planes).toEqual([plane]);
   expect(view.parts).toEqual([
-    { clips: [{ plane, side: -1 }], anchor: [0, 0, 0.5], label: '1', fits: true, tilted: false, plate: 0, toBed: null },
-    { clips: [{ plane, side: 1 }], anchor: [0, 0, 1.5], label: '2', fits: true, tilted: false, plate: 0, toBed: null },
+    { objectId: 42, clips: [{ plane, side: -1 }], anchor: [0, 0, 0.5], label: '1', fits: true, tilted: false, plate: 0, toBed: null },
+    { objectId: 42, clips: [{ plane, side: 1 }], anchor: [0, 0, 1.5], label: '2', fits: true, tilted: false, plate: 0, toBed: null },
   ]);
   // An older engine sent no translation: no bed view.
   expect(view.bedBox).toBeNull();

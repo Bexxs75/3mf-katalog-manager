@@ -54,6 +54,7 @@ export interface FigureView {
 const HOVER_PICK_TRIANGLES = 300_000;
 
 interface Props {
+  printerId?: string | null;
   /** Filled with a function that returns the picture of the 3D view (base64 PNG, at most 512 px) while WebGL runs; `null` otherwise. */
   captureRef?: MutableRefObject<PreviewCapture | null>;
   paint?: PaintView;
@@ -236,7 +237,7 @@ const modelSpan = (box: Box) => Math.max(...sizeOf(box), 1);
  * cap. While the plane form is open the selected plane carries an arrow that can
  * be dragged along its axis, and the preview itself takes the arrow keys.
  */
-export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, showCaps, resultParts, highlighted, paint, figures, markers, fitParts, fitBed, only = null, onOnly, captureRef }: Props) {
+export function SplitPreview({ printerId, meshes, box, viewBox, planes, selected, spread, showCaps, resultParts, highlighted, paint, figures, markers, fitParts, fitBed, only = null, onOnly, captureRef }: Props) {
   const t = useT();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -250,7 +251,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
   const [dark, setDark] = useState(false);
   const sideColours = dark ? SIDE_COLOURS.dark : SIDE_COLOURS.light;
   const editor = usePlaneEditor();
-  const bed = useDefaultBed(!resultParts);
+  const bed = useDefaultBed(!resultParts, printerId);
 
   const fitted = !resultParts && !!fitParts?.length;
   const spec = editor && !resultParts && !fitted && planes.length > 0 && editor.settings.planes.length === planes.length
@@ -714,7 +715,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
           group.matrix.copy(place);
         }
         ctx.geometries.forEach((geometry, i) => {
-          if (!isActive(i)) return;
+          if (!isActive(i) || (figures && figureOf(i) !== part.objectId)) return;
           group.add(new THREE.Mesh(geometry, surface));
           if (part.clips.length) group.add(new THREE.Mesh(geometry, inside));
         });
@@ -1039,7 +1040,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
         'aria-valuetext': t('splitPreviewMoveValue').replace('{0}', axisName).replace('{1}', String(spec.position)), onKeyDown,
         onFocus: () => setFocused(true), onBlur: () => setFocused(false),
       } : { role: 'img', 'aria-label': t('splitPreviewLabel') })} />
-      <div ref={labelsRef} className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true" />
+      <div ref={labelsRef} className="isolate absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true" />
       {noWebGL && <p className="absolute inset-0 m-0 p-4 flex items-center justify-center text-center text-small text-[var(--ink-2)]">{t('splitPreviewNoWebGL')}</p>}
       {!noWebGL && (
         <div role="toolbar" aria-label={t('splitViewToolbar')} aria-orientation="vertical" className="absolute right-3 bottom-3 z-10 flex flex-col items-stretch gap-1">

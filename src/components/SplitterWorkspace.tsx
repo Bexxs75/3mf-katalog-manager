@@ -41,6 +41,7 @@ import { VolumesNotice } from './splitter/VolumesNotice';
 import { FigureScopeContext } from './splitter/FigureScope';
 import { Icon } from './Icon';
 import { WoTeilen, type WhereTarget } from './splitter/WoTeilen';
+import { hasBuildVolume } from '../lib/planeDrag';
 import { listPrinters } from '../lib/api/printers';
 import type { Printer } from '../types';
 
@@ -151,7 +152,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const [highlighted, setHighlighted] = useState<number | null>(null);
   const [connectorMarkers, setConnectorMarkers] = useState<ConnectorMarker[] | null>(null);
   const [fitPreview, setFitPreview] = useState<FitPreview | null>(null);
-  // "Where to split?": the printer the splitter works with (the first one until the fit tool picks another) and the planes it suggests.
+  // "Where to split?": the printer the splitter works with (the first sized one until the fit tool picks another) and the planes it suggests.
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [fitPrinterId, setFitPrinterId] = useState<string | null>(null);
   const [planeEdited, setPlaneEdited] = useState(false);
@@ -263,9 +264,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     return () => { current = false; };
   }, []);
   const whereTarget: WhereTarget | null = useMemo(() => {
-    const printer = printers?.find(p => p.id === fitPrinterId) ?? printers?.[0];
-    const sized = !!printer && [printer.bedXMm, printer.bedYMm, printer.bedZMm].every(v => v !== null && v !== undefined && Number.isFinite(v) && v > 0);
-    return printer && sized ? { id: printer.id, name: printer.name } : null;
+    const printer = printers?.find(p => p.id === fitPrinterId) ?? printers?.find(hasBuildVolume);
+    return printer && hasBuildVolume(printer) ? { id: printer.id, name: printer.name } : null;
   }, [printers, fitPrinterId]);
 
   // A connected AI may read exactly the model this window shows; it is withdrawn when the model changes or the window closes.
@@ -614,13 +614,13 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     : tool === 'paint' && paintStore && geometry.status === 'ready'
       ? <PaintPreview store={paintStore} viewBox={geometry.box} active={!running && !saving} captureRef={previewCapture} />
     : plannedView && geometry.status === 'ready'
-      ? <SplitPreview captureRef={previewCapture} meshes={geometry.meshes} box={onBed && plannedView.bedBox ? plannedView.bedBox : box ?? geometry.box} viewBox={onBed && plannedView.bedBox ? undefined : geometry.box} figures={figureView}
+      ? <SplitPreview printerId={fitPrinterId ?? whereTarget?.id} captureRef={previewCapture} meshes={geometry.meshes} box={onBed && plannedView.bedBox ? plannedView.bedBox : box ?? geometry.box} viewBox={onBed && plannedView.bedBox ? undefined : geometry.box} figures={figureView}
           planes={onBed && plannedView.bedBox ? [] : plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined}
           fitBed={plannedView.bedBox ? { on: onBed, onChange: setFitOnBed, plates: plannedView.plates, plateStride: plannedView.plateStride, outline: tool === 'fit' ? fitPreview?.bed : undefined } : undefined} />
       // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
       : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} captureRef={previewCapture} />
         : geometry.status === 'ready' && settings && box
-          ? <SplitPreview captureRef={previewCapture} meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={aiPlanes.length ? aiPlanes : tool === 'plane' ? (wherePlanes ?? cutPlanes) : []} selected={aiPlanes.length || wherePlanes ? -1 : selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
+          ? <SplitPreview printerId={fitPrinterId ?? whereTarget?.id} captureRef={previewCapture} meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={aiPlanes.length ? aiPlanes : tool === 'plane' ? (wherePlanes ?? cutPlanes) : []} selected={aiPlanes.length || wherePlanes ? -1 : selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
             only={sidesShown ? only : null} onOnly={onOnly}
             paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
               onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />

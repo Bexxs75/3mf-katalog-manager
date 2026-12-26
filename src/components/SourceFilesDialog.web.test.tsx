@@ -50,18 +50,26 @@ describe('SourceFilesDialog in the web build', () => {
 
   it('copies the whole source folder by root index and path, then reloads the catalog', async () => {
     const { onImport, onClose, onImported } = await setup(true);
-    vi.mocked(sourceImport.getSourceImportJob).mockResolvedValue({ jobId: 'j1', state: 'completed', current: null, total: 1, done: 1, kind: null,
+    vi.mocked(sourceImport.getSourceImportJob).mockResolvedValue({ jobId: 'j1', state: 'completed', skipped: 2, current: null, total: 1, done: 1, kind: null,
       files: [{ uploadId: 'source-0', name: 'a.3mf', state: 'imported', fileId: '5', existingFileId: null, kind: null }] });
     fireEvent.click(await screen.findByRole('button', { name: /Importieren \(Kopie\)/ }));
     await waitFor(() => expect(sourceImport.startSourceImport).toHaveBeenCalledWith(1, 'Technik'));
     await advance(700);
     expect(await screen.findByText(de.sfiDoneTitle)).toBeInTheDocument();
+    expect(screen.getByText('Beim Durchsuchen übersprungen: 2')).toBeInTheDocument();
     expect(onImported).toHaveBeenCalledTimes(1);
     expect(onImport).not.toHaveBeenCalled();
     const close = screen.getByRole('button', { name: de.sfpClose });
     await waitFor(() => expect(close).toHaveFocus());
     fireEvent.click(close);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('explains a missing upload directory', async () => {
+    await setup(true);
+    vi.mocked(sourceImport.startSourceImport).mockRejectedValue({ message: 'upload_disabled', expected: true });
+    fireEvent.click(await screen.findByRole('button', { name: /Importieren \(Kopie\)/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('KATALOG_UPLOAD_DIR');
   });
 
   it('shows a start error and keeps the list', async () => {

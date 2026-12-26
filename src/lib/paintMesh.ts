@@ -339,8 +339,8 @@ export function paintBrush(mesh: PaintMesh, seeds: number[], path: Vec3[], radiu
   return changeOf(mesh, hit, color);
 }
 
-/** The connected region around `seed`: same colour (bucket) or up to edges sharper than `maxEdgeAngleDeg` (smart). */
-export function fillRegion(mesh: PaintMesh, seed: number, rule: { sameColor: true } | { maxEdgeAngleDeg: number }): number[] {
+/** The connected region around `seed`: the whole component, same colour (bucket) or up to sharp edges (smart). */
+export function fillRegion(mesh: PaintMesh, seed: number, rule: { sameColor: true } | { maxEdgeAngleDeg: number } | { connected: true }): number[] {
   if (seed < 0 || seed >= mesh.count) return [];
   const inside = new Uint8Array(mesh.count);
   inside[seed] = 1;
@@ -355,7 +355,7 @@ export function fillRegion(mesh: PaintMesh, seed: number, rule: { sameColor: tru
       const n = mesh.adjacency[a];
       if (inside[n]) continue;
       if ('sameColor' in rule) { if (mesh.colors[n] !== seedColor) continue; }
-      else {
+      else if ('maxEdgeAngleDeg' in rule) {
         const dot = mesh.normals[t * 3] * mesh.normals[n * 3] + mesh.normals[t * 3 + 1] * mesh.normals[n * 3 + 1] + mesh.normals[t * 3 + 2] * mesh.normals[n * 3 + 2];
         if (dot < cos) continue;
       }

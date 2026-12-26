@@ -40,6 +40,7 @@ export function PartCheckPanel({ fileId, sessionId, files, onResult, onBusy, dis
           <span className="min-w-0 flex-1 break-words"><span className="font-semibold">{file}</span><br />
             {!verdict ? t('splitCheckEmpty')
               : verdict.level === 'green' ? t('splitPartStatusOk')
+                : verdict.unclean ? t('splitCheckUnclean')
                 : t('splitPartStatusIssues').replace('{0}', num(verdict.holes)).replace('{1}', num(verdict.openEdges)).replace('{2}', num(verdict.looseParts))}</span>
           {verdict && verdict.level !== 'green' && <button type="button" className={catalogActionButton} disabled={disabled || operation.busy} title={t('splitRepairPartHint')} onClick={() => void repair(file)}>{t('splitRepairPart')}</button>}
         </li>;

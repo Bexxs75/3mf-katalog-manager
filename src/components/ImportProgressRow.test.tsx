@@ -138,3 +138,8 @@ it('labels an import of splitter parts as such, not as drag & drop (#198)', () =
   expect(screen.getByText(/Aus dem Splitter im Katalog gespeichert/)).toBeVisible();
   expect(screen.queryByText(/Drag & Drop/)).toBeNull();
 });
+
+it('names the slicer report as the source', () => {
+  render(<LanguageProvider><ImportProgressRow progress={importProgress} meta={{jobId:'j1',source:'slicerReport'}} result={null} queued={0} onCancel={vi.fn()} onDismiss={vi.fn()} /></LanguageProvider>);
+  expect(screen.getByText(/Import aus Slicer-Bericht/)).toBeVisible();
+});

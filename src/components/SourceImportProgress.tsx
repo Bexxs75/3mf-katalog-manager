@@ -83,6 +83,7 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
           {t('sfiFailedKept')}
         </div>
       )}
+      {ended && !!job.skipped && <p className="text-small">{t('sfiScanSkipped').replace('{count}', String(job.skipped))}</p>}
       {ended && invalid.length > 0 && (
         <div className="text-small">
           <p>{count(t('sfiDoneInvalid'), invalid.length)}</p>

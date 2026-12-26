@@ -20,6 +20,9 @@ describe('meshVerdict', () => {
     expect(meshVerdict({ objects: [object({ parts: [{}, {}, {}] })] })).toMatchObject({ level: 'yellow', looseParts: 2 });
     expect(meshVerdict({ objects: [object({ self_intersections: { count: 3 } })] })).toMatchObject({ level: 'yellow', intersections: 3 });
   });
+  it('distinguishes a non-watertight mesh without openings', () => {
+    expect(meshVerdict({ objects: [object({ watertight: false })] })).toMatchObject({ level: 'red', unclean: true });
+  });
   it('is red when holes, open edges or a non-watertight object exist, summed over objects', () => {
     expect(meshVerdict({ objects: [object(), object({ holes: [{}, {}], open_edges: { count: 6 }, watertight: false })] }))
       .toMatchObject({ level: 'red', holes: 2, openEdges: 6 });

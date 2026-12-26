@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
+import { hasBuildVolume } from '../../lib/planeDrag';
 import { listPrinters } from '../../lib/api/printers';
 import { discardSplit, MIN_PART_GAP_MM, platesOf, type FitResult, type FitSource } from '../../lib/api/splitter';
 import type { Printer } from '../../types';
@@ -43,7 +44,7 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview, onPrinter }: Too
   useEffect(() => {
     let current = true;
     setLoadError(null);
-    listPrinters().then(rows => { if (current) { setPrinters(rows); setPrinterId(rows[0]?.id ?? ''); } }, e => { if (current) setLoadError(toAppError(e)); });
+    listPrinters().then(rows => { if (current) { setPrinters(rows); setPrinterId((rows.find(hasBuildVolume) ?? rows[0])?.id ?? ''); } }, e => { if (current) setLoadError(toAppError(e)); });
     return () => { current = false; };
   }, [attempt]);
   // "Where to split?" checks the model against the printer picked here.
@@ -51,7 +52,7 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview, onPrinter }: Too
   onPrinterRef.current = onPrinter;
   useEffect(() => { if (printerId) onPrinterRef.current?.(printerId); }, [printerId]);
   const printer = printers?.find(p => p.id === printerId);
-  const dimensions = !!printer && [printer.bedXMm, printer.bedYMm, printer.bedZMm].every(v => v !== null && Number.isFinite(v) && v > 0);
+  const dimensions = !!printer && hasBuildVolume(printer);
   const marginValid = Number.isFinite(margin) && margin >= 0 && margin <= 20 && Number.isFinite(partGap) && partGap >= 0 && partGap <= 50;
   const allFit = plan !== null && plan.plans.every(p => p.plan.allFit);
   const blocked = withConnectors && !!plan?.connectors?.error;

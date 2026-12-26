@@ -179,10 +179,10 @@ describe('SplitterWorkspace', () => {
     expect(screen.queryByRole('button', { name: de.splitCancel })).toBeNull();
   });
 
-  it('"Where to split?" measures with the first printer, draws the suggestion and takes it over into the straight cut', async () => {
+  it('"Where to split?" measures with the first sized printer, draws the suggestion and takes it over into the straight cut', async () => {
     vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, features: ['cut_region'], commands: ['ping', 'cut_plane', 'describe_model'] });
     vi.mocked(invoke).mockImplementation(async command => (command === 'list_printers'
-      ? [{ id: 'p1', name: 'Kobra S1', bedXMm: 256, bedYMm: 256, bedZMm: 256 }] : new ArrayBuffer(8)));
+      ? [{ id: 'empty', name: 'Unsized' }, { id: 'p1', name: 'Kobra S1', bedXMm: 256, bedYMm: 256, bedZMm: 256 }] : new ArrayBuffer(8)));
     const object = { objectId: 1, triangles: 6, bboxMin: [0, 0, 0] as [number, number, number], bboxMax: [20, 10, 40] as [number, number, number], sizeMm: [20, 10, 40] as [number, number, number], bodies: 1, watertight: true, filaments: [], fit: { fits: false, overshootMm: 4, bestUp: 'z' as const } };
     vi.mocked(splitter.describeSplitModel).mockReset().mockResolvedValue({
       objectCount: 1, complete: true, objectsSkipped: 0, triangles: 6, sizeMm: [20, 10, 40], bodies: 1, watertight: true, filaments: [],
