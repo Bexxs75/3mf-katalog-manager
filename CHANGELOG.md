@@ -7,12 +7,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), versio
 
 Versioned retroactively on 2026-09-12: the project ran entirely under the scaffold version number `0.1.0` until then, without marked milestones. The following version boundaries were drawn afterward based on development days and natural feature completions (each at a documentation commit); none of them was actually tagged or released live at the time.
 
-## [Unreleased]
-
-### Fixed
-
-- Desktop imports distinguish unreachable sources from unsafe paths. The details dialog shows the first import problem under its heading. Move and restore messages include unrecognized error codes.
-
 ## [0.21.0] - 2026-12-25
 
 > **Web version (browser and slim Docker image):** the following is **not** part of the web version in 0.21.0: the model splitter (including its AI access), AI access (MCP), opening models and bundle parts in the slicer, and optional picture packs. Entries that do not exist in the web version start with **Not in the web version:**.
@@ -72,6 +66,13 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- Desktop imports distinguish unreachable sources from unsafe paths and show the first import problem without opening the details. Move and restore messages include unrecognized error codes.
+- Moving files and folders, creating folders and adding attachments also stop when the target catalog folder is empty but still has models listed.
+- Folder renames on macOS network shares keep file paths intact when the share spells umlauts differently.
+- Restoring a backup brings matching models deleted after that backup out of the trash if their original place is free. A trash name that is already taken no longer makes deleting a model fail.
+- **Web:** A source import stops with a named folder when the source becomes unreadable or disappears. Restoring a removed model without its file keeps it removed.
+- **Filament manager:** Clear and recheck the group checkbox to copy the current temperatures and print speed to the other spools. Saving only weight, location or price keeps their print settings.
+- **Not in the web version:** Model splitter: invalid values in number fields are reported instead of applied; enclosed-only cuts leave the model intact if no cross section is fully enclosed; the closed-part indicator matches the written STL and 3MF files.
 - **Desktop on macOS:** On SMB shares that lack full disk flush or exclusive rename support, you can now move and rename files and folders, restore files from trash, place imports and save backups. Sync and archive import recognize equivalent Unicode spellings of names.
 - **Windows:** Source and catalog folders can now use the root of a network share. If a share is disconnected, the import names it and continues with reachable files.
 - **Web:** Source imports report files that disappear during processing. Previously removed models stay removed.
@@ -1174,12 +1175,6 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
-## [Unveröffentlicht]
-
-### Behoben
-
-- Der Desktop-Import unterscheidet nicht erreichbare Quellen von unsicheren Pfaden. Im Detaildialog steht das erste Importproblem direkt unter der Überschrift. Beim Verschieben und Wiederherstellen werden unbekannte Fehlercodes angezeigt.
-
 ## [0.21.0] - 2026-12-25
 
 > **Web-Version (Browser und schlankes Docker-Image):** Folgendes ist in 0.21.0 **nicht** Teil der Web-Version: der Modell-Splitter (samt KI-Zugang), der KI-Zugang (MCP), das Öffnen von Modellen und Bündelteilen im Slicer und die optionalen Bilder-Pakete. Einträge, die es in der Web-Version nicht gibt, beginnen mit **Nicht in der Web-Version:**.
@@ -1235,6 +1230,13 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- Der Desktop-Import unterscheidet nicht erreichbare Quellen von unsicheren Pfaden und zeigt das erste Importproblem, ohne die Details zu öffnen. Beim Verschieben und Wiederherstellen werden unbekannte Fehlercodes angezeigt.
+- Auch Verschieben von Dateien und Ordnern, Ordner anlegen und Anhänge hinzufügen stoppen, wenn der Katalogordner leer ist, aber noch Modelle führt.
+- Das Umbenennen von Ordnern auf Netzfreigaben unter macOS lässt Dateipfade unversehrt, auch wenn die Freigabe Umlaute anders schreibt.
+- Beim Wiederherstellen einer Sicherung kommen passende, danach gelöschte Modelle aus dem Papierkorb zurück, wenn ihr ursprünglicher Platz frei ist. Ein belegter Name im Papierkorb lässt das Löschen nicht mehr scheitern.
+- **Web:** Der Quellimport bricht mit Nennung des Ordners ab, wenn die Quelle unlesbar wird oder verschwindet. Ein entferntes Modell ohne Datei bleibt beim Wiederherstellen entfernt.
+- **Filament-Manager:** Den Haken für die Gruppe entfernen und erneut setzen, um die aktuellen Temperaturen und die Druckgeschwindigkeit auf die anderen Spulen zu übertragen. Änderungen allein an Gewicht, Lagerort oder Preis lassen deren Druckwerte unverändert.
+- **Nicht in der Web-Version:** Modell-Splitter: Ungültige Werte in Zahlenfeldern werden gemeldet statt übernommen; „Nur ganz umschlossene Teile“ lässt das Modell ganz, wenn kein Querschnitt umschlossen ist; die Anzeige „geschlossen“ passt zu den geschriebenen STL- und 3MF-Dateien.
 - **Desktop unter macOS:** Auf SMB-Freigaben ohne vollständige Datenträgersynchronisierung oder exklusives Umbenennen lassen sich Dateien und Ordner wieder verschieben und umbenennen, Dateien aus dem Papierkorb wiederherstellen, Importe ablegen und Sicherungen speichern. Abgleich und Archivimport erkennen gleichwertige Unicode-Schreibweisen von Namen.
 - **Windows:** Die Wurzel einer Netzwerkfreigabe lässt sich als Quell- oder Katalogordner verwenden. Bei einer getrennten Freigabe nennt der Import die Freigabe und übernimmt erreichbare Dateien.
 - **Web:** Der Quellimport nennt Dateien, die während der Verarbeitung verschwinden. Zuvor entfernte Modelle bleiben entfernt.
@@ -2322,23 +2324,3 @@ Initialer Scaffold und Kern-Katalog.
 - Windows-`.msi`-Build ist manuell verifiziert, aber nicht Teil einer automatisierten Pipeline; macOS-Paket (`.dmg`) sowie Code-Signing für beide Plattformen stehen noch aus
 - CI/CD-Pipeline (GitHub Actions) noch nicht eingerichtet
 - Keine automatisierten Frontend-Tests (nur Backend/Rust-Tests)
-
-## Unreleased / Unveröffentlicht
-
-- **Filament Manager (#246)** — Clear and recheck the group checkbox to copy current temperatures and print speed to the other spools. Saving only a weight, location or price change leaves their print settings intact. Group save errors scroll into view.
-- **Filament-Manager (#246)** — Den Haken für die Gruppe entfernen und erneut setzen, um die aktuellen Temperaturen und die Druckgeschwindigkeit auf die anderen Spulen zu übertragen. Änderungen allein an Gewicht, Lagerort oder Preis lassen deren Druckwerte unverändert. Bei einem Fehler beim Speichern der Gruppe scrollt das Formular zur Meldung.
-## Unreleased — Desktop model splitter (P8)
-
-- Enclosed-only cuts now leave the model intact when every cross section crosses the boundary and only a floating shell fits inside. The splitter reports that no section was fully enclosed.
-- The closed-part indicator now accounts for the coordinates written to STL and 3MF. Volume and dimensions retain their original precision.
-- Both OBJ readers keep zero positive when rotating the Z coordinate. AI printer-fit steps now produce 3MF parts even without connectors. Saving as STL remains available.
-
-## Unveröffentlicht — Modellteiler auf dem Desktop (P8)
-
-- Bei „Nur ganz umschlossene Teile“ bleibt das Modell ganz, wenn alle Querschnitte den Rand schneiden und nur ein schwebender Körper in die Fläche passt. Der Modellteiler meldet, dass kein Querschnitt ganz in der Fläche liegt.
-- Die Anzeige „geschlossen“ berücksichtigt die in STL und 3MF geschriebenen Koordinaten. Volumen und Maße behalten ihre ursprüngliche Genauigkeit.
-- Beide OBJ-Leser behalten beim Drehen der Z-Koordinate eine positive Null bei. Die Druckeranpassung per KI erstellt auch ohne Verbinder 3MF-Teile. Speichern als STL bleibt möglich.
-## Unveröffentlicht – Desktop
-
-- Beim Wiederherstellen einer Sicherung holt die App passende Modelle und Begleitdateien aus dem Papierkorb zurück, wenn der ursprüngliche Speicherort frei ist. Scheitert die Rückgabe, bleiben die Dateien ohne neue Löschfrist im Papierkorbordner.
-- Ist ein Dateiname im Papierkorb bereits belegt, verwendet die App beim Löschen eines Modells einen nummerierten Namen. Die vorhandene Datei bleibt unverändert.
