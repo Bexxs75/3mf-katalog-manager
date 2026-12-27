@@ -8,6 +8,7 @@ mod imported_paths;
 mod inspection;
 pub use inspection::{inspect_backup, PathWarning, RestoreReport};
 mod std_fs;
+pub mod trash_carry_over;
 pub use std_fs::StdRestoreFs;
 
 /// Owns an isolated database and removes it (including sidecars) on drop.

@@ -85,6 +85,19 @@ pub fn delete_missing_file(conn: &Connection, id: i64) -> CmdResult<()> {
     db::soft_delete_file(conn, id, None, &deleted_at).map_err(|e| e.to_string().into())
 }
 
+/// Keep the row id first for backup validation. Only move_file can claim the name.
+fn free_trash_path(fs: &dyn ModelTrashFs, trash_dir: &Path, id: i64, name: &str) -> PathBuf {
+    let plain = trash_dir.join(format!("{id}-{name}"));
+    let free = |path: &Path| fs.metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+    if free(&plain) {
+        return plain;
+    }
+    (2..=999)
+        .map(|n| trash_dir.join(format!("{id}-{n}-{name}")))
+        .find(|path| free(path))
+        .unwrap_or(plain)
+}
+
 /// Moves a model with its companions into the trash. `file` is the already loaded record.
 pub fn delete_file(
     fs: &dyn ModelTrashFs,
@@ -118,7 +131,7 @@ pub fn delete_file(
         Ok(_) => {}
     }
 
-    let trash_path = trash_dir.join(format!("{id}-{}", file.name));
+    let trash_path = free_trash_path(fs, trash_dir, id, &file.name);
     fs.move_file(Path::new(&file.path), &trash_path)
         .map_err(|e| e.to_string())?;
 
@@ -1176,5 +1189,26 @@ mod tests {
             "the failing one stays active"
         );
         assert!(f.file(b).deleted_at.is_some(), "the batch goes on");
+    }
+
+    #[test]
+    fn a_leftover_in_the_trash_does_not_block_the_delete() {
+        use std::io::Write;
+        let f = Fx::new("leftover");
+        let (id, path) = f.model("m.3mf");
+        let leftover = f.trash.join(format!("{id}-m.3mf"));
+        crate::safe_file::create_new_private(&leftover)
+            .unwrap()
+            .write_all(b"other")
+            .unwrap();
+        delete_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &f.trash).unwrap();
+        let target = f.trash.join(format!("{id}-2-m.3mf"));
+        let row = f.file(id);
+        assert_eq!(row.trash_path.as_deref(), target.to_str());
+        assert_eq!(std::fs::read(&target).unwrap(), b"model");
+        assert_eq!(std::fs::read(&leftover).unwrap(), b"other");
+        restore_file(&StdModelTrashFs, &f.conn, &row, id, &[]).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"model");
+        assert_eq!(std::fs::read(leftover).unwrap(), b"other");
     }
 }

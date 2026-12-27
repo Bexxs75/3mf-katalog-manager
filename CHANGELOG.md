@@ -2336,3 +2336,7 @@ Initialer Scaffold und Kern-Katalog.
 - Bei „Nur ganz umschlossene Teile“ bleibt das Modell ganz, wenn alle Querschnitte den Rand schneiden und nur ein schwebender Körper in die Fläche passt. Der Modellteiler meldet, dass kein Querschnitt ganz in der Fläche liegt.
 - Die Anzeige „geschlossen“ berücksichtigt die in STL und 3MF geschriebenen Koordinaten. Volumen und Maße behalten ihre ursprüngliche Genauigkeit.
 - Beide OBJ-Leser behalten beim Drehen der Z-Koordinate eine positive Null bei. Die Druckeranpassung per KI erstellt auch ohne Verbinder 3MF-Teile. Speichern als STL bleibt möglich.
+## Unveröffentlicht – Desktop
+
+- Beim Wiederherstellen einer Sicherung holt die App passende Modelle und Begleitdateien aus dem Papierkorb zurück, wenn der ursprüngliche Speicherort frei ist. Scheitert die Rückgabe, bleiben die Dateien ohne neue Löschfrist im Papierkorbordner.
+- Ist ein Dateiname im Papierkorb bereits belegt, verwendet die App beim Löschen eines Modells einen nummerierten Namen. Die vorhandene Datei bleibt unverändert.
