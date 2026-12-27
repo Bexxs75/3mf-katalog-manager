@@ -468,12 +468,10 @@ mod tests {
     #[test]
     fn a_parent_component_is_rejected_even_when_it_resolves_to_the_trash() {
         let mut f = Fixture::new(false);
-        f.before[0].trash_path = f
-            .trash
-            .join("../trash")
-            .join(f.trashed().file_name().unwrap())
-            .to_string_lossy()
-            .into_owned();
+        // Spelled as text: `join` already resolves `..` on Windows verbatim paths.
+        let name = f.trashed().file_name().unwrap().to_string_lossy().into_owned();
+        f.before[0].trash_path = [&*f.trash.to_string_lossy(), "..", "trash", &name]
+            .join(std::path::MAIN_SEPARATOR_STR);
         assert_eq!(f.run(), CarryOverReport::default());
         assert!(f.trashed().exists());
     }

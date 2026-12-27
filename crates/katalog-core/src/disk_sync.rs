@@ -803,12 +803,13 @@ pub fn scan(
             .iter()
             .any(|p| normalize(Path::new(&e.path)).starts_with(normalize(Path::new(p))))
     });
-    if case_insensitive || crate::fs_portable::fold_unicode() {
-        // A directory entry proves presence even when the stored spelling cannot be opened.
-        result
-            .missing_files
-            .retain(|e| !seen_files.contains(&resolver.key(Path::new(&e.path))));
-    }
+    // A directory entry proves presence even when the stored spelling cannot be opened.
+    // Unicode folding alone changes nothing for ASCII paths, so those cost no extra lookups.
+    let unicode = crate::fs_portable::fold_unicode();
+    result.missing_files.retain(|e| {
+        !(case_insensitive || (unicode && !e.path.is_ascii()))
+            || !seen_files.contains(&resolver.key(Path::new(&e.path)))
+    });
     if case_insensitive {
         suppress_case_only_new_files(&mut result, case_insensitive);
     }
