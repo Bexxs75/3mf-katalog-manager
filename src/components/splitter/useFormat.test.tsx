@@ -18,3 +18,12 @@ describe('useNumberFormat', () => {
     expect(renderHook(() => useNumberFormat(), { wrapper }).result.current(9, 1, true)).toBe('9,0');
   });
 });
+
+it('removes the sign only when rounding to zero', () => {
+  localStorage.setItem('3mf-katalog-language', 'de');
+  const format = renderHook(() => useNumberFormat(), { wrapper }).result.current;
+  expect(format(-0)).toBe('0');
+  expect(format(-0.04, 1)).toBe('0');
+  expect(format(-0.06, 1)).toBe('-0,1');
+  expect(format(0.06, 1)).toBe('0,1');
+});

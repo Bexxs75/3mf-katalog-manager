@@ -162,7 +162,7 @@ describe('search', () => {
   it('says so when nothing matches and offers the way back', () => {
     show();
     fireEvent.change(search(), { target: { value: '$&zzz' } });
-    expect(screen.getByText('Im ganzen Katalog passt kein 3MF- oder STL-Modell zu „$&zzz“.')).toBeInTheDocument();
+    expect(screen.getByText('Im ganzen Katalog passt kein 3MF-, STL- oder OBJ-Modell zu „$&zzz“.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: de.mcApply })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: de.mcClearSearch }));
     expect(search()).toHaveFocus();

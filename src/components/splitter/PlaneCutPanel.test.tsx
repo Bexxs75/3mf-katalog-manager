@@ -177,6 +177,35 @@ describe('PlaneCutPanel cut face', () => {
   const shape = (label: string) => screen.getByRole('radio', { name: label });
   const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
+  it.each([
+    [de.splitPosition, 'position'], [de.splitTilt, 'tilt'], [de.splitTiltTurn, 'tiltDirection'],
+    [de.splitRegionWidth, 'width'], [de.splitRegionHeight, 'height'], [de.splitRegionRadius, 'radius'],
+    [de.splitRegionCenterX, 'centerU'], [de.splitRegionCenterY, 'centerV'], [de.splitRegionRotation, 'rotationDeg'],
+  ] as const)('validates %s and steps by one', (label, key) => {
+    show(<Form initial={plane => [{ ...plane, tilt: 5 }]} />);
+    openBlock();
+    fireEvent.click(shape(key === 'radius' ? de.splitRegionCircle : de.splitRegionRect));
+    const input = field(label);
+    const before = latest.planes[0];
+    for (const value of ['abc', key === 'rotationDeg' || key === 'tiltDirection' ? '999' : '100001']) {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+      expect(input).toHaveValue(value);
+      expect(input).toBeInvalid();
+      expect(screen.getByRole('alert')).toHaveTextContent(de.splitInvalidNumber);
+      expect(latest.planes[0]).toEqual(before);
+    }
+    const current = () => ({ ...latest.planes[0], ...latest.planes[0].region })[key];
+    fireEvent.change(input, { target: { value: '12,5' } });
+    expect(input).toBeValid();
+    const applied = key === 'tilt' || key === 'tiltDirection' ? 13 : 12.5;
+    expect(current()).toBe(applied);
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(current()).toBe(applied + 1);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(current()).toBe(applied);
+  });
+
   it('anchors every invisible radio at its own label, so focusing it can never scroll the outer window box (#189)', () => {
     // jsdom does not scroll anything, so this only pins the pattern: a `sr-only` input is absolutely positioned and hangs on the nearest
     // positioned ancestor. Without `relative` on the label that is a far-away box, and the focus scrolls the overflow-hidden app frame.
@@ -233,9 +262,9 @@ describe('PlaneCutPanel cut face', () => {
     expect(latest.planes[0].region).toMatchObject({ width: 12.5, centerU: -3, rotationDeg: 270 });
     // A size can never become 0 or negative, so the engine is never sent an invalid face.
     fireEvent.change(field(de.splitRegionHeight), { target: { value: '0' } });
-    expect(latest.planes[0].region?.height).toBe(0.1);
+    expect(latest.planes[0].region?.height).toBe(10);
     fireEvent.change(field(de.splitRegionHeight), { target: { value: '9999999' } });
-    expect(latest.planes[0].region?.height).toBe(100000);
+    expect(latest.planes[0].region?.height).toBe(10);
     fireEvent.click(shape(de.splitRegionCircle));
     expect(latest.planes[0].region).toMatchObject({ shape: 'circle', width: 12.5 });
     expect(screen.queryByLabelText(de.splitRegionWidth)).toBeNull();

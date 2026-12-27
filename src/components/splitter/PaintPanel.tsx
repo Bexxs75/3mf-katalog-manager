@@ -7,6 +7,7 @@ import { setAiPalette } from '../../lib/api/splitter';
 import type { FilamentSpool, Printer } from '../../types';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { Icon, type IconName } from '../Icon';
+import { InvalidDecimalCount } from './DecimalField';
 import { fieldClass, NumberField } from './ToolFields';
 import { useToolAction } from './ToolAction';
 import { FigureScopeContext } from './FigureScope';
@@ -133,6 +134,7 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
   const slotIndex = Math.max(0, slots.findIndex(s => s.filament === settings.filament));
   const modeIndex = Math.max(0, MODES.findIndex(m => m.id === settings.mode));
   const height: [number, number] = [store.box.min[2], store.box.max[2]];
+  const [invalidBandFields, setInvalidBandFields] = useState(0);
   const num = useNumberFormat();
 
   async function apply() {
@@ -257,10 +259,12 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
       </div>}
       {settings.mode === 'smart' && <p id={`${id}-steps`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitPaintStepsHint')}</p>}
       {settings.mode === 'height_range' && <div className="space-y-2">
-        <NumberField label={t('splitPaintBandHeight')} value={settings.bandZ} min={Math.floor(height[0] * 10) / 10} max={Math.ceil(height[1] * 10) / 10} step={0.1} unit="mm" onChange={v => Number.isFinite(v) && store.set({ bandZ: v })} />
-        <input type="range" aria-label={t('splitPaintBandHeight')} className="w-full accent-[var(--accent)]" min={height[0]} max={height[1]} step={0.1} value={settings.bandZ} onChange={e => store.set({ bandZ: Number(e.target.value) })} />
-        <NumberField label={t('splitPaintBandThickness')} value={settings.bandMm} min={0.1} max={Math.max(0.1, Math.ceil((height[1] - height[0]) * 10) / 10)} step={0.1} unit="mm" onChange={v => Number.isFinite(v) && store.set({ bandMm: v })} />
-        <button type="button" className={`${catalogActionButton} w-full inline-flex items-center justify-center gap-1.5`} disabled={!mesh || operation.busy} onClick={() => store.band()}>
+        <InvalidDecimalCount.Provider value={setInvalidBandFields}>
+          <NumberField label={t('splitPaintBandHeight')} value={settings.bandZ} min={Math.floor(height[0] * 10) / 10} max={Math.ceil(height[1] * 10) / 10} step={0.1} unit="mm" onChange={v => Number.isFinite(v) && store.set({ bandZ: v })} />
+          <input type="range" aria-label={t('splitPaintBandHeight')} className="w-full accent-[var(--accent)]" min={height[0]} max={height[1]} step={0.1} value={settings.bandZ} onChange={e => store.set({ bandZ: Number(e.target.value) })} />
+          <NumberField label={t('splitPaintBandThickness')} value={settings.bandMm} min={0.1} max={Math.max(0.1, Math.ceil((height[1] - height[0]) * 10) / 10)} step={0.1} unit="mm" onChange={v => Number.isFinite(v) && store.set({ bandMm: v })} />
+        </InvalidDecimalCount.Provider>
+        <button type="button" className={`${catalogActionButton} w-full inline-flex items-center justify-center gap-1.5`} disabled={!mesh || operation.busy || invalidBandFields > 0} onClick={() => store.band()}>
           <Icon name="paint-height" size={16} />{t('splitPaintBandApply')}</button>
       </div>}
     </section>

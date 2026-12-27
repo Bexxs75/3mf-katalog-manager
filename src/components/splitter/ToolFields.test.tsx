@@ -66,3 +66,17 @@ it('shows NaN as empty and respects read-only and disabled fields', () => {
   expect(screen.getByLabelText('Size')).toHaveProperty('readOnly', true);
   expect(screen.getByLabelText('Gap')).toBeDisabled();
 });
+
+it('keeps an ignored invalid draft on blur and does not emit valid edits twice', () => {
+  const change = vi.fn();
+  show(<NumberField label="Size" min={0} value={4} onChange={change} />);
+  const field = screen.getByLabelText('Size');
+  fireEvent.change(field, { target: { value: 'abc' } });
+  fireEvent.blur(field);
+  expect(field).toHaveValue('abc');
+  expect(screen.getByRole('alert')).toHaveTextContent(de.splitInvalidNumber);
+  fireEvent.change(field, { target: { value: '4' } });
+  fireEvent.blur(field);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(change).toHaveBeenCalledTimes(2);
+});

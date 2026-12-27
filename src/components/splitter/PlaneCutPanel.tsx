@@ -206,12 +206,12 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
                     <RegionNumber id={`${id}-region-radius`} label={t('splitRegionRadius')} unit="mm" value={region.radius} 
                       onValue={value => updateRegion({ radius: sizeField(value) })} />
                   )}
-                  <RegionNumber id={`${id}-region-center-u`} label={t('splitRegionCenterX')} unit="mm" value={region.centerU}
+                  <RegionNumber id={`${id}-region-center-u`} label={t('splitRegionCenterX')} unit="mm" min={-MAX_REGION_MM} value={region.centerU}
                     onValue={value => updateRegion({ centerU: offsetField(value) })} />
-                  <RegionNumber id={`${id}-region-center-v`} label={t('splitRegionCenterY')} unit="mm" value={region.centerV}
+                  <RegionNumber id={`${id}-region-center-v`} label={t('splitRegionCenterY')} unit="mm" min={-MAX_REGION_MM} value={region.centerV}
                     onValue={value => updateRegion({ centerV: offsetField(value) })} />
                   {region.shape === 'rect' && (
-                    <RegionNumber id={`${id}-region-rotation`} label={t('splitRegionRotation')} unit="°" value={region.rotationDeg}
+                    <RegionNumber id={`${id}-region-rotation`} label={t('splitRegionRotation')} unit="°" min={-360} max={360} value={region.rotationDeg}
                       onValue={value => updateRegion({ rotationDeg: roundFine(((value % 360) + 360) % 360) % 360 })} />
                   )}
                 </div>
@@ -243,6 +243,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
               <label className={labelClass} htmlFor={`${id}-tilt`}>{t('splitTilt')}</label>
               <div className="flex items-center gap-2">
                 <DecimalField id={`${id}-tilt`} className={`${fieldClass} w-20`} describedBy={`${id}-tilt-hint`}
+                  commit="range" constraints={{ min: -MAX_TILT, max: MAX_TILT, step: 1, message: t('splitInvalidNumber') }}
                   value={selected.tilt} onValue={value => update({ tilt: clamp(Math.round(value), -MAX_TILT, MAX_TILT) })} />
                 <span className="text-small text-[var(--ink-2)]">°</span>
                 <button type="button" className={catalogActionButton} disabled={selected.tilt === 0} onClick={() => update({ tilt: 0 })}>{t('splitTiltReset')}</button>
@@ -253,6 +254,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
               <label className={labelClass} htmlFor={`${id}-direction`}>{t('splitTiltTurn')}</label>
               <div className="flex items-center gap-2">
                 <DecimalField id={`${id}-direction`} className={`${fieldClass} w-20`} disabled={selected.tilt === 0} describedBy={`${id}-direction-hint`}
+                  commit="range" constraints={{ min: -360, max: 360, step: 1, message: t('splitInvalidNumber') }}
                   value={selected.tiltDirection} onValue={value => update({ tiltDirection: ((Math.round(value) % 360) + 360) % 360 })} />
                 <span className="text-small text-[var(--ink-2)]">°</span>
               </div>
@@ -293,12 +295,13 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
 }
 
 /** A labelled mm/degree field of the cut face; the parent turns the typed number into a value that is always valid. */
-function RegionNumber({ id, label, unit, value, onValue }: { id: string; label: string; unit: string; value: number; onValue: (value: number) => void }) {
+function RegionNumber({ id, label, unit, value, onValue, min = MIN_REGION_MM, max = MAX_REGION_MM }: { min?: number; max?: number; id: string; label: string; unit: string; value: number; onValue: (value: number) => void }) {
+  const t = useT();
   return (
     <div>
       <label className={labelClass} htmlFor={id}>{label}</label>
       <div className="flex items-center gap-1">
-        <DecimalField id={id} className={`${fieldClass} w-full min-w-0`} value={value} onValue={onValue} />
+        <DecimalField id={id} commit="range" constraints={{ min, max, step: 1, message: t('splitInvalidNumber') }} className={`${fieldClass} w-full min-w-0`} value={value} onValue={onValue} />
         <span className="text-small text-[var(--ink-2)]">{unit}</span>
       </div>
     </div>

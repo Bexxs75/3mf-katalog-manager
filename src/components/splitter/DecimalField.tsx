@@ -1,5 +1,5 @@
 import { useLanguage } from '../../i18n/LanguageContext';
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react';
 
 /** Reads typed text as a number. Point and comma both count as the decimal separator; half-typed text ("-", "1.", "") gives `null`. */
 export function parseDecimal(text: string): number | null {
@@ -15,6 +15,22 @@ const formatDecimal = (value: number, language: string) => Number.isNaN(value) ?
 /** Range mode allows any in-bounds coordinate. Blur mode defers stepped settings until blur or Enter. */
 export type NumberCommit = 'range' | 'blur';
 
+// A group can block its action even when the owner ignores invalid drafts.
+export const InvalidDecimalCount = createContext<Dispatch<SetStateAction<number>> | null>(null);
+
+type Limits = { min: number; max?: number; step: number };
+
+export function isValidDecimal(value: number | null, constraints?: Limits, commit?: NumberCommit) {
+  if (value === null || !Number.isFinite(value)) return false;
+  if (!constraints) return true;
+  const { min, max, step } = constraints;
+  if (value < min || (max !== undefined && value > max)) return false;
+  // Range fields step independently of their origin.
+  if (commit === 'range') return true;
+  const steps = (value - min) / step;
+  return Math.abs(steps - Math.round(steps)) <= 1e-8;
+}
+
 interface Props {
   /** Keep invalid drafts local. In blur mode also defer valid edits until blur or Enter. */
   commit?: NumberCommit;
@@ -23,7 +39,7 @@ interface Props {
   /** Called for every typed text that is already a complete number; half-typed text ("-", "1.") is left alone until the field is left. */
   onValue?: (value: number) => void;
   /** Required tool settings also report invalid drafts as NaN and participate in native form validation. */
-  constraints?: { min: number; max?: number; step: number; message: string };
+  constraints?: Limits & { message: string };
   className?: string;
   describedBy?: string;
   disabled?: boolean;
@@ -63,19 +79,19 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
   useLayoutEffect(() => { if (settled > 0) setDraft(formatDecimal(value, language)); }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const input = useRef<HTMLInputElement>(null);
-  const valid = (n: number | null) => {
-    if (!constraints) return n !== null;
-    const { min, max, step } = constraints;
-    if (n === null || n < min || (max !== undefined && n > max)) return false;
-    // A plane can start at any mesh coordinate. Its arrows step in mm independently of that origin.
-    if (commit === 'range') return true;
-    const steps = (n - min) / step;
-    return Math.abs(steps - Math.round(steps)) <= 1e-8;
-  };
-  const invalid = !!constraints && !valid(parseDecimal(draft));
+  const invalid = !!constraints && !isValidDecimal(parseDecimal(draft), constraints, commit);
   useLayoutEffect(() => {
     input.current?.setCustomValidity(invalid && constraints ? constraints.message : '');
   }, [invalid, constraints]);
+
+  const updateCount = useContext(InvalidDecimalCount);
+  // Only junk or out-of-range blocks: a click into the model sets values off the field's step.
+  const blocking = !!constraints && !isValidDecimal(parseDecimal(draft), constraints, 'range');
+  useLayoutEffect(() => {
+    if (!blocking || !updateCount) return;
+    updateCount(count => count + 1);
+    return () => updateCount(count => count - 1);
+  }, [blocking, updateCount]);
 
   const settle = () => { rangeStart.current = null; setSettled(n => n + 1); };
   // Only Enter asks for the native bubble: on blur it would pull the focus back and trap the user in the field.
@@ -117,7 +133,7 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
         if (commit === 'range') {
           // A valid prefix previews the position only while the draft stays valid.
           rangeStart.current ??= value;
-          if (!valid(parsed)) {
+          if (!isValidDecimal(parsed, constraints, commit)) {
             if (value !== rangeStart.current) emit(rangeStart.current);
             return;
           }
@@ -125,7 +141,7 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
         if (parsed !== null) emit(parsed);
         else if (constraints) emit(NaN);
       }}
-      onBlur={commit ? () => finish(false) : settle}
+      onBlur={commit ? () => finish(false) : () => { if (!invalid) settle(); }}
       onKeyDown={onKeyDown} />
     {invalid && constraints && <span role="alert" className="order-last basis-full w-full text-caption text-[var(--crit)]">{constraints.message}</span>}</>
   );

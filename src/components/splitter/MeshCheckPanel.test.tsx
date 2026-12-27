@@ -83,3 +83,27 @@ it('runs a check when asked from outside', async () => {
   view.rerender(<LanguageProviderWithDiagnostics><MeshCheckPanel {...p} disabled={false} runSignal={1} /></LanguageProviderWithDiagnostics>);
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('splitter_run', expect.objectContaining({ op: 'check_mesh' })));
 });
+
+it('blocks both repair buttons for invalid volume until corrected or unchecked', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(report);
+  open();
+  fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
+  fireEvent.click(await screen.findByLabelText(de.splitRemoveSmall));
+  const volume = screen.getByLabelText(de.splitMinVolume);
+  fireEvent.change(volume, { target: { value: 'abc' } });
+  fireEvent.blur(volume);
+  expect(screen.getByRole('button', { name: de.splitRepairContinue })).toBeDisabled();
+  expect(screen.getByRole('button', { name: de.splitRepair })).toBeDisabled();
+  fireEvent.submit(volume.closest('form')!);
+  expect(invoke).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByLabelText(de.splitRemoveSmall));
+  expect(screen.getByRole('button', { name: de.splitRepairContinue })).toBeEnabled();
+});
+
+it('explains an unclosed mesh without blaming self-intersections', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ ...closed, result: { objects: [{ objectId: 1, report: { ...closed.result.objects[0].report, watertight: false } }] } });
+  open();
+  fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
+  expect(await screen.findByText(de.splitCheckUnclean)).toHaveTextContent('benachbarte Flächen');
+  expect(de.splitCheckUnclean).not.toContain('Selbstüberschneidungen');
+});

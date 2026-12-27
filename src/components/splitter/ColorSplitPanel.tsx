@@ -10,6 +10,11 @@ import { useNumberFormat } from './useFormat';
 import { useToolAction } from './ToolAction';
 import { fileResult, OperationStatus, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
 
+const objectFilaments = (object: AnalyzeColorsResult['objects'][number]) =>
+  object.filaments?.length ? object.filaments.map(f => f.filament) : object.islands.map(i => i.filament);
+const isPainted = (result: AnalyzeColorsResult | null | undefined): result is AnalyzeColorsResult =>
+  !!result?.objects.some(object => new Set(objectFilaments(object)).size > 1);
+
 // What the engine reports about a finished split, in the user's words; unknown codes are not shown.
 const warningTexts: Record<string, TextKey> = {
   ribs_skipped: 'splitWarnRibsSkipped',
@@ -189,16 +194,39 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   // What counts as a tiny island: the merge limit the user set, else 2 mm² (about 1.4 × 1.4 mm).
   const smallLimit = canParts && mergeBelow > 0 ? mergeBelow : 2;
   const mergeArgs = (): { mergeBelowMm2?: number } => merging ? { mergeBelowMm2: mergeBelow } : {};
-  async function analyze() {
-    const response = await operation.run('analyze_colors', { ...mergeArgs(), ...source });
-    if (response) setAnalysis(response.result);
+  const [analyzing, setAnalyzing] = useState(false);
+  const analysisKey = JSON.stringify([fileId, input, mergeArgs()]);
+  const pending = useRef<{ key: string; promise: Promise<AnalyzeColorsResult | undefined> } | null>(null);
+  function analyze() {
+    const previous = pending.current;
+    if (previous?.key === analysisKey) return;
+    setAnalyzing(true);
+    const run = async () => {
+      const response = await operation.run('analyze_colors', { ...mergeArgs(), ...source });
+      return response?.result;
+    };
+    // Only one operation may run at a time. Skip superseded settings while waiting.
+    const promise: Promise<AnalyzeColorsResult | undefined> = previous ? previous.promise.then(() =>
+      form.current && pending.current?.promise === promise ? run() : undefined) : run();
+    pending.current = { key: analysisKey, promise };
+    void promise.then(result => {
+      if (!form.current || pending.current?.promise !== promise) return;
+      setAnalysis(result ?? null);
+      setAnalyzing(false);
+      pending.current = null;
+    });
   }
-  // A fresh analysis whenever this tool opens, and when small islands are merged differently (their count changes).
-  useEffect(() => { void analyze(); }, [fileId, input, merging, merging ? mergeBelow : 0]);
-  const filaments = [...new Set(analysis?.objects.flatMap(o => o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)) ?? [])];
-  const painted = !!analysis?.objects.some(o => new Set(o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)).size > 1);
+  useEffect(analyze, [analysisKey]);
+  const filaments = [...new Set(analysis?.objects.flatMap(objectFilaments) ?? [])];
+  const painted = isPainted(analysis);
+  const splitDisabled = (operation.busy && !analyzing) || !painted || !validClearance || !validPegs || !validRebate;
   async function split() {
-    if (!validClearance || !validPegs || !validRebate || !form.current?.reportValidity()) return;
+    if (splitDisabled || !form.current?.reportValidity()) return;
+    // Disabled controls are skipped by reportValidity during analysis.
+    if (analyzing && Array.from(form.current.querySelectorAll('input')).some(field => field.validity.customError)) return;
+    const fresh = pending.current ? await pending.current.promise : analysis;
+    if (!form.current || pending.current || !isPainted(fresh)) return;
+    if (selection !== 'all' && !fresh.objects.flatMap(objectFilaments).includes(Number(selection))) return;
     if (layer) {
       const response = await operation.run('color_split', {
         selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) },
@@ -230,7 +258,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   }
   // "Fill smoothly" and "Interlock" make one part per colour island; the engine merges a few islands, so the count is an upper bound.
   const partEstimate = analysis?.objects.reduce((sum, o) => sum + o.islandCount, 0) ?? 0;
-  const embedded = useToolAction('color', operation.busy || !painted || !validClearance || !validPegs || !validRebate, () => void split());
+  const embedded = useToolAction('color', splitDisabled, () => void split());
   async function smooth() {
     const response = await operation.run('smooth_paint', { strength });
     if (response) { const result = fileResult(response); if (result) onResult(result); }
@@ -341,7 +369,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
         <label className="flex gap-2 text-small"><input type="checkbox" disabled={operation.busy} checked={connect} onChange={e => setConnect(e.target.checked)} aria-describedby={`${id}-pins`} />{t('splitConnectPins')}</label>
         <p id={`${id}-pins`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitConnectPinsHint')}</p>
       </div>}
-      {!embedded && <button className={catalogActionButton} type="submit" disabled={operation.busy || !painted || !validClearance || !validPegs || !validRebate}>{t('splitRun')}</button>}
+      {!embedded && <button className={catalogActionButton} type="submit" disabled={splitDisabled}>{t('splitRun')}</button>}
     </form>
     {!input && <fieldset disabled={operation.busy || !painted} className="border-0 p-0 m-0 space-y-2">
       <legend className="font-semibold text-small">{t('splitSmooth')}</legend>
