@@ -4,7 +4,7 @@ import { useLanguage, useT, useFormatCount } from '../i18n/LanguageContext';
 import type { ImportJobResult, ImportProgress } from '../types';
 import type { ImportJobMeta } from '../hooks/useFileImport';
 import { ReportProblemLink } from '../diagnostics/ReportProblemLink';
-import { ImportResultDialog } from './ImportResultDialog';
+import { firstImportIssue, ImportResultDialog } from './ImportResultDialog';
 import { countsWithArchiveModels } from '../lib/importCounts';
 import './import.css';
 interface Props {
@@ -35,7 +35,8 @@ export function ImportProgressRow({ progress: p, meta, result, queued, onCancel,
   const source = t(meta.source === 'folderContents' ? 'impFolderContents' : meta.source === 'files' ? 'impFiles' : meta.source === 'dropped' ? 'impDropped' : meta.source === 'splitter' ? 'impSplitter' : meta.source === 'slicerReport' ? 'impSlicerReport' : meta.source === 'archive' ? 'impArchive' : 'impFolder');
   const target = meta.targetName ? t('impTarget').replace('{name}', displayName(meta.targetName)) : t('impStay');
   // Skipped or unplaced files must not look like plain success; the chip text changes too so colour is not the only cue.
-  const withIssues = state === 'finished' && (counts.skipped > 0 || counts.importedNotPlaced > 0);
+  const issue = result && firstImportIssue(result, t);
+  const withIssues = state === 'finished' && (!!issue || counts.skipped > 0 || counts.importedNotPlaced > 0);
   const status = t(withIssues ? 'impFinishedWithIssues' : ({ queued: 'impQueued', scanning: 'impScanning', importing: 'impImporting', placing: 'impPlacing', cancelling: 'impCancelling', finished: 'impFinished', cancelled: 'impCancelled', failed: 'impFailed' } as const)[state]);
   const title = state === 'scanning' ? t('impSearching') : state === 'placing' ? t('impMoving').replace('{name}', displayName(meta.targetName ?? '')) : state === 'finished' ? formatCount(t('impModelsImported'), importedTotal) : state === 'cancelled' ? formatCount(t(result?.scanComplete === false ? 'impSearchStopped' : 'impStopped'), result?.scanComplete === false ? counts.known : counts.known - (result?.groups.skipped.filter(s => s.reason === 'notStarted').length ?? 0)) : state === 'failed' ? displayName(result?.jobError?.message ?? '') : target;
   const fraction = t(state === 'placing' ? 'impPlaced' : 'impOf').replace('{done}', n(p.done)).replace('{total}', n(p.total ?? counts.known));
@@ -47,6 +48,7 @@ export function ImportProgressRow({ progress: p, meta, result, queued, onCancel,
       <div className="import-actions">{ended ? <>{onShowNew && importedTotal > 0 && <button onClick={() => { onShowNew(); onDismiss(); }}>{t('importShowNew')}</button>}<button ref={detailsRef} onClick={() => setDetails(true)}>{t('impDetails')}</button>{state === 'failed' && <ReportProblemLink />}<button onClick={onDismiss}>{t('impClose')}</button></> : <button disabled={cancelling} onClick={() => { setCancelRequested(true); void onCancel(); }}>{cancelling ? t('impCancelling') : t('impCancel')}</button>}</div>
       <div className={`import-bar ${state === 'scanning' || state === 'queued' ? 'indeterminate' : ''}`} role="progressbar" aria-label={status} aria-valuemin={0} aria-valuemax={p.total ?? counts.known} aria-valuenow={state === 'scanning' || state === 'queued' ? undefined : p.done}><i style={state === 'scanning' || state === 'queued' ? undefined : {width: `${Math.min(100, (state === 'finished' ? 1 : p.done / Math.max(1, p.total ?? counts.known)) * 100)}%`}} /></div>
       <div className="import-meta">{state === 'failed' && result?.scanComplete === false && <>{formatCount(t('impSearchStopped'), counts.known)} · </>}{message}</div>
+      {issue && <div className="import-meta">{displayName(issue)}</div>}
       {state === 'finished' && archivesSkipped > 0 && <div className="import-meta">{formatCount(t('impArchivesSkipped'), archivesSkipped).replace('{import}', t('import')).replace('{files}', t('importFilesOption'))}</div>}
       <div className="import-counts">{([[importedTotal, 'impImported'], [counts.duplicate, 'impDuplicate'], [counts.skipped, 'impSkipped'], [counts.importedNotPlaced, 'impOfWhichNotPlaced'], [p.inFlight, 'impInFlight']] as const).map(([value, key]) => (value > 0 || key === 'impImported') && <span key={key} className={key === 'impSkipped' ? 'crit' : key === 'impDuplicate' || key === 'impOfWhichNotPlaced' ? 'warn' : undefined}><b>{n(value)}</b> {t(key)}</span>)}</div>
     </section>

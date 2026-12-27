@@ -9,6 +9,7 @@ use super::models::{
     NewFile, NewPrintLogEntry, PrintInfoRecord, PrintInfoSummary, PrintLogEntryRecord,
     PrintPlateRecord, RegisteredSlicer, TagCount,
 };
+use crate::disk_sync::path_key;
 use crate::threemf::print_info::{SettingsState, SliceState};
 
 pub const SCHEMA_SQL: &str = include_str!("schema.sql");
@@ -508,23 +509,47 @@ pub fn update_paths_under_folder(
 ) -> Result<(), DbError> {
     update_folder_subtree_paths(conn, folder_id, old_path, new_path)?;
 
-    // substr()/length() instead of LIKE: folder names may contain % and _, and
-    // "/a/Deko" must not match "/a/Deko2/x.3mf". The separator is the one the app
-    // writes into `path` (it stores native paths).
-    let sep = std::path::MAIN_SEPARATOR.to_string();
-    conn.execute(
-        "UPDATE files SET path = ?1 || substr(path, length(?2) + 1)
-         WHERE substr(path, 1, length(?2) + length(?3)) = ?2 || ?3",
-        params![new_path, old_path, sep],
-    )?;
-    // Companion files sit in `_extras` folders below the model's folder and move
-    // with it. Trashed rows follow too: their path is where a restore puts them.
-    conn.execute(
-        "UPDATE companion_files SET path = ?1 || substr(path, length(?2) + 1)
-         WHERE substr(path, 1, length(?2) + length(?3)) = ?2 || ?3",
-        params![new_path, old_path, sep],
-    )?;
+    // Compare components by key, but keep the original spelling of the suffix.
+    // This also covers loose files, companions in _extras and trash restore paths.
+    let old_key = path_key(Path::new(old_path), false);
+    for table in ["files", "companion_files"] {
+        let mut select = conn.prepare(&format!("SELECT id, path FROM {table}"))?;
+        let mut rows = select.query([])?;
+        let mut changes = Vec::new();
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(1)?;
+            if let Some(suffix) = descendant_suffix(Path::new(&path), &old_key) {
+                changes.push((row.get::<_, i64>(0)?, Path::new(new_path).join(suffix)));
+            }
+        }
+        drop(rows);
+        let mut update = conn.prepare(&format!("UPDATE {table} SET path = ?1 WHERE id = ?2"))?;
+        for (id, path) in changes {
+            update.execute(params![path.to_string_lossy(), id])?;
+        }
+    }
     Ok(())
+}
+
+fn descendant_suffix<'a>(path: &'a Path, old_key: &Path) -> Option<&'a Path> {
+    let mut parts = path.components();
+    for expected in old_key.components() {
+        let part = parts.next()?;
+        if part != expected
+            && path_key(Path::new(part.as_os_str()), false) != Path::new(expected.as_os_str())
+        {
+            return None;
+        }
+    }
+    let suffix = parts.as_path();
+    (!suffix.as_os_str().is_empty()).then_some(suffix)
+}
+
+fn moved_child_path(path: &Path, old_key: &Path, new_path: &Path) -> Option<PathBuf> {
+    if path_key(path.parent()?, false) != old_key {
+        return None;
+    }
+    Some(new_path.join(path.file_name()?))
 }
 
 fn update_folder_subtree_paths(
@@ -537,12 +562,18 @@ fn update_folder_subtree_paths(
         "UPDATE folders SET path = ?1 WHERE id = ?2",
         params![new_path, folder_id],
     )?;
-    // length()/substr() count characters in SQLite, not bytes. So let SQLite compute
-    // the length too, otherwise the offset is wrong for non-ASCII names.
-    conn.execute(
-        "UPDATE files SET path = ?1 || substr(path, length(?2) + 1) WHERE folder_id = ?3",
-        params![new_path, old_path, folder_id],
-    )?;
+    let old_key = path_key(Path::new(old_path), false);
+    let new_path = Path::new(new_path);
+    let mut stmt = conn.prepare("SELECT id, path FROM files WHERE folder_id = ?1")?;
+    let files: Vec<(i64, String)> = stmt
+        .query_map([folder_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut update = conn.prepare("UPDATE files SET path = ?1 WHERE id = ?2")?;
+    for (id, path) in files {
+        if let Some(moved) = moved_child_path(Path::new(&path), &old_key, new_path) {
+            update.execute(params![moved.to_string_lossy(), id])?;
+        }
+    }
 
     let mut stmt = conn.prepare("SELECT id, path FROM folders WHERE parent_id = ?1")?;
     let children: Vec<(i64, String)> = stmt
@@ -551,15 +582,18 @@ fn update_folder_subtree_paths(
     drop(stmt);
 
     for (child_id, child_old_path) in children {
-        // No byte slicing: if the hierarchy doesn't match the paths (crafted backup),
-        // that would panic and, with panic = "abort", kill the app.
-        let Some(suffix) = child_old_path.strip_prefix(old_path) else {
+        let Some(child_new_path) = moved_child_path(Path::new(&child_old_path), &old_key, new_path)
+        else {
             return Err(DbError::Other(format!(
                 "Ordner {child_id} ({child_old_path}) liegt nicht unter {old_path}"
             )));
         };
-        let child_new_path = format!("{new_path}{suffix}");
-        update_folder_subtree_paths(conn, child_id, &child_old_path, &child_new_path)?;
+        update_folder_subtree_paths(
+            conn,
+            child_id,
+            &child_old_path,
+            &child_new_path.to_string_lossy(),
+        )?;
     }
     Ok(())
 }
@@ -2565,6 +2599,102 @@ mod tests {
             r.get(0)
         })
         .unwrap()
+    }
+
+    #[test]
+    fn update_paths_under_folder_preserves_names_across_unicode_spellings() {
+        use crate::db::companions::{insert_companion, list_companions};
+
+        let root = Path::new("/tmp/Katalog");
+        let nfc = root.join("Archiv ü");
+        let nfd = root.join("Archiv u\u{308}");
+        let new = root.join("Neu");
+        for (stored, listed, fold) in [(&nfc, &nfd, true), (&nfd, &nfc, true), (&nfc, &nfd, false)]
+        {
+            let conn = connect_in_memory().unwrap();
+            let id = ensure_folder_path(&conn, root, stored).unwrap();
+            let file =
+                test_insert_minimal_file(&conn, &listed.join("x.stl").to_string_lossy(), Some(id))
+                    .unwrap();
+            let loose = test_insert_minimal_file(
+                &conn,
+                &listed.join("Sub").join("y.stl").to_string_lossy(),
+                None,
+            )
+            .unwrap();
+            let other = root.join("Elsewhere/z.stl");
+            let stale =
+                test_insert_minimal_file(&conn, &other.to_string_lossy(), Some(id)).unwrap();
+            let extra = Path::new("x_extras").join("u\u{308}.png");
+            insert_companion(
+                &conn,
+                file,
+                "u\u{308}.png",
+                &listed.join(&extra).to_string_lossy(),
+                "image",
+                None,
+                "t",
+            )
+            .unwrap();
+
+            crate::fs_portable::set_fold_unicode(Some(fold));
+            let result = update_paths_under_folder(
+                &conn,
+                id,
+                &stored.to_string_lossy(),
+                &new.to_string_lossy(),
+            );
+            crate::fs_portable::set_fold_unicode(None);
+            result.unwrap();
+            let expected = if fold { &new } else { listed };
+            assert_eq!(
+                file_path(&conn, file),
+                expected.join("x.stl").to_string_lossy()
+            );
+            assert_eq!(
+                file_path(&conn, loose),
+                expected.join("Sub").join("y.stl").to_string_lossy()
+            );
+            assert_eq!(file_path(&conn, stale), other.to_string_lossy());
+            assert_eq!(
+                list_companions(&conn, file).unwrap()[0].path,
+                expected.join(&extra).to_string_lossy()
+            );
+        }
+    }
+
+    #[test]
+    fn update_paths_under_folder_matches_child_by_unicode_parent_key() {
+        let conn = connect_in_memory().unwrap();
+        let root = Path::new("/tmp/Katalog");
+        let old = root.join("Archiv ü");
+        let new = root.join("Neu");
+        let id = ensure_folder_path(&conn, root, &old).unwrap();
+        let child = root.join("Archiv u\u{308}").join("Sub");
+        let child_id =
+            insert_folder_with_parent(&conn, "Sub", Some(id), &child.to_string_lossy()).unwrap();
+        let file = test_insert_minimal_file(
+            &conn,
+            &old.join("Sub").join("x.stl").to_string_lossy(),
+            Some(child_id),
+        )
+        .unwrap();
+
+        crate::fs_portable::set_fold_unicode(Some(true));
+        let result =
+            update_paths_under_folder(&conn, id, &old.to_string_lossy(), &new.to_string_lossy());
+        crate::fs_portable::set_fold_unicode(None);
+        result.unwrap();
+        let path: String = conn
+            .query_row("SELECT path FROM folders WHERE id = ?1", [child_id], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(path, new.join("Sub").to_string_lossy());
+        assert_eq!(
+            file_path(&conn, file),
+            new.join("Sub").join("x.stl").to_string_lossy()
+        );
     }
 
     #[test]

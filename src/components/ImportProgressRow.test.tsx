@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { ImportProgressRow } from './ImportProgressRow';
 import { importProgress, importResult } from '../test/importFixtures';
-import type { ImportCounts, ImportState } from '../types';
+import type { ImportCounts, ImportJobResult, ImportState } from '../types';
 vi.mock('../diagnostics/DiagnosticsContext', () => ({useDiagnostics: () => ({openBugReport: vi.fn()})}));
 beforeEach(() => localStorage.setItem('3mf-katalog-language', 'de'));
 it.each([['scanning','Suche'],['importing','Importiert'],['placing','Ablage'],['finished','Fertig, mit Hinweisen'],['cancelled','Abgebrochen'],['failed','Fehler']] as const)('renders %s with no percent text', (state, chip) => {
@@ -38,7 +38,7 @@ it('reports an incomplete scan on job failure as well as cancellation', () => {
   expect(screen.getByText(/Suche abgebrochen nach 313 Dateien/)).toBeVisible();
 });
 
-const renderFinished = (counts: Partial<ImportCounts>) => render(<LanguageProvider><ImportProgressRow progress={{...importProgress,state:'finished' as ImportState}} meta={{jobId:'j1',source:'files'}} result={{...importResult,counts:{...importResult.counts,imported:0,importedNotPlaced:0,...counts},groups:{...importResult.groups,archive:[]}}} queued={0} onCancel={vi.fn()} onDismiss={vi.fn()} /></LanguageProvider>);
+const renderFinished = (counts: Partial<ImportCounts>) => render(<LanguageProvider><ImportProgressRow progress={{...importProgress,state:'finished' as ImportState}} meta={{jobId:'j1',source:'files'}} result={{...importResult,counts:{...importResult.counts,imported:0,importedNotPlaced:0,...counts},groups:{...importResult.groups,skipped:[],importedNotPlaced:[],archive:[]}}} queued={0} onCancel={vi.fn()} onDismiss={vi.fn()} /></LanguageProvider>);
 it('counts models imported but not placed as imported', () => {
   renderFinished({imported: 0, importedNotPlaced: 2});
   expect(screen.getByText(/2 Modelle importiert/)).toBeVisible();
@@ -94,6 +94,23 @@ it('exposes bidi paths embedded in import failure messages without changing the 
     result={{...importResult, state: 'failed', jobError}} queued={0} onCancel={vi.fn()} onDismiss={vi.fn()} /></LanguageProvider>);
   expect(screen.getByText(/Cannot import \/models\/part\[U\+202E\]txt\.3mf/)).toBeVisible();
   expect(jobError.message).toBe('Cannot import /models/part\u202etxt.3mf');
+});
+
+it('shows the archive failure in the finished row with zero imported models', () => {
+  const archive = importResult.groups.archive[1];
+  if (archive.state === 'pending') throw new Error('Expected completed archive fixture');
+  const result: ImportJobResult = {
+    ...importResult, counts: { imported: 0, importedNotPlaced: 0, skipped: 0, duplicate: 0, archive: 1, known: 1 },
+    groups: { imported: [], importedNotPlaced: [], skipped: [], duplicate: [], archive: [{
+      ...archive, state: 'failed', error: 'Schreibfehler', extractedTo: null, unsafeSkipped: 0,
+      models: { imported: [], skipped: [], duplicates: [] },
+    }] },
+  };
+  render(<LanguageProvider><ImportProgressRow progress={importProgress} meta={{jobId:'j1',source:'files'}}
+    result={result} queued={0} onCancel={vi.fn()} onDismiss={vi.fn()} /></LanguageProvider>);
+  const row = within(screen.getByRole('status'));
+  expect(row.getByText('Fertig, mit Hinweisen', {selector: '.import-chip'})).toBeVisible();
+  expect(row.getByText('Schreibfehler', {selector: 'div.import-meta'})).toBeVisible();
 });
 
 it('keeps the green done state and plain label when nothing was skipped or left unplaced', () => {

@@ -19,7 +19,7 @@ it.each([
   ['sensitive_path', 'geschützter Ort'],
   ['name_exists', 'am alten Platz gibt es schon eine Datei mit diesem Namen'],
   ['not_in_trash', 'nicht mehr im Papierkorb'],
-  ['error', 'Fehler: error'],
+  ['error', 'unbekannter Fehler'],
   ['new_code', 'Fehler: new_code'],
 ])('explains restore failure %s and logs its code once', async (reason, text) => {
   localStorage.setItem('3mf-katalog-language', 'de');

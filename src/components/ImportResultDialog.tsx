@@ -11,7 +11,7 @@ function reasonText(t: ReturnType<typeof useT>, key: string) {
   return Object.prototype.hasOwnProperty.call(reasons, key) ? t(reasons[key]) as string : key;
 }
 
-function firstImportIssue(result: ImportJobResult, t: ReturnType<typeof useT>) {
+export function firstImportIssue(result: ImportJobResult, t: ReturnType<typeof useT>) {
   for (const archive of result.groups.archive) {
     if (archive.state === 'pending') continue;
     if (archive.error && archive.error !== 'cancelled') return reasonText(t, archive.error);
