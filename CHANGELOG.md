@@ -2308,3 +2308,8 @@ Initialer Scaffold und Kern-Katalog.
 - Windows-`.msi`-Build ist manuell verifiziert, aber nicht Teil einer automatisierten Pipeline; macOS-Paket (`.dmg`) sowie Code-Signing für beide Plattformen stehen noch aus
 - CI/CD-Pipeline (GitHub Actions) noch nicht eingerichtet
 - Keine automatisierten Frontend-Tests (nur Backend/Rust-Tests)
+
+## Unreleased / Unveröffentlicht
+
+- **Filament Manager (#246)** — Clear and recheck the group checkbox to copy current temperatures and print speed to the other spools. Saving only a weight, location or price change leaves their print settings intact. Group save errors scroll into view.
+- **Filament-Manager (#246)** — Den Haken für die Gruppe entfernen und erneut setzen, um die aktuellen Temperaturen und die Druckgeschwindigkeit auf die anderen Spulen zu übertragen. Änderungen allein an Gewicht, Lagerort oder Preis lassen deren Druckwerte unverändert. Bei einem Fehler beim Speichern der Gruppe scrollt das Formular zur Meldung.
