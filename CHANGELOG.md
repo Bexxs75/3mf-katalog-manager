@@ -2306,3 +2306,15 @@ Initialer Scaffold und Kern-Katalog.
 - Windows-`.msi`-Build ist manuell verifiziert, aber nicht Teil einer automatisierten Pipeline; macOS-Paket (`.dmg`) sowie Code-Signing für beide Plattformen stehen noch aus
 - CI/CD-Pipeline (GitHub Actions) noch nicht eingerichtet
 - Keine automatisierten Frontend-Tests (nur Backend/Rust-Tests)
+
+## Unreleased — Desktop model splitter (P8)
+
+- Enclosed-only cuts now leave the model intact when every cross section crosses the boundary and only a floating shell fits inside. The splitter reports that no section was fully enclosed.
+- The closed-part indicator now accounts for the coordinates written to STL and 3MF. Volume and dimensions retain their original precision.
+- Both OBJ readers keep zero positive when rotating the Z coordinate. AI printer-fit steps now produce 3MF parts even without connectors. Saving as STL remains available.
+
+## Unveröffentlicht — Modellteiler auf dem Desktop (P8)
+
+- Bei „Nur ganz umschlossene Teile“ bleibt das Modell ganz, wenn alle Querschnitte den Rand schneiden und nur ein schwebender Körper in die Fläche passt. Der Modellteiler meldet, dass kein Querschnitt ganz in der Fläche liegt.
+- Die Anzeige „geschlossen“ berücksichtigt die in STL und 3MF geschriebenen Koordinaten. Volumen und Maße behalten ihre ursprüngliche Genauigkeit.
+- Beide OBJ-Leser behalten beim Drehen der Z-Koordinate eine positive Null bei. Die Druckeranpassung per KI erstellt auch ohne Verbinder 3MF-Teile. Speichern als STL bleibt möglich.

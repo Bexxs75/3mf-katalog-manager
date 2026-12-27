@@ -63,7 +63,7 @@ pub(super) fn parse_with_limits(
                     )));
                 }
                 // Y-up (file) -> internal Z-up (see the doc comment above).
-                vertices.push([coords[0], -coords[2], coords[1]]);
+                vertices.push([coords[0], -coords[2] + 0.0, coords[1]]);
             }
             "f" => {
                 // Stream the fan so even one huge face needs no index buffer.
@@ -132,6 +132,12 @@ v 1.0 0.0 0.0
 v 0.0 1.0 0.0
 f 1 2 3
 ";
+
+    #[test]
+    fn rotation_preserves_positive_zero() {
+        let (vertices, _) = parse(TRIANGLE_OBJ).unwrap();
+        assert!(vertices[0][1].is_sign_positive());
+    }
 
     #[test]
     fn parses_a_single_triangle() {

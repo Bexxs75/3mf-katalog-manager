@@ -392,3 +392,80 @@ fn stacked_rectangles_write_four_files() {
     let files: std::collections::HashSet<_> = result.parts.iter().map(|p| &p.file).collect();
     assert_eq!(files.len(), 4);
 }
+
+#[cfg(feature = "manifold")]
+#[test]
+fn floating_shell_does_not_count_as_an_enclosed_section() {
+    let dir = TestDir::new("region-floating-shell");
+    let input = dir.0.join("cubes.stl");
+    let cube = splitter_testkit::models::cuboid([10.0; 3]);
+    let mut floating = cube.clone();
+    for p in &mut floating.positions {
+        p[0] += 20.0;
+        p[2] += 10.0;
+    }
+    let mesh = splitter_mesh::merge(&[cube, floating]);
+    write_stl(&input, &project::from_shared(mesh));
+    let out = dir.0.join("out");
+    let cut = |region: serde_json::Value| {
+        call(json!({"input": input, "outputDir": out, "planes": [
+            {"origin": [18,5,5], "normal": [0,0,1], "region": region}
+        ]}))
+    };
+    for region in [
+        json!({"shape":"circle", "radius":14, "onlyEnclosed":true}),
+        json!({"shape":"rect", "width":12, "height":28, "onlyEnclosed":true}),
+    ] {
+        let error = cut(region).unwrap_err();
+        assert_eq!(error.message_key, "splitterErrNoEnclosedSection");
+        assert_eq!(error.params.get("skipped").map(String::as_str), Some("1"));
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+    }
+    let data = cut(json!({"shape":"circle", "radius":20, "onlyEnclosed":true})).unwrap();
+    let result: CutPlaneResult = serde_json::from_value(data).unwrap();
+    assert_eq!(result.skipped_sections, 0);
+    assert_eq!(result.parts.len(), 2);
+    for part in result.parts {
+        let expected = if part.sides == [1] { 1500.0 } else { 500.0 };
+        assert!((part.volume_mm3 - expected).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn watertight_matches_written_stl_when_rounding_joins_two_edges() {
+    let dir = TestDir::new("rounded-edges");
+    let input = dir.0.join("cubes.3mf");
+    let cube = splitter_testkit::models::cuboid([10.0; 3]);
+    let mut other = cube.clone();
+    // Two distinct vertical edges coincide at STL precision.
+    for p in &mut other.positions {
+        p[0] += 10.0000001;
+        p[1] += 10.0000001;
+    }
+    let mesh = splitter_mesh::merge(&[cube, other]);
+    let doc = splitter_3mf::Document::from_meshes(&[("Cubes", &mesh)]).unwrap();
+    std::fs::write(&input, doc.write().unwrap()).unwrap();
+    let out = dir.0.join("out");
+    let data = call(json!({"input":input, "outputDir":out, "outputFormat":"stl",
+        "planes":[{"origin":[0,0,5],"normal":[0,0,1]}]}))
+    .unwrap();
+    let result: CutPlaneResult = serde_json::from_value(data).unwrap();
+    assert_eq!(result.parts.len(), 2);
+    for part in result.parts {
+        let bytes = std::fs::read(out.join(&part.file)).unwrap();
+        let written = mesh_io::read_stl(&bytes[..], bytes.len() as u64, &|| false).unwrap();
+        let measured = mesh_io::measure(&written);
+        assert!(!measured.watertight);
+        assert_eq!(part.watertight, measured.watertight);
+        assert!(part.bbox_max[0] > 20.0);
+    }
+
+    // The same gap survives the 3MF writer's full-precision coordinates.
+    std::fs::create_dir(dir.0.join("project")).unwrap();
+    let data = call(json!({"input":input, "outputDir":dir.0.join("project"),
+        "planes":[{"origin":[0,0,5],"normal":[0,0,1]}]}))
+    .unwrap();
+    let result: CutPlaneResult = serde_json::from_value(data).unwrap();
+    assert_eq!(result.parts.len(), 2);
+    assert!(result.parts.iter().all(|part| part.watertight));
+}

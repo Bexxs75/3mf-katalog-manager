@@ -266,7 +266,7 @@ pub fn map_plan(
                         .clone()
                         .ok_or(MapError::UnresolvedHandle { step: Some(n) })?,
                     options: Value::Object(options),
-                    project_parts: connectors.is_some(),
+                    project_parts: true,
                     connectors,
                 })
             }

@@ -65,7 +65,7 @@ pub fn read_obj<R: Read>(reader: R, opts: &ReadOptions) -> Result<ObjData> {
                     });
                 }
                 // Match the catalog: Y-up to Z-up by a proper rotation (preserves winding).
-                mesh.positions.push([p[0], -p[2], p[1]]);
+                mesh.positions.push([p[0], -p[2] + 0.0, p[1]]);
             }
             b"f" => {
                 poly.clear();
@@ -200,6 +200,13 @@ pub fn write_obj_file(path: impl AsRef<Path>, mesh: &Mesh) -> Result<()> {
 mod tests {
     use super::*;
     use crate::test_util::unit_cube;
+
+    #[test]
+    fn rotation_preserves_positive_zero() {
+        let src = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        let data = read_obj(&src[..], &ReadOptions::default()).unwrap();
+        assert!(data.mesh.positions[0][1].is_sign_positive());
+    }
 
     #[test]
     fn many_materials_keep_first_seen_indices() {
