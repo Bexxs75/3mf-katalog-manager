@@ -442,6 +442,8 @@ error_codes! {
     BgcodeChecksum => "bgcodeChecksum",
     BgcodeCompressionUnsupported => "bgcodeCompressionUnsupported",
     BgcodeTooLarge => "bgcodeTooLarge",
+    SourceFolderDisconnected => "sourceFolderDisconnected",
+    SourceImportWriteFailed => "sourceImportWriteFailed",
 }
 
 #[cfg(test)]

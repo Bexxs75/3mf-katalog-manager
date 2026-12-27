@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT, useFormatCount } from '../i18n/LanguageContext';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { displayName } from '../lib/displayName';
+import { fillParams } from '../lib/errorMessage';
 import type { AppError } from '../lib/errors';
 import errorCodes from '../lib/errorCodes.json';
 import { sourceImportFinished, type SourceImportJob } from '../lib/api/sourceImport';
@@ -15,7 +16,7 @@ const REGISTERED: ReadonlySet<string> = new Set(errorCodes.registered);
 const MAX_LISTED = 5;
 
 interface Props {
-  job: SourceImportJob;
+  job: SourceImportJob & { params?: string[] };
   /** The job could not be followed any more (connection lost); the copy may still run on the server. */
   error: AppError | null;
   /** Name of the copied folder, for the "originals unchanged" sentence. */
@@ -30,6 +31,7 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
   const count = useFormatCount();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [expandedJob, setExpandedJob] = useState<string | null>(null);
   const ended = error !== null || sourceImportFinished(job);
   const cancelling = job.state === 'cancelling';
 
@@ -40,11 +42,19 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
   const imported = job.files.filter(f => f.state === 'imported').length;
   const duplicates = job.files.filter(f => f.state === 'duplicate').length;
   const invalid = job.files.filter(f => f.state === 'invalid');
+  const collapsed = invalid.length > MAX_LISTED && expandedJob !== job.jobId;
   const originals = t('sfiDoneKept').replace('{name}', displayName(sourceName));
   const fill = (text: string) => text.replace('{done}', String(job.done)).replace('{total}', String(job.total));
-  // A code the client does not know (internal failure, restart needed) gets a plain sentence instead of the raw word.
+  const params = job.params?.map(displayName) ?? [];
+  const detail = job.kind === 'sourceImportWriteFailed' && params.length >= 1 ? t('errSourceImportWriteFailed')
+    : job.kind === 'sourceFolderDisconnected' && params.length >= 2 ? t('errSourceFolderDisconnected')
+    : job.kind === 'sourceFolderUnreadable' && params.length >= 2 ? t('sfiReadFailed')
+    : job.kind === 'sourceFolderMoved' && params.length >= 2 ? t('sfiMoved')
+    : null;
+  // Older jobs carry only a code. Unknown failures still get a plain sentence.
   const failure: AppError | null = job.state === 'failed'
-    ? { message: job.kind && REGISTERED.has(job.kind) ? job.kind : t(job.kind === 'restart_required' ? 'webUploadRestart' : 'webUploadFailed'), unexpected: false }
+    ? { message: detail ? fillParams(detail, params) : job.kind && REGISTERED.has(job.kind) ? job.kind
+      : t(job.kind === 'restart_required' ? 'webUploadRestart' : 'webUploadFailed'), unexpected: false }
     : null;
 
   return (
@@ -80,16 +90,24 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
         <div role="alert" className={`${box} border-[var(--crit)] bg-[var(--crit-soft)]`}>
           <b className="font-semibold">{t('sfiFailedTitle')}</b>{' '}
           <span className="whitespace-pre-wrap [overflow-wrap:anywhere]"><ErrorText error={failure} /></span>{' '}
-          {t('sfiFailedKept')}
+          {!(detail && job.kind === 'sourceFolderDisconnected') && t('sfiFailedKept')}
         </div>
       )}
       {ended && !!job.skipped && <p className="text-small">{t('sfiScanSkipped').replace('{count}', String(job.skipped))}</p>}
       {ended && invalid.length > 0 && (
         <div className="text-small">
           <p>{count(t('sfiDoneInvalid'), invalid.length)}</p>
-          <ul className="list-disc pl-5 font-code [overflow-wrap:anywhere]">
-            {invalid.slice(0, MAX_LISTED).map(f => <li key={f.uploadId}>{displayName(f.name)}{f.kind === 'source_changed' && <> – {t('sfiSourceChanged')}</>}</li>)}
+          <ul className="max-h-60 overflow-y-auto list-disc pl-5 font-code [overflow-wrap:anywhere]">
+            {(collapsed ? invalid.slice(0, MAX_LISTED) : invalid).map(f => <li key={f.uploadId}>{displayName(f.name)}{f.kind === 'source_changed' && <> – {t('sfiSourceChanged')}</>}</li>)}
           </ul>
+          {collapsed && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{fillParams(t('sfiMoreFiles'), [String(invalid.length - MAX_LISTED)])}</span>
+              <button type="button" className={`${catalogActionButton} ${focusRing}`} onClick={() => setExpandedJob(job.jobId)}>
+                {t('sfiShowAll')}
+              </button>
+            </div>
+          )}
         </div>
       )}
       <div className="flex flex-wrap justify-end gap-2">

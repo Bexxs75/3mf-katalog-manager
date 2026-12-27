@@ -3747,4 +3747,10 @@ export const de: Translations = {
   mcNone: "Kein Modell gewählt",
   mcFileMissing: "Die Datei fehlt und lässt sich deshalb nicht übernehmen.",
   mcApply: "Übernehmen",
+  sfiMoreFiles: "… und {0} weitere.",
+  sfiShowAll: "Alle anzeigen",
+  sfiReadFailed: "Der Quellordner „{0}“ kann nicht gelesen werden. Abgebrochen bei „{1}“.",
+  sfiMoved: "Der Quellordner „{0}“ wurde verschoben oder entfernt. Abgebrochen bei „{1}“.",
+  errSourceFolderDisconnected: "Der Quellordner „{0}“ ist nicht mehr erreichbar (Netzlaufwerk getrennt?). Abgebrochen bei „{1}“. Bereits importierte Dateien bleiben erhalten.",
+  errSourceImportWriteFailed: "In den Zielordner „{0}“ konnte nicht geschrieben werden.",
 };

@@ -2523,6 +2523,9 @@ async fn source_import_fails_when_the_source_folder_is_left_empty() {
 
     let result = wait_result(&f, &start["jobId"]).await;
     assert_eq!(result["state"], "failed", "{result}");
+    assert_eq!(result["kind"], "sourceFolderMoved");
+    assert_eq!(result["params"], json!(["source", "source.obj"]));
+    assert!(!result.to_string().contains(&*f.dir.to_string_lossy()));
 }
 
 #[tokio::test]
@@ -2715,6 +2718,52 @@ async fn source_import_http_cancel_keeps_source_and_releases_worker_guard() {
     );
     assert_eq!(source_catalog_count(&f), 0);
     assert_eq!(f.app.geometry.barrier.snapshot().writers, 0);
+}
+
+#[tokio::test]
+async fn source_import_http_numbers_duplicate_255_byte_names() {
+    for tail in ["abcde", "äxyz"] {
+        let f = source_fixture(false);
+        let source = &f.app.config.source_roots[0];
+        let target = f.dir.join("models");
+        std::fs::remove_file(source.join("source.obj")).unwrap();
+        let name = format!("{}{tail}.obj", "x".repeat(246));
+        assert_eq!(name.len(), 255);
+        for (dir, data) in [("a", obj(2)), ("b", obj(3))] {
+            std::fs::create_dir(source.join(dir)).unwrap();
+            std::fs::write(source.join(dir).join(&name), data).unwrap();
+        }
+        let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+        let result = wait_result(&f, &start["jobId"]).await;
+        assert_eq!(result["state"], "completed", "{result}");
+        assert_eq!(states(&result, "imported"), 2, "{result}");
+        assert_eq!(source_catalog_count(&f), 2);
+        let prefix = if tail.is_ascii() { "a" } else { "" };
+        let numbered = format!("{}{prefix} (1).obj", "x".repeat(246));
+        assert_eq!(std::fs::read(target.join(&name)).unwrap(), obj(2));
+        assert_eq!(std::fs::read(target.join(numbered)).unwrap(), obj(3));
+        // Two copies and the fixture's uploads directory.
+        assert_eq!(std::fs::read_dir(target).unwrap().count(), 3);
+    }
+}
+
+#[tokio::test]
+async fn source_import_http_stops_after_1000_collisions_and_names_the_target() {
+    let f = source_fixture(false);
+    let target = f.dir.join("models");
+    let existing = target.join("source.obj");
+    std::fs::write(&existing, b"existing").unwrap();
+    for n in 1..1000 {
+        std::fs::hard_link(&existing, target.join(format!("source ({n}).obj"))).unwrap();
+    }
+    let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["state"], "failed", "{result}");
+    assert_eq!(result["kind"], "sourceImportWriteFailed");
+    assert_eq!(result["params"], json!(["models"]));
+    assert_eq!(std::fs::read(existing).unwrap(), b"existing");
+    assert!(!target.join("source (1000).obj").exists());
+    assert_eq!(source_catalog_count(&f), 0);
 }
 
 #[tokio::test]

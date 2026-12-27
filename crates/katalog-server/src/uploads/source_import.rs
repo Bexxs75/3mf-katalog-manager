@@ -6,7 +6,7 @@ use katalog_core::{
     import::{discard_missing_import, last_import_id, sources, ImportError},
     upload_fs::Directory,
 };
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -79,45 +79,94 @@ pub(super) async fn start(app: Arc<App>, session: Session, args: Value) -> Respo
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run(&worker, &rt, &job, args)
         }));
-        {
-            let mut view = job.view.lock().unwrap();
-            view.current = None;
-            view.state = if job.cancel.load(Ordering::Acquire) {
-                "cancelled"
-            } else if matches!(result, Ok(Ok(()))) {
-                "completed"
-            } else {
-                "failed"
-            }
-            .into();
-            view.kind = match result {
-                // A cancelled run ends in an error inside `run`; the user asked for it, so it is no failure.
-                _ if view.state == "cancelled" => Some("cancelled".into()),
-                Ok(Err(e)) if ErrorCode::ALL.iter().any(|code| code.as_str() == e.message) => {
-                    Some(e.message)
-                }
-                Ok(Err(_)) | Err(_) => Some("import_failed".into()),
-                _ => None,
-            };
+        // Keep polling on the running view until the complete result (including
+        // source-specific params) is available from the journal.
+        let mut view = job.view.lock().unwrap().clone();
+        let mut params = Vec::new();
+        view.current = None;
+        view.state = if job.cancel.load(Ordering::Acquire) {
+            "cancelled"
+        } else if matches!(result, Ok(Ok(()))) {
+            "completed"
+        } else {
+            "failed"
         }
-        let value = serde_json::to_value(&*job.view.lock().unwrap()).unwrap();
-        let saved = rt.store.save_job(&id, value).is_ok();
-        if !saved {
+        .into();
+        view.kind = match result {
+            // A cancelled run ends in an error inside `run`; the user asked for it, so it is no failure.
+            _ if view.state == "cancelled" => Some("cancelled".into()),
+            Ok(Err(e)) if ErrorCode::ALL.iter().any(|code| code.as_str() == e.message) => {
+                params = e.params;
+                Some(e.message)
+            }
+            Ok(Err(_)) | Err(_) => Some("import_failed".into()),
+            _ => None,
+        };
+        let mut value = serde_json::to_value(view).unwrap();
+        if !params.is_empty() {
+            value["params"] = json!(params);
+        }
+        if rt.store.save_job(&id, value.clone()).is_ok() {
+            rt.jobs.lock().unwrap().remove(&id);
+            rt.hub.lock().unwrap().publish("import-finished", value);
+        } else {
             rt.store.require_restart();
             let mut view = job.view.lock().unwrap();
+            view.current = None;
             view.state = "failed".into();
             view.kind = Some("restart_required".into());
-        }
-        rt.publish(&job, true);
-        if saved {
-            rt.jobs.lock().unwrap().remove(&id);
+            drop(view);
+            rt.publish(&job, true);
         }
     });
     Json(json!({"jobId":response_id})).into_response()
 }
 
-fn io_error(_: std::io::Error) -> ImportError {
-    ImportError::coded(ErrorCode::SourceFolderUnreadable)
+#[derive(Clone, Copy)]
+enum Side {
+    Source,
+    Target,
+}
+
+fn classify(e: &io::Error, side: Side) -> ErrorCode {
+    match e.raw_os_error() {
+        Some(libc::ENOSPC | libc::EDQUOT) => ErrorCode::SourceImportSpace,
+        _ if matches!(side, Side::Target) => ErrorCode::SourceImportWriteFailed,
+        _ if e.kind() == io::ErrorKind::NotFound => ErrorCode::SourceFolderMoved,
+        Some(
+            libc::ENOTCONN
+            | libc::EHOSTDOWN
+            | libc::EHOSTUNREACH
+            | libc::ETIMEDOUT
+            | libc::EIO
+            | libc::ESTALE,
+        ) => ErrorCode::SourceFolderDisconnected,
+        _ if matches!(
+            e.kind(),
+            io::ErrorKind::TimedOut | io::ErrorKind::NotConnected | io::ErrorKind::HostUnreachable
+        ) =>
+        {
+            ErrorCode::SourceFolderDisconnected
+        }
+        _ => ErrorCode::SourceFolderUnreadable,
+    }
+}
+
+fn source_error(e: io::Error) -> ImportError {
+    ImportError::coded(classify(&e, Side::Source))
+}
+
+fn target_error(e: io::Error) -> ImportError {
+    ImportError::coded(classify(&e, Side::Target))
+}
+
+fn numbered_name(stem: &str, ext: &str, n: usize) -> String {
+    let suffix = format!(" ({n}).{ext}");
+    let mut cut = stem.len().min(255usize.saturating_sub(suffix.len()));
+    while !stem.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}{suffix}", &stem[..cut])
 }
 
 fn stopped(app: &App, job: &Job) -> bool {
@@ -151,17 +200,17 @@ fn copy_file<'a>(
     let path = Path::new(name);
     let stem = path.file_stem().and_then(|n| n.to_str()).unwrap_or("model");
     let ext = path.extension().and_then(|n| n.to_str()).unwrap_or("");
-    let mut attempt = 0u64;
+    let mut attempt = 0;
     let (name, mut target) = loop {
         let candidate = if attempt == 0 {
             name.to_owned()
         } else {
-            format!("{stem} ({attempt}).{ext}")
+            numbered_name(stem, ext, attempt)
         };
         match dir.create(&candidate) {
             Ok(file) => break (candidate, file),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => attempt += 1,
-            Err(e) => return Err(io_error(e)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 999 => attempt += 1,
+            Err(e) => return Err(target_error(e)),
         }
         if cancelled() {
             return Err("cancelled".into());
@@ -179,21 +228,21 @@ fn copy_file<'a>(
             return Err("cancelled".into());
         }
         let length = buffer.len().min(remaining as usize);
-        let n = source.read(&mut buffer[..length]).map_err(io_error)?;
+        let n = source.read(&mut buffer[..length]).map_err(source_error)?;
         if n == 0 {
             return Err(ImportError::coded(ErrorCode::SourceFolderMoved));
         }
-        target.write_all(&buffer[..n]).map_err(io_error)?;
+        target.write_all(&buffer[..n]).map_err(target_error)?;
         remaining -= n as u64;
     }
     if cancelled() {
         return Err("cancelled".into());
     }
-    if source.read(&mut buffer[..1]).map_err(io_error)? != 0 {
+    if source.read(&mut buffer[..1]).map_err(source_error)? != 0 {
         return Err(ImportError::coded(ErrorCode::SourceFolderMoved));
     }
-    target.sync_all().map_err(io_error)?;
-    dir.sync().map_err(io_error)?;
+    target.sync_all().map_err(target_error)?;
+    dir.sync().map_err(target_error)?;
     Ok(owned)
 }
 
@@ -269,11 +318,55 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
     if !target_allowed(app, &target) {
         return Err(ImportError::coded(ErrorCode::SourceRootNotAllowed));
     }
-    let destination = Directory::open(&target).map_err(io_error)?;
+    import_files(app, rt, job, &source_root, &target, walked, in_place).map_err(|mut error| {
+        // Only expose the same root label and relative path as the source picker.
+        let basename = |path: &Path| {
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        if error.message == ErrorCode::SourceImportWriteFailed.as_str() {
+            error.params = vec![basename(&target)];
+        } else if [
+            ErrorCode::SourceFolderUnreadable,
+            ErrorCode::SourceFolderDisconnected,
+            ErrorCode::SourceFolderMoved,
+        ]
+        .iter()
+        .any(|code| error.message == code.as_str())
+        {
+            let mut label = basename(&app.config.source_roots[args.root_idx]);
+            if !args.rel.is_empty() {
+                label.push('/');
+                label.push_str(&args.rel);
+            }
+            error.params = vec![label];
+            if let Some(name) = &job.view.lock().unwrap().current {
+                error.params.push(name.clone());
+            }
+        }
+        error
+    })
+}
+
+fn import_files(
+    app: &App,
+    rt: &Runtime,
+    job: &Job,
+    source_root: &Path,
+    target: &Path,
+    walked: sources::Walked,
+    in_place: bool,
+) -> ImportResult<()> {
+    let fs = SourceAdapter {
+        roots: &app.config.source_roots,
+    };
+    let destination = Directory::open(target).map_err(target_error)?;
     if !in_place {
         sources::check_copy_space(
             walked.files.iter().map(|(_, size)| *size),
-            destination.available().map_err(io_error)?,
+            destination.available().map_err(target_error)?,
         )?;
     }
     {
@@ -292,7 +385,7 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
     };
     let changed = |mut record: FileResult| -> ImportResult<()> {
         // A missing selection or a replaced root is still a job failure.
-        fs.directory(&source_root).map_err(io_error)?;
+        fs.directory(source_root).map_err(source_error)?;
         record.kind = Some("source_changed".into());
         finish(record);
         Ok(())
@@ -318,11 +411,22 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
             models: None,
             skipped: None,
         };
-        let source = match fs.open_file(&source_path) {
-            Ok(file) if file.metadata().is_ok_and(|m| m.len() == size) => file,
+        let source = match fs
+            .open_file(&source_path)
+            .and_then(|file| Ok((file.metadata()?.len(), file)))
+        {
+            Ok((len, file)) if len == size => file,
+            Err(e)
+                if matches!(
+                    classify(&e, Side::Source),
+                    ErrorCode::SourceFolderDisconnected | ErrorCode::SourceImportSpace
+                ) && fs.directory(source_root).is_err() =>
+            {
+                return Err(source_error(e))
+            }
             // Present but unreadable: the generic "could not be read", not "removed or changed".
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                fs.directory(&source_root).map_err(io_error)?;
+                fs.directory(source_root).map_err(source_error)?;
                 finish(record);
                 continue;
             }
@@ -337,7 +441,7 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
             match copy_file(
                 &destination,
                 name,
-                source.try_clone().map_err(io_error)?,
+                source.try_clone().map_err(source_error)?,
                 size,
                 || stopped(app, job),
             ) {
@@ -348,7 +452,8 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
                 }
                 // Network shares answer a read of a deleted file with an error, not with its old content.
                 Err(e)
-                    if e.message == ErrorCode::SourceFolderUnreadable.as_str()
+                    if (e.message == ErrorCode::SourceFolderUnreadable.as_str()
+                        || e.message == ErrorCode::SourceFolderDisconnected.as_str())
                         && fs
                             .open_file(&source_path)
                             .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
@@ -363,7 +468,7 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
             .as_ref()
             .map_or_else(|| source_path.clone(), |c| target.join(&c.name));
         let input = match &copied {
-            Some(c) => destination.read(&c.name).map_err(io_error)?,
+            Some(c) => destination.read(&c.name).map_err(target_error)?,
             None => source,
         };
         let parsed = files::read_web_model(
@@ -387,7 +492,7 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
                 },
             };
             let (folder, last_old_id) = database.with_conn(|c| {
-                let folder = db::ensure_folder_path(c, &target, parent)?;
+                let folder = db::ensure_folder_path(c, target, parent)?;
                 Ok((folder, last_import_id(c)?))
             })?;
             database.folder.id = folder;
@@ -448,8 +553,8 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
         .any(|f| f.kind.as_deref() == Some("source_changed"));
     if lost
         && !stopped(app, job)
-        && std::fs::read_dir(&source_root)
-            .map_err(io_error)?
+        && std::fs::read_dir(source_root)
+            .map_err(source_error)?
             .next()
             .is_none()
     {
@@ -461,3 +566,56 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
 #[cfg(test)]
 #[path = "source_import/tests.rs"]
 mod tests;
+
+#[test]
+fn numbered_name_preserves_utf8_and_extension() {
+    let stem = format!("{}äxyz", "x".repeat(246));
+    for n in [1, 10, 999] {
+        let name = numbered_name(&stem, "obj", n);
+        assert!(name.len() <= 255);
+        assert!(stem.starts_with(name.strip_suffix(&format!(" ({n}).obj")).unwrap()));
+    }
+}
+
+#[test]
+fn source_import_classifies_io_by_side() {
+    for errno in [
+        libc::ENOTCONN,
+        libc::EHOSTDOWN,
+        libc::EHOSTUNREACH,
+        libc::ETIMEDOUT,
+        libc::EIO,
+        libc::ESTALE,
+    ] {
+        let e = io::Error::from_raw_os_error(errno);
+        assert_eq!(
+            classify(&e, Side::Source),
+            ErrorCode::SourceFolderDisconnected
+        );
+        assert_eq!(
+            classify(&e, Side::Target),
+            ErrorCode::SourceImportWriteFailed
+        );
+    }
+    for errno in [libc::ENOSPC, libc::EDQUOT] {
+        for side in [Side::Source, Side::Target] {
+            assert_eq!(
+                classify(&io::Error::from_raw_os_error(errno), side),
+                ErrorCode::SourceImportSpace
+            );
+        }
+    }
+    let missing = io::ErrorKind::NotFound.into();
+    assert_eq!(
+        classify(&missing, Side::Source),
+        ErrorCode::SourceFolderMoved
+    );
+    assert_eq!(
+        classify(&missing, Side::Target),
+        ErrorCode::SourceImportWriteFailed
+    );
+    assert_eq!(
+        classify(&io::ErrorKind::PermissionDenied.into(), Side::Source),
+        ErrorCode::SourceFolderUnreadable
+    );
+}

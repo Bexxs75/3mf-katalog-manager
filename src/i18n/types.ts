@@ -3789,6 +3789,12 @@ export interface Translations {
   settingsWindowSizeRemembered: string;
   settingsWindowSizeRememberedNone: string;
   settingsWindowSizeReset: string;
+  sfiMoreFiles: string;
+  sfiShowAll: string;
+  sfiReadFailed: string;
+  sfiMoved: string;
+  errSourceFolderDisconnected: string;
+  errSourceImportWriteFailed: string;
 }
 
 export function formatCount(forms: PluralForms, n: number, language: Language = 'de'): string {

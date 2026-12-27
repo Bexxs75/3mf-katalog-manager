@@ -3747,4 +3747,10 @@ export const fr: Translations = {
   mcNone: "Aucun modèle choisi",
   mcFileMissing: "Le fichier est absent et ne peut donc pas être utilisé.",
   mcApply: "Utiliser",
+  sfiMoreFiles: "… and {0} more.",
+  sfiShowAll: "Show all",
+  sfiReadFailed: "The source folder “{0}” cannot be read. Import stopped at “{1}”.",
+  sfiMoved: "The source folder “{0}” was moved or removed. Import stopped at “{1}”.",
+  errSourceFolderDisconnected: "The source folder “{0}” is no longer reachable. Was the network drive disconnected? Import stopped at “{1}”. Previously imported files are kept.",
+  errSourceImportWriteFailed: "Could not write to the destination folder “{0}”.",
 };
