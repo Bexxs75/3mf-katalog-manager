@@ -67,9 +67,9 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 ### Fixed
 
 - Desktop imports distinguish unreachable sources from unsafe paths and show the first import problem without opening the details. Move and restore messages include unrecognized error codes.
-- Moving files and folders, creating folders and adding attachments also stop when the target catalog folder is empty but still has models listed.
+- **Not in the web version:** Moving files and folders, creating folders and adding attachments also stop when the target catalog folder is empty but still has models listed.
 - Folder renames on macOS network shares keep file paths intact when the share spells umlauts differently.
-- Restoring a backup brings matching models deleted after that backup out of the trash if their original place is free. A trash name that is already taken no longer makes deleting a model fail.
+- **Not in the web version:** Restoring a backup brings matching models deleted after that backup out of the trash if their original place is free. A trash name that is already taken no longer makes deleting a model fail.
 - **Web:** A source import stops with a named folder when the source becomes unreadable or disappears. Restoring a removed model without its file keeps it removed.
 - **Filament manager:** Clear and recheck the group checkbox to copy the current temperatures and print speed to the other spools. Saving only weight, location or price keeps their print settings.
 - **Not in the web version:** Model splitter: invalid values in number fields are reported instead of applied; enclosed-only cuts leave the model intact if no cross section is fully enclosed; the closed-part indicator matches the written STL and 3MF files.
@@ -1231,9 +1231,9 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 ### Behoben
 
 - Der Desktop-Import unterscheidet nicht erreichbare Quellen von unsicheren Pfaden und zeigt das erste Importproblem, ohne die Details zu öffnen. Beim Verschieben und Wiederherstellen werden unbekannte Fehlercodes angezeigt.
-- Auch Verschieben von Dateien und Ordnern, Ordner anlegen und Anhänge hinzufügen stoppen, wenn der Katalogordner leer ist, aber noch Modelle führt.
+- **Nicht in der Web-Version:** Auch Verschieben von Dateien und Ordnern, Ordner anlegen und Anhänge hinzufügen stoppen, wenn der Katalogordner leer ist, aber noch Modelle führt.
 - Das Umbenennen von Ordnern auf Netzfreigaben unter macOS lässt Dateipfade unversehrt, auch wenn die Freigabe Umlaute anders schreibt.
-- Beim Wiederherstellen einer Sicherung kommen passende, danach gelöschte Modelle aus dem Papierkorb zurück, wenn ihr ursprünglicher Platz frei ist. Ein belegter Name im Papierkorb lässt das Löschen nicht mehr scheitern.
+- **Nicht in der Web-Version:** Beim Wiederherstellen einer Sicherung kommen passende, danach gelöschte Modelle aus dem Papierkorb zurück, wenn ihr ursprünglicher Platz frei ist. Ein belegter Name im Papierkorb lässt das Löschen nicht mehr scheitern.
 - **Web:** Der Quellimport bricht mit Nennung des Ordners ab, wenn die Quelle unlesbar wird oder verschwindet. Ein entferntes Modell ohne Datei bleibt beim Wiederherstellen entfernt.
 - **Filament-Manager:** Den Haken für die Gruppe entfernen und erneut setzen, um die aktuellen Temperaturen und die Druckgeschwindigkeit auf die anderen Spulen zu übertragen. Änderungen allein an Gewicht, Lagerort oder Preis lassen deren Druckwerte unverändert.
 - **Nicht in der Web-Version:** Modell-Splitter: Ungültige Werte in Zahlenfeldern werden gemeldet statt übernommen; „Nur ganz umschlossene Teile“ lässt das Modell ganz, wenn kein Querschnitt umschlossen ist; die Anzeige „geschlossen“ passt zu den geschriebenen STL- und 3MF-Dateien.
