@@ -3759,5 +3759,6 @@ export const de: Translations = {
   impSourceUnreachable: "Quelle nicht erreichbar (Laufwerk oder Netzfreigabe getrennt?), übersprungen",
   moveReasonAlreadyThere: "Datei liegt bereits im Zielordner",
   moveReasonCode: "Fehler: {reason}",
+  moveReasonRootNotMounted: "Katalogordner leer – Laufwerk oder Netzfreigabe nicht eingehängt?",
   errCatalogRootNotMounted: 'Der Katalogordner „{0}“ ist leer, obwohl der Katalog dort Modelle führt. Vermutlich ist das Laufwerk oder die Netzfreigabe nicht eingehängt. Es wurde nichts geschrieben.',
 };

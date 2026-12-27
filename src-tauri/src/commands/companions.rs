@@ -451,6 +451,9 @@ pub async fn add_companion(
             ));
         }
         let conn = lock_db(&state)?;
+        if let Some(file) = db::get_file(&conn, id)? {
+            super::check_catalog_root(&conn, Path::new(&file.path))?;
+        }
         add_companion_with_conn(&conn, id, &source, &state.sensitive_dirs).map(to_dto)
     })
     .await

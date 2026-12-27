@@ -61,6 +61,7 @@ pub async fn create_folder(
     };
 
     let conn = lock_db(&state)?;
+    super::check_catalog_root(&conn, &new_dir)?;
     create_folder_with_conn(&conn, parent, name, &new_dir, &state.sensitive_dirs).map(Some)
 }
 
@@ -289,6 +290,9 @@ pub fn move_folder(
         .transpose()?;
 
     let conn = lock_db(&state)?;
+    if let Some(target) = target {
+        super::check_folder_root(&conn, target)?;
+    }
     move_folder_with_conn(&conn, id, target, &state.sensitive_dirs)
 }
 // async because blocking_pick_folder() blocks until the dialog closes. The

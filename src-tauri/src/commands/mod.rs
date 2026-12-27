@@ -129,6 +129,15 @@ pub use katalog_core::read::{
     FolderDto, MaterialDto, ModelFileDto, PlateFilamentUsageDto, PrintLogEntryDto, SliceInfoDto,
     TagCountDto,
 };
+/// [`check_catalog_root`] for a catalog folder named by id; an unknown id is refused later.
+fn check_folder_root(conn: &Connection, folder_id: i64) -> CmdResult<()> {
+    let folders = db::list_folders(conn)?;
+    match folders.iter().find(|f| f.id == folder_id) {
+        Some(folder) => check_catalog_root(conn, Path::new(&folder.path)),
+        None => Ok(()),
+    }
+}
+
 /// Use the same top-level folders as the desktop disk sync.
 fn check_catalog_root(conn: &Connection, target: &Path) -> CmdResult<()> {
     let roots = disk_sync::catalog_roots(conn)?;

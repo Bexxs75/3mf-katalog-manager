@@ -335,6 +335,9 @@ pub fn move_file_to_folder(
         .transpose()?;
 
     let conn = lock_db(&state)?;
+    if let Some(target) = target_id {
+        super::check_folder_root(&conn, target)?;
+    }
     let sensitive_dirs = state.sensitive_dirs.clone();
     move_file_to_folder_with_conn(&conn, id, target_id, &sensitive_dirs)
 }
@@ -381,6 +384,7 @@ pub fn move_files_to_folder(
     let target_id: i64 = folder_id
         .parse()
         .map_err(|_| "invalid folder id".to_string())?;
+    super::check_folder_root(&*lock_db(&state)?, target_id)?;
     let sensitive_dirs = state.sensitive_dirs.clone();
     move_files_to_folder_with(|| lock_db(&state), &file_ids, target_id, &sensitive_dirs)
 }

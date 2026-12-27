@@ -24,7 +24,7 @@ const ERROR_DURATION_MS = 8000;
 // Long enough to find the button, read the hint and decide.
 const UNDO_DURATION_MS = 15000;
 
-export type ReasonKey = 'moveReasonSourceMissing' | 'moveReasonFolderMissing' | 'moveReasonGone' | 'moveReasonSensitive' | 'moveReasonAlreadyThere' | 'moveReasonError' | 'moveReasonCode' | 'undoReasonNameExists' | 'undoReasonNotInTrash';
+export type ReasonKey = 'moveReasonSourceMissing' | 'moveReasonFolderMissing' | 'moveReasonGone' | 'moveReasonSensitive' | 'moveReasonAlreadyThere' | 'moveReasonError' | 'moveReasonCode' | 'moveReasonRootNotMounted' | 'undoReasonNameExists' | 'undoReasonNotInTrash';
 export const REASONS: Record<string, ReasonKey> = {
   source_missing: 'moveReasonSourceMissing',
   target_missing: 'moveReasonFolderMissing',
@@ -34,6 +34,7 @@ export const REASONS: Record<string, ReasonKey> = {
   sensitive_path: 'moveReasonSensitive',
   folder_not_found: 'moveReasonFolderMissing',
   already_there: 'moveReasonAlreadyThere',
+  catalogRootNotMounted: 'moveReasonRootNotMounted',
   error: 'moveReasonError',
   name_exists: 'undoReasonNameExists',
   not_in_trash: 'undoReasonNotInTrash',

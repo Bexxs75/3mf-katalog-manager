@@ -3359,6 +3359,7 @@ export interface Translations {
   impSourceUnreachable: string;
   moveReasonAlreadyThere: string;
   moveReasonCode: string;
+  moveReasonRootNotMounted: string;
   splitPlaneIntro: string;
   splitPlaneIntroMany: string;
   splitPlaneIntroManyFace: string;

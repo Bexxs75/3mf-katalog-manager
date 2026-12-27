@@ -749,6 +749,18 @@ fn a_source_subfolder_swapped_for_a_link_after_the_scan_leaves_the_foreign_file_
 }
 
 #[test]
+fn empty_catalog_root_is_refused_as_move_or_create_target() {
+    let f = Fixture::new();
+    let old = write(&f.catalog.join("old.stl"), &stl(3));
+    let folder = db::list_folders(&f.conn()).unwrap()[0].id;
+    db::test_insert_minimal_file(&f.conn(), &old.to_string_lossy(), None).unwrap();
+    assert!(check_folder_root(&f.conn(), folder).is_ok());
+    std::fs::rename(&old, f.base.join("aside")).unwrap();
+    let error = check_folder_root(&f.conn(), folder).unwrap_err();
+    assert_eq!(error.message, "catalogRootNotMounted");
+}
+
+#[test]
 fn empty_catalog_blocks_file_and_source_folder_jobs_before_enqueue() {
     let f = Fixture::new();
     let downloads = f.dir("downloads");

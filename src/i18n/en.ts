@@ -3759,5 +3759,6 @@ export const en: Translations = {
   impSourceUnreachable: "Source not reachable (drive or network share disconnected?), skipped",
   moveReasonAlreadyThere: "File is already in the destination folder",
   moveReasonCode: "Error: {reason}",
+  moveReasonRootNotMounted: "Catalog folder is empty – is the drive or network share mounted?",
   errCatalogRootNotMounted: 'The catalog folder "{0}" is empty although the catalog lists models there. The drive or network share is probably not mounted. Nothing was written.',
 };

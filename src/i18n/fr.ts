@@ -3759,5 +3759,6 @@ export const fr: Translations = {
   impSourceUnreachable: "Source inaccessible (lecteur ou partage réseau déconnecté ?), fichier ignoré",
   moveReasonAlreadyThere: "Le fichier se trouve déjà dans le dossier de destination",
   moveReasonCode: "Erreur : {reason}",
+  moveReasonRootNotMounted: "Le dossier du catalogue est vide : le lecteur ou le partage réseau est-il monté ?",
   errCatalogRootNotMounted: 'The catalog folder "{0}" is empty although the catalog lists models there. The drive or network share is probably not mounted. Nothing was written.',
 };
