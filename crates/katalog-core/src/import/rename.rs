@@ -299,6 +299,18 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn place_on_share() {
+        let (conn, root, source, folder, id) = fixture(false);
+        crate::import::placement::simulate_share();
+        place(&conn, id, Some(folder), Some(PREFIX), &[]).unwrap();
+        assert!(!source.exists());
+        let row = db::get_file(&conn, id).unwrap().unwrap();
+        assert_eq!(std::fs::read(row.path).unwrap(), b"original");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn disabled_placement_preserves_name_and_moves_source() {
         let (conn, root, source, folder, id) = fixture(false);
         place(&conn, id, Some(folder), None, &[]).unwrap();

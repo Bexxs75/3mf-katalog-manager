@@ -314,6 +314,15 @@ pub const CASE_INSENSITIVE_PATHS: bool = cfg!(any(windows, target_os = "macos"))
 
 /// Comparison key of a path: folded to lower case when `case_insensitive`.
 pub fn path_key(path: &Path, case_insensitive: bool) -> PathBuf {
+    if crate::fs_portable::fold_unicode() && !path.as_os_str().as_encoded_bytes().is_ascii() {
+        if let Some(text) = path.to_str() {
+            return PathBuf::from(if case_insensitive {
+                crate::file_rename::normalized_lowercase(text)
+            } else {
+                crate::fs_portable::nfc(text)
+            });
+        }
+    }
     if case_insensitive {
         PathBuf::from(path.to_string_lossy().to_lowercase())
     } else {
@@ -794,11 +803,13 @@ pub fn scan(
             .iter()
             .any(|p| normalize(Path::new(&e.path)).starts_with(normalize(Path::new(p))))
     });
-    if case_insensitive {
+    if case_insensitive || crate::fs_portable::fold_unicode() {
         // A directory entry proves presence even when the stored spelling cannot be opened.
         result
             .missing_files
             .retain(|e| !seen_files.contains(&resolver.key(Path::new(&e.path))));
+    }
+    if case_insensitive {
         suppress_case_only_new_files(&mut result, case_insensitive);
     }
     // Only roots that were compared take part in what follows (content match, missing
@@ -2178,6 +2189,51 @@ mod tests {
             &|p| hash_for_match(fs, &StdDiskSyncEffects, p),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn unicode_share_keys_and_scan() {
+        let root = crate::unique_test_dir("unicode_scan")
+            .canonicalize()
+            .unwrap();
+        let listed = root.join("Archiv u\u{308}");
+        let stored = root.join("Archiv ü");
+        std::fs::create_dir(&listed).unwrap();
+        std::fs::write(listed.join("Gru\u{308}n.obj"), OBJ_A).unwrap();
+        let conn = db::connect_in_memory().unwrap();
+        let id = db::ensure_folder_path(&conn, &root, &stored).unwrap();
+        db::test_insert_minimal_file(&conn, &stored.join("Grün.obj").to_string_lossy(), Some(id))
+            .unwrap();
+        let fs = &StdDiskScanFs;
+        for fold in [false, true] {
+            crate::fs_portable::set_fold_unicode(Some(fold));
+            for case in [false, true] {
+                assert_eq!(path_key(&stored, case) == path_key(&listed, case), fold);
+            }
+            let mut read = |dir: &Path| {
+                if dir == root {
+                    Ok(vec![(listed.clone(), listed.metadata()?.file_type())])
+                } else {
+                    read_directory(fs, dir)
+                }
+            };
+            let plan = scan(fs, &conn, &mut read, false, &|_| None).unwrap();
+            assert_eq!(plan.new_files.len(), usize::from(!fold));
+            assert_eq!(plan.new_folders.len(), usize::from(!fold));
+            if fold {
+                assert!(plan.missing_files.is_empty());
+            }
+        }
+        crate::fs_portable::set_fold_unicode(None);
+        if cfg!(target_os = "macos") {
+            let plan = scan_std(&conn, CASE_INSENSITIVE_PATHS);
+            assert!(
+                plan.new_files.is_empty()
+                    && plan.new_folders.is_empty()
+                    && plan.missing_files.is_empty()
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

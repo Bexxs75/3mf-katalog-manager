@@ -758,15 +758,28 @@ pub fn import_many_selected(
     };
     let mut batch = Vec::with_capacity(IMPORT_BATCH_SIZE);
 
+    let key =
+        |path: &Path| crate::disk_sync::path_key(path, crate::disk_sync::CASE_INSENSITIVE_PATHS);
+    let mut remaining = selected.map(|paths| {
+        paths
+            .iter()
+            .map(|p| (key(p), p.clone()))
+            .collect::<std::collections::HashMap<_, _>>()
+    });
     for root in roots {
         let folder_root = root.is_dir().then(|| root.clone());
         let mut candidates = Vec::new();
         collect_supported_files(&root, &mut candidates);
 
-        for path in candidates {
-            if selected.is_some_and(|paths| !paths.contains(&path)) {
-                continue;
-            }
+        for candidate in candidates {
+            let path = if let Some(paths) = &mut remaining {
+                let Some(selected_path) = paths.remove(&key(&candidate)) else {
+                    continue;
+                };
+                selected_path
+            } else {
+                candidate
+            };
             if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire)) {
                 return Err(CmdError::expected("cancelled"));
             }
@@ -850,6 +863,19 @@ pub fn import_many_selected(
             if mode == ImportMode::Batched && batch.len() >= IMPORT_BATCH_SIZE {
                 store_batch(db, &mut batch, &mut result, mode)?;
             }
+        }
+        if let Some(paths) = &mut remaining {
+            let root_key = key(&root);
+            paths.retain(|path_key, path| {
+                if !path_key.starts_with(&root_key) {
+                    return true;
+                }
+                if is_model_extension(path) && path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+                    log::error!(target: "import", "selected model missing from directory walk: {}", path.display());
+                    result.skip(path.to_string_lossy().into_owned(), SkipReason::Failed);
+                }
+                false
+            });
         }
     }
     if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire)) {
@@ -1369,6 +1395,60 @@ mod web_reader_tests {
 #[cfg(test)]
 mod trash_scan_tests {
     use super::*;
+    #[test]
+    fn unicode_share_selection_keeps_the_extracted_spelling() {
+        let root = crate::unique_test_dir("unicode_selected");
+        let listed = root.join("Gru\u{308}n.obj");
+        let selected = root.join("Grün.obj");
+        std::fs::write(&listed, b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        // On normalization-sensitive disks give both spellings the same contents,
+        // and walk only the decomposed name. On APFS use the actual directory walk.
+        let walk = if cfg!(target_os = "macos") {
+            root.clone()
+        } else {
+            crate::fs_portable::set_fold_unicode(Some(true));
+            std::fs::hard_link(&listed, &selected).unwrap();
+            listed
+        };
+        let mut conn = db::connect_in_memory().unwrap();
+        let result = import_many_selected(
+            &mut &mut conn,
+            vec![walk],
+            ImportMode::Atomic,
+            None,
+            Some(std::slice::from_ref(&selected)),
+        )
+        .unwrap();
+        assert_eq!(result.imported.len(), 1);
+        assert_eq!(result.imported[0].path, selected.to_string_lossy());
+        assert!(result.skipped.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn missed_selected_model_is_reported_once() {
+        let root = crate::unique_test_dir("missing_selection");
+        let trash = root.join(".katalog-papierkorb");
+        std::fs::create_dir(&trash).unwrap();
+        let model = trash.join("hidden.obj");
+        let companion = trash.join("notes.txt");
+        std::fs::write(&model, b"model").unwrap();
+        std::fs::write(&companion, b"notes").unwrap();
+        let mut conn = db::connect_in_memory().unwrap();
+        let result = import_many_selected(
+            &mut &mut conn,
+            vec![root.clone()],
+            ImportMode::Atomic,
+            None,
+            Some(&[model.clone(), companion]),
+        )
+        .unwrap();
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(result.skipped[0].reason, SkipReason::Failed);
+        assert_eq!(result.skipped[0].path, model.to_string_lossy());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn collect_excludes_only_named_web_trash_subtree() {
         let root = crate::unique_test_dir("trash_collect");

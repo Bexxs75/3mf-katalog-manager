@@ -111,7 +111,7 @@ pub fn write_zip_atomically(db_file: &Path, settings_json: &str, dest: &Path) ->
     let (tmp_path, file) =
         crate::safe_file::create_private_temp(parent, &format!(".{base}"), ".tmp")?;
     let written = (|| {
-        write_zip(db_file, settings_json, file)?.sync_all()?;
+        crate::safe_file::sync_at(&write_zip(db_file, settings_json, file)?, dest)?;
         std::fs::rename(&tmp_path, dest)
     })();
     if written.is_err() {
@@ -460,6 +460,19 @@ mod tests {
             .filter(|n| n.ends_with(".tmp") && n != "backup.zip.tmp")
             .collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn zip_on_share() {
+        let dir = crate::unique_test_dir("share_zip");
+        let db = dir.join("db");
+        std::fs::write(&db, b"data").unwrap();
+        let dest = dir.join("backup.zip");
+        crate::safe_file::set_sync_errors(Some(libc::ENOTSUP), None);
+        write_zip_atomically(&db, "{}", &dest).unwrap();
+        zip::ZipArchive::new(File::open(dest).unwrap()).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

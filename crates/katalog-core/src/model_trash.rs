@@ -911,6 +911,17 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn restore_on_share() {
+        let f = Fx::new("share_restore");
+        let (id, path) = f.trashed("m.3mf");
+        crate::import::placement::simulate_share();
+        restore_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &[]).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"model");
+        assert!(f.file(id).deleted_at.is_none());
+    }
+
+    #[test]
     fn a_taken_name_gets_the_restored_suffix() {
         let f = Fx::new("name");
         let (id, path) = f.trashed("m.3mf");

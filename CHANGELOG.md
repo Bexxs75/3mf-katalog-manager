@@ -66,6 +66,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Desktop on macOS:** On SMB shares that lack full disk flush or exclusive rename support, you can now move and rename files and folders, restore files from trash, place imports and save backups. Sync and archive import recognize equivalent Unicode spellings of names.
 - **Windows:** Source and catalog folders can now use the root of a network share. If a share is disconnected, the import names it and continues with reachable files.
 - **Web:** Source imports report files that disappear during processing. Previously removed models stay removed.
 - **Not in the web version:** An invalid cut position returns the plane to its position before typing. Valid values still move it immediately.
@@ -1221,6 +1222,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- **Desktop unter macOS:** Auf SMB-Freigaben ohne vollständige Datenträgersynchronisierung oder exklusives Umbenennen lassen sich Dateien und Ordner wieder verschieben und umbenennen, Dateien aus dem Papierkorb wiederherstellen, Importe ablegen und Sicherungen speichern. Abgleich und Archivimport erkennen gleichwertige Unicode-Schreibweisen von Namen.
 - **Windows:** Die Wurzel einer Netzwerkfreigabe lässt sich als Quell- oder Katalogordner verwenden. Bei einer getrennten Freigabe nennt der Import die Freigabe und übernimmt erreichbare Dateien.
 - **Web:** Der Quellimport nennt Dateien, die während der Verarbeitung verschwinden. Zuvor entfernte Modelle bleiben entfernt.
 - **Nicht in der Webversion:** Bei einer ungültigen Schnittposition kehrt die Ebene zur Position vor der Eingabe zurück. Gültige Werte verschieben sie weiterhin sofort.

@@ -72,9 +72,8 @@ impl Fs for RealFs {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         std::fs::canonicalize(path)
     }
-    /// Never replaces an existing target (`AlreadyExists`, also for a name that appeared after
-    /// the caller's own check); a case-only change goes over a free intermediate name. Every
-    /// caller (file, folder and companion rename, carry and undo) relies on that.
+    /// Prefer exclusive rename, using an intermediate name for case changes. On Unix
+    /// without exclusive rename, a racing empty destination folder can be replaced.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         katalog_core::file_rename::rename_no_replace(from, to)
     }

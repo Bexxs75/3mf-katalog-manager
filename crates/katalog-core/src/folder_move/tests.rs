@@ -9,6 +9,7 @@ struct FakeFs {
     fail: Option<(&'static str, usize, io::ErrorKind)>,
     seen: Cell<usize>,
     calls: RefCell<Vec<&'static str>>,
+    fallback: bool,
     no_dirs: bool,
 }
 
@@ -18,6 +19,7 @@ impl FakeFs {
             fail,
             seen: Cell::new(0),
             calls: RefCell::new(Vec::new()),
+            fallback: false,
             no_dirs: false,
         }
     }
@@ -41,6 +43,13 @@ impl FakeFs {
 impl FileRenameFs for FakeFs {
     fn symlink_metadata(&self, path: &Path) -> io::Result<std::fs::Metadata> {
         self.step("symlink_metadata")?;
+        // Simulate a case-insensitive lookup on Linux for the intermediate step.
+        if self.fallback
+            && path.file_name().is_some_and(|name| name == "ALT")
+            && path.with_file_name("Alt").exists()
+        {
+            return std::fs::symlink_metadata(path.with_file_name("Alt"));
+        }
         std::fs::symlink_metadata(path)
     }
     fn read_dir_names(&self, dir: &Path) -> io::Result<Vec<std::ffi::OsString>> {
@@ -52,6 +61,9 @@ impl FileRenameFs for FakeFs {
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         self.step("rename")?;
+        if self.fallback {
+            return crate::file_rename::rename_no_replace_fallback(from, to);
+        }
         std::fs::rename(from, to)
     }
     fn move_file(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -356,4 +368,35 @@ fn is_descendant_walks_the_parent_chain() {
     assert!(!is_descendant(&folders, w.alt, w.sub));
     assert!(!is_descendant(&folders, w.ziel, w.alt));
     w.finish();
+}
+
+#[cfg(unix)]
+#[test]
+fn fallback_folder_operations_and_rollback() {
+    for operation in ["rename", "move", "case"] {
+        for fail in [false, true] {
+            let w = world(&format!("share_{operation}_{fail}"));
+            let mut fs = FakeFs::new(None);
+            fs.fallback = true;
+            if fail {
+                w.block_updates();
+            }
+            let (result, dest) = match operation {
+                "move" => (
+                    move_folder(&w.conn, &fs, w.alt, Some(w.ziel), &[]),
+                    "Ziel/Alt",
+                ),
+                "case" => (rename_folder(&w.conn, &fs, w.alt, "ALT".into(), &[]), "ALT"),
+                _ => (rename_folder(&w.conn, &fs, w.alt, "Neu".into(), &[]), "Neu"),
+            };
+            assert_eq!(result.is_err(), fail, "{operation}: {result:?}");
+            let expected = w.dir.join(if fail { "Alt" } else { dest });
+            assert!(expected.join("sub/a.3mf").is_file());
+            assert_eq!(w.path_of(w.alt), expected.to_string_lossy());
+            if operation == "case" {
+                assert!(fs.count("rename") >= 2);
+            }
+            w.finish();
+        }
+    }
 }

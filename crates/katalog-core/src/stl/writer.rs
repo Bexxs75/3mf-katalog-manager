@@ -452,7 +452,8 @@ pub(crate) fn replace_file_atomically(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let (temp, mut file) = create_temp_beside(dir)?;
-    let result = write(&mut file).and_then(|()| file.sync_all());
+    let result =
+        write(&mut file).and_then(|()| crate::safe_file::sync_at(&file, &temp).map(|_| ()));
     drop(file);
     let result = result.and_then(|()| std::fs::rename(&temp, target));
     if result.is_err() {
@@ -472,7 +473,8 @@ fn create_file_without_replacing(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let (temp, mut file) = create_temp_beside(dir)?;
-    let result = write(&mut file).and_then(|()| file.sync_all());
+    let result =
+        write(&mut file).and_then(|()| crate::safe_file::sync_at(&file, &temp).map(|_| ()));
     drop(file);
     let result = result.and_then(|()| match std::fs::hard_link(&temp, target) {
         Ok(()) => Ok(()),
@@ -499,7 +501,7 @@ pub(crate) fn copy_into_new_file(temp: &Path, target: &Path) -> io::Result<()> {
     let mut out = options.open(target)?;
     let copied = File::open(temp)
         .and_then(|mut input| io::copy(&mut input, &mut out))
-        .and_then(|_| out.sync_all());
+        .and_then(|_| crate::safe_file::sync_at(&out, target).map(|_| ()));
     drop(out);
     if copied.is_err() {
         let _ = std::fs::remove_file(target);
@@ -533,4 +535,16 @@ fn create_temp_beside(dir: &Path) -> io::Result<(PathBuf, File)> {
         }
     }
     Err(last_err.unwrap_or_else(|| io::Error::other("no temp file could be created")))
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn copy_stl_on_share() {
+    let dir = crate::unique_test_dir("share_stl");
+    let (temp, target) = (dir.join("temp"), dir.join("model.stl"));
+    std::fs::write(&temp, b"mesh").unwrap();
+    crate::safe_file::set_sync_errors(Some(libc::ENOTSUP), None);
+    copy_into_new_file(&temp, &target).unwrap();
+    assert_eq!(std::fs::read(target).unwrap(), b"mesh");
+    std::fs::remove_dir_all(dir).unwrap();
 }

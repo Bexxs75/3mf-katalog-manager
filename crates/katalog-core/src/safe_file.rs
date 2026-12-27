@@ -7,6 +7,124 @@ use std::fs::File;
 use std::io::{Error, ErrorKind, Read};
 use std::path::Path;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Durability {
+    Full,
+    Flushed,
+    Unconfirmed,
+}
+
+#[cfg(unix)]
+fn unsupported(e: &Error) -> bool {
+    e.raw_os_error().is_some_and(|code| {
+        [
+            libc::ENOTSUP,
+            libc::EOPNOTSUPP,
+            libc::ENOSYS,
+            libc::EINVAL,
+            libc::ENOTTY,
+        ]
+        .contains(&code)
+    })
+}
+
+#[cfg(unix)]
+fn decide(
+    full: std::io::Result<()>,
+    plain: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<Durability> {
+    match full {
+        Ok(()) => Ok(Durability::Full),
+        Err(e) if unsupported(&e) => match plain() {
+            Ok(()) => Ok(Durability::Flushed),
+            Err(e) if unsupported(&e) => Ok(Durability::Unconfirmed),
+            Err(e) => Err(e),
+        },
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static SYNC_ERRORS: std::cell::Cell<(Option<i32>, Option<i32>)> = const { std::cell::Cell::new((None, None)) };
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_sync_errors(full: Option<i32>, plain: Option<i32>) {
+    SYNC_ERRORS.set((full, plain));
+}
+
+/// Some shares reject Apple's full flush but accept ordinary fsync.
+pub fn sync_file(file: &File) -> std::io::Result<Durability> {
+    #[cfg(any(test, feature = "test-support"))]
+    let full = SYNC_ERRORS.get().0.map_or_else(
+        || file.sync_all(),
+        |code| Err(Error::from_raw_os_error(code)),
+    );
+    #[cfg(not(any(test, feature = "test-support")))]
+    let full = file.sync_all();
+    #[cfg(not(unix))]
+    return full.map(|()| Durability::Full);
+    #[cfg(unix)]
+    decide(full, || {
+        use std::os::fd::AsRawFd;
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(code) = SYNC_ERRORS.get().1 {
+            return Err(Error::from_raw_os_error(code));
+        }
+        // SAFETY: the borrowed file keeps the descriptor open throughout the call.
+        if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
+            Ok(())
+        } else {
+            Err(Error::last_os_error())
+        }
+    })
+}
+
+pub(crate) fn sync_at(file: &File, path: &Path) -> std::io::Result<Durability> {
+    let durability = sync_file(file)?;
+    match durability {
+        Durability::Full => {}
+        Durability::Flushed => log::debug!(target: "datei", "Flushed: {}", path.display()),
+        Durability::Unconfirmed => log::warn!(target: "datei", "Unconfirmed: {}", path.display()),
+    }
+    Ok(durability)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn sync_only_downgrades_unsupported_operations() {
+    let err = |code| Err(Error::from_raw_os_error(code));
+    assert_eq!(decide(Ok(()), || unreachable!()).unwrap(), Durability::Full);
+    for code in [
+        libc::ENOTSUP,
+        libc::EOPNOTSUPP,
+        libc::ENOSYS,
+        libc::EINVAL,
+        libc::ENOTTY,
+    ] {
+        assert_eq!(decide(err(code), || Ok(())).unwrap(), Durability::Flushed);
+        assert_eq!(
+            decide(err(code), || err(code)).unwrap(),
+            Durability::Unconfirmed
+        );
+    }
+    for code in [libc::EIO, libc::ENOSPC, libc::EDQUOT] {
+        assert_eq!(
+            decide(err(code), || unreachable!())
+                .unwrap_err()
+                .raw_os_error(),
+            Some(code)
+        );
+        assert_eq!(
+            decide(err(libc::ENOTSUP), || err(code))
+                .unwrap_err()
+                .raw_os_error(),
+            Some(code)
+        );
+    }
+}
+
 /// A verbatim UNC share without a final separator can leave the physical
 /// root separator in the remainder. Keep all other components for validation.
 pub fn strip_root(

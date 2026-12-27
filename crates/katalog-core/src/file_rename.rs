@@ -67,15 +67,15 @@ impl FileRenameFs for StdFileRenameFs {
     }
 }
 
-/// `std::fs::rename` that never replaces an existing target: a name that is taken (also one that
-/// appeared after the caller's own check) fails with `AlreadyExists` and changes nothing.
+/// Prefer an atomic exclusive rename. Without it, a racing empty directory may be replaced
+/// on Unix (see [`rename_no_replace_fallback`]).
 /// Linux: `renameat2(RENAME_NOREPLACE)`; macOS: `renamex_np(RENAME_EXCL)`; Windows:
 /// `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` (long paths get the extended-length prefix);
-/// all atomic. A file system without the flag (EINVAL/ENOTSUP/ENOSYS), a Windows path the call
-/// still cannot take and every other platform use
+/// these primitives are atomic. File systems without the flag (EINVAL/ENOTSUP/ENOSYS),
+/// unsupported Windows paths and other platforms use
 /// [`rename_no_replace_fallback`].
 ///
-/// A case-only change (`foo` -> `Foo`) always takes two exclusive steps over a free intermediate
+/// A case-only change (`foo` -> `Foo`) always takes two steps over a free intermediate
 /// name ([`rename_via_intermediate`]): on a case-insensitive volume the new spelling is the entry
 /// itself and an exclusive call would refuse it, and on a case-sensitive volume `Foo` is just
 /// another name that must not be replaced. There is no "same entry, so replace" shortcut: any
@@ -170,15 +170,16 @@ fn rename_excl_syscall(from: &Path, to: &Path) -> io::Result<()> {
     if result == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
-/// The way without an atomic flag. It never calls the replacing `std::fs::rename`: a check
-/// followed by a rename leaves a window in which another program can create the target.
+/// Fallback without an exclusive rename flag.
 /// - A regular file is hard-linked to the new name (fails with `AlreadyExists` if the name is
 ///   taken) and the old name removed afterwards; if the file system has no hard links, the file
 ///   is copied with `create_new` instead. A failing removal of the old name keeps the new one and
 ///   reports an incomplete move ([`as_move_incomplete`]).
 /// - A symlink is linked the same way on Linux (`link` does not follow it there); elsewhere the
 ///   behaviour of `link` on a symlink differs, so it is refused.
-/// - A folder has no exclusive primitive at all and is refused with `Unsupported`.
+/// - On Unix, check for an absent target before renaming a directory. POSIX protects files,
+///   symlinks and non-empty directories, but a racing empty directory can be replaced.
+///   Other platforms refuse directory moves here.
 ///
 /// Only file systems without the exclusive flag, Windows paths the call cannot take and other
 /// platforms get here.
@@ -199,7 +200,16 @@ pub fn rename_no_replace_fallback(from: &Path, to: &Path) -> io::Result<()> {
             Err(e) => Err(io::Error::new(io::ErrorKind::Unsupported, format!("cannot rename a symbolic link without replacing: {e}"))),
         };
     }
-    // Without an exclusive primitive a taken name would be replaced or refused by chance.
+    #[cfg(unix)]
+    if file_type.is_dir() {
+        match std::fs::symlink_metadata(to) {
+            Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        crate::import::rename::race_point("before-fallback-dir-rename", to);
+        return std::fs::rename(from, to);
+    }
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "this file system cannot rename this entry without the risk of replacing another one",
@@ -1303,6 +1313,61 @@ mod tests {
         }
     }
 
+    #[test]
+    #[cfg(unix)]
+    fn directory_fallback_preserves_both_sides_except_a_racing_empty_directory() {
+        for race in [false, true] {
+            for kind in ["absent", "file", "link", "dangling", "empty", "full"] {
+                let fx = Fx::new(&format!("dir_fallback_{race}_{kind}"));
+                let (old, new) = (fx.root.join("old"), fx.root.join("new"));
+                std::fs::create_dir(&old).unwrap();
+                std::fs::write(old.join("inside"), b"model").unwrap();
+                let create = move |path: &Path| match kind {
+                    "absent" => {}
+                    "file" => std::fs::write(path, b"foreign").unwrap(),
+                    "link" => std::os::unix::fs::symlink("old", path).unwrap(),
+                    "dangling" => std::os::unix::fs::symlink("missing", path).unwrap(),
+                    _ => {
+                        std::fs::create_dir(path).unwrap();
+                        if kind == "full" {
+                            std::fs::write(path.join("other"), b"foreign").unwrap();
+                        }
+                    }
+                };
+                let _clear = ClearHook;
+                if race {
+                    crate::import::rename::set_race_hook(Some(Box::new(move |stage, path| {
+                        if stage == "before-fallback-dir-rename" {
+                            create(path);
+                        }
+                    })));
+                } else {
+                    create(&new);
+                }
+                let result = rename_no_replace_fallback(&old, &new);
+                if kind == "absent" || (race && kind == "empty") {
+                    result.unwrap();
+                    assert!(!old.exists());
+                    assert_eq!(std::fs::read(new.join("inside")).unwrap(), b"model");
+                    continue;
+                }
+                let error = result.unwrap_err();
+                if !race {
+                    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+                }
+                assert_eq!(std::fs::read(old.join("inside")).unwrap(), b"model");
+                match kind {
+                    "file" => assert_eq!(std::fs::read(new).unwrap(), b"foreign"),
+                    "full" => assert_eq!(std::fs::read(new.join("other")).unwrap(), b"foreign"),
+                    "empty" => assert_eq!(std::fs::read_dir(new).unwrap().count(), 0),
+                    "link" => assert_eq!(std::fs::read_link(new).unwrap(), Path::new("old")),
+                    _ => assert_eq!(std::fs::read_link(new).unwrap(), Path::new("missing")),
+                }
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
     #[test]
     fn the_fallback_refuses_a_folder_instead_of_risking_a_replacement() {
         let fx = Fx::new("fallback_folder");

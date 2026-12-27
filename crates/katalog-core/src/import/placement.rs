@@ -58,7 +58,7 @@ pub fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Resul
         .map(|m| m.file_type().is_symlink())
         .unwrap_or(false);
     if !is_symlink {
-        match std::fs::hard_link(from, to) {
+        match link_for_move(from, to) {
             Ok(()) => {
                 if let Err(remove_err) = std::fs::remove_file(from) {
                     return Err(move_incomplete(from, to, remove_err));
@@ -73,6 +73,25 @@ pub fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Resul
         }
     }
     move_file_by_copy(from, to)
+}
+
+fn link_for_move(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if FAIL_LINK.get() {
+        return Err(std::io::ErrorKind::Unsupported.into());
+    }
+    std::fs::hard_link(from, to)
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn simulate_share() {
+    FAIL_LINK.set(true);
+    crate::safe_file::set_sync_errors(Some(libc::ENOTSUP), None);
 }
 
 /// The permission bits a copy gets. The group bits of a file with a POSIX ACL are the
@@ -129,7 +148,7 @@ fn has_extended_acl(path: &std::path::Path) -> bool {
 /// more open than the source at any moment. setuid/setgid/sticky bits are not
 /// carried over; the owner cannot be preserved. Failing to apply time or
 /// permissions is not fatal, an incomplete copy is. A partially written
-/// target is always removed.
+/// target is removed when possible.
 pub fn move_file_by_copy(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     copy_file_new(from, to)?;
     if let Err(remove_err) = std::fs::remove_file(from) {
@@ -148,7 +167,7 @@ pub fn copy_file_new(from: &std::path::Path, to: &std::path::Path) -> std::io::R
     let copy_result = (|| -> std::io::Result<()> {
         let mut src = std::fs::File::open(from)?;
         let src_meta = src.metadata()?;
-        std::io::copy(&mut src, &mut dst)?;
+        let copied = std::io::copy(&mut src, &mut dst)?;
         // Best effort: the content is what matters. Time first, because on
         // Windows a read-only target could no longer be touched afterwards.
         if let Ok(modified) = src_meta.modified() {
@@ -164,18 +183,28 @@ pub fn copy_file_new(from: &std::path::Path, to: &std::path::Path) -> std::io::R
         {
             let _ = dst.set_permissions(src_meta.permissions());
         }
-        dst.sync_all()?;
+        let durability = crate::safe_file::sync_at(&dst, to)?;
+        drop(dst);
+        if durability != crate::safe_file::Durability::Full {
+            super::rename::race_point("before-copy-check", to);
+            let meta = std::fs::symlink_metadata(to)?;
+            if !meta.is_file() || meta.len() != copied {
+                return Err(std::io::Error::other("copy type or length mismatch"));
+            }
+        }
         Ok(())
     })();
 
-    if let Err(e) = copy_result {
-        // A partially written target is always cleaned up.
-        drop(dst);
-        let _ = std::fs::remove_file(to);
-        return Err(e);
-    }
-    drop(dst);
-    Ok(())
+    copy_result.map_err(|original| match std::fs::remove_file(to) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::io::Error::new(
+            original.kind(),
+            format!(
+                "{original}; an incomplete copy may remain at {}",
+                to.display()
+            ),
+        ),
+        _ => original,
+    })
 }
 pub fn reject_if_sensitive_path(path: &Path, sensitive_dirs: &[PathBuf]) -> CmdResult<()> {
     reject_if_sensitive_path_expanded(path, &expand_sensitive_dirs(sensitive_dirs))
@@ -245,7 +274,7 @@ pub fn comparison_path(path: &Path) -> PathBuf {
     }
     #[cfg(not(windows))]
     {
-        path.to_path_buf()
+        crate::disk_sync::path_key(path, false)
     }
 }
 /// Folder below `parent_id` that mirrors the directory of `file` inside the dropped
@@ -360,6 +389,80 @@ pub fn move_file_to_folder_with_conn(
 mod move_tests {
     use super::*;
     use crate::unique_test_dir;
+
+    #[cfg(unix)]
+    #[test]
+    fn share_copy_checks_before_removing_the_source() {
+        let dir = unique_test_dir("share_copy");
+        let (src, dst) = (dir.join("source"), dir.join("dest"));
+        simulate_share();
+        for (action, removes_source) in [
+            (
+                copy_file_new as fn(&Path, &Path) -> std::io::Result<()>,
+                false,
+            ),
+            (move_file_by_copy, true),
+            (move_file, true),
+        ] {
+            std::fs::write(&src, b"model").unwrap();
+            std::fs::write(&dst, b"foreign").unwrap();
+            assert_eq!(
+                action(&src, &dst).unwrap_err().kind(),
+                std::io::ErrorKind::AlreadyExists
+            );
+            assert_eq!(std::fs::read(&dst).unwrap(), b"foreign");
+            std::fs::remove_file(&dst).unwrap();
+            action(&src, &dst).unwrap();
+            assert_eq!(src.exists(), !removes_source);
+            assert_eq!(std::fs::read(&dst).unwrap(), b"model");
+            std::fs::remove_file(&dst).unwrap();
+        }
+        assert!(!src.exists());
+        std::fs::write(&src, b"model").unwrap();
+        crate::safe_file::set_sync_errors(Some(libc::EIO), None);
+        assert_eq!(
+            move_file(&src, &dst).unwrap_err().raw_os_error(),
+            Some(libc::EIO)
+        );
+        assert!(!dst.exists());
+        crate::safe_file::set_sync_errors(Some(libc::ENOTSUP), Some(libc::ENOTSUP));
+        crate::import::rename::set_race_hook(Some(Box::new(|stage, path| {
+            if stage == "before-copy-check" {
+                std::fs::write(path, b"x").unwrap();
+            }
+        })));
+        assert!(move_file(&src, &dst).is_err());
+        assert!(!dst.exists());
+        assert_eq!(std::fs::read(&src).unwrap(), b"model");
+        crate::import::rename::set_race_hook(None);
+        move_file(&src, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"model");
+        assert!(!src.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_cleanup_identifies_the_incomplete_copy() {
+        let dir = unique_test_dir("share_cleanup");
+        let (src, dst) = (dir.join("source"), dir.join("dest"));
+        std::fs::write(&src, b"model").unwrap();
+        simulate_share();
+        crate::import::rename::set_race_hook(Some(Box::new(|stage, path| {
+            if stage == "before-copy-check" {
+                std::fs::remove_file(path).unwrap();
+                std::fs::create_dir(path).unwrap();
+            }
+        })));
+        let error = move_file(&src, &dst).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::Other);
+        assert!(error.to_string().contains(&format!(
+            "an incomplete copy may remain at {}",
+            dst.display()
+        )));
+        assert_eq!(std::fs::read(src).unwrap(), b"model");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[cfg(unix)]
     fn mode_of(path: &std::path::Path) -> u32 {

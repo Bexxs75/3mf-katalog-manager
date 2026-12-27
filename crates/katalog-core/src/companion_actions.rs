@@ -368,7 +368,7 @@ pub fn add_companion(
             &mut Read::by_ref(&mut input).take(MAX_COMPANION_BYTES + 1 - head.len() as u64),
             &mut output,
         )?;
-        output.sync_all()?;
+        crate::safe_file::sync_at(&output, &target)?;
         Ok(head.len() as u64 + rest)
     })();
     drop(output);
@@ -1030,7 +1030,7 @@ pub fn carry(
         Err(error)
     };
     if case_insensitive
-        && old_dir.to_string_lossy().to_lowercase() == new_dir.to_string_lossy().to_lowercase()
+        && crate::disk_sync::path_key(&old_dir, true) == crate::disk_sync::path_key(&new_dir, true)
     {
         // The model's new name differs only in case: it is the same folder, which has to be
         // renamed in place (moving the files into "the other" folder would hit themselves).

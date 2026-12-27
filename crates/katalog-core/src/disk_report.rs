@@ -228,11 +228,7 @@ impl Root {
 }
 
 fn key(path: &Path) -> PathBuf {
-    if CASE_INSENSITIVE_PATHS {
-        PathBuf::from(path.to_string_lossy().to_lowercase())
-    } else {
-        path.to_path_buf()
-    }
+    crate::disk_sync::path_key(path, CASE_INSENSITIVE_PATHS)
 }
 pub(crate) fn shown(relative: &Path) -> String {
     relative

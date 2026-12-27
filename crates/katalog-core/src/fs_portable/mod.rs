@@ -11,6 +11,26 @@ pub mod recovery;
 
 use unicode_normalization::UnicodeNormalization;
 
+pub const UNICODE_INSENSITIVE_PATHS: bool = cfg!(target_os = "macos");
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static FOLD_OVERRIDE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_fold_unicode(value: Option<bool>) {
+    FOLD_OVERRIDE.set(value);
+}
+
+pub fn fold_unicode() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(value) = FOLD_OVERRIDE.get() {
+        return value;
+    }
+    UNICODE_INSENSITIVE_PATHS
+}
+
 pub fn nfc(value: &str) -> String {
     value.nfc().collect()
 }

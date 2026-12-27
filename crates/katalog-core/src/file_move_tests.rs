@@ -162,6 +162,17 @@ impl World {
 }
 
 #[test]
+#[cfg(unix)]
+fn move_on_share() {
+    let w = World::new("share");
+    let (id, old) = w.model("a.3mf");
+    crate::import::placement::simulate_share();
+    w.go(&StdFileMoveFs, id).unwrap();
+    assert!(!old.exists());
+    assert_eq!(std::fs::read(w.path_of(id)).unwrap(), b"model");
+}
+
+#[test]
 fn a_move_changes_disk_and_catalog() {
     let w = World::new("ok");
     let (id, old) = w.model("a.3mf");
