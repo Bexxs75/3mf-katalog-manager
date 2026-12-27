@@ -3789,6 +3789,7 @@ export interface Translations {
   settingsWindowSizeRemembered: string;
   settingsWindowSizeRememberedNone: string;
   settingsWindowSizeReset: string;
+  webRestoreSourceMissing: string;
 }
 
 export function formatCount(forms: PluralForms, n: number, language: Language = 'de'): string {

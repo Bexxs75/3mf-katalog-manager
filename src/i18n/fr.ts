@@ -3747,4 +3747,5 @@ export const fr: Translations = {
   mcNone: "Aucun modèle choisi",
   mcFileMissing: "Le fichier est absent et ne peut donc pas être utilisé.",
   mcApply: "Utiliser",
+  webRestoreSourceMissing: "Le fichier n’existe plus. L’entrée reste hors du catalogue et peut être supprimée définitivement.",
 };

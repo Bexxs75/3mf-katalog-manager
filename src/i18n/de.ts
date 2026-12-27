@@ -3747,4 +3747,5 @@ export const de: Translations = {
   mcNone: "Kein Modell gewählt",
   mcFileMissing: "Die Datei fehlt und lässt sich deshalb nicht übernehmen.",
   mcApply: "Übernehmen",
+  webRestoreSourceMissing: "Die Datei gibt es nicht mehr. Der Eintrag bleibt entfernt; er kann endgültig gelöscht werden.",
 };

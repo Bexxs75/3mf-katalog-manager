@@ -274,8 +274,10 @@ fn missing_sources_db_only_and_restore_missing_parent() {
     let p = f.add(1, "a.stl");
     fs::remove_file(&p).unwrap();
     f.ops.delete_file(1).unwrap();
-    assert!(f.ops.state(1).unwrap().trash_path.is_none());
-    f.ops.restore_file(1).unwrap();
+    let removed = f.ops.state(1).unwrap();
+    assert!(removed.deleted_at.is_some() && removed.trash_path.is_none());
+    assert_eq!(f.ops.restore_file(1), Err(Error::SourceMissing));
+    assert_eq!(f.ops.state(1).unwrap(), removed);
     assert!(!std::path::Path::new(&p).exists());
     fs::create_dir(f.dir.join("root/sub")).unwrap();
     f.add(2, "sub/b.stl");
@@ -289,6 +291,60 @@ fn missing_sources_db_only_and_restore_missing_parent() {
     assert_eq!(f.ops.restore_file(2), Err(Error::TrashMissing));
     assert!(!f.ops.delete_file_permanently(2).unwrap().kept_on_disk);
 }
+#[test]
+fn catalog_restore_does_not_report_a_read_failure_as_missing() {
+    let mut f = Fixture::new();
+    f.add(1, "unreadable.stl");
+    crate::catalog_removal::remove_files(&f.ops.db, &[1]).unwrap();
+    let removed = f.ops.state(1).unwrap();
+    crate::upload_fs::FSOPS_READ_ERROR.with(|error| error.set(Some(libc::EACCES)));
+    assert_eq!(f.ops.restore_file(1), Err(Error::Internal));
+    assert_eq!(f.ops.state(1).unwrap(), removed);
+}
+
+#[test]
+fn catalog_restore_refuses_directory_and_symlink_replacements() {
+    let mut f = Fixture::new();
+    let path = f.add(1, "removed.stl");
+    let target = f.add(2, "target.stl");
+    crate::catalog_removal::remove_files(&f.ops.db, &[1]).unwrap();
+    let removed = f.ops.state(1).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert_eq!(f.ops.restore_file(1), Err(Error::PathUnresolvable));
+    assert_eq!(f.ops.state(1).unwrap(), removed);
+    fs::remove_dir(&path).unwrap();
+    symlink(&target, &path).unwrap();
+    assert_eq!(f.ops.restore_file(1), Err(Error::PathUnresolvable));
+    assert_eq!(f.ops.state(1).unwrap(), removed);
+    assert_eq!(fs::read_link(path).unwrap(), std::path::Path::new(&target));
+    assert_eq!(fs::read(target).unwrap(), b"model");
+}
+
+#[test]
+fn catalog_restore_continues_after_missing_source_and_allows_permanent_removal() {
+    let mut f = Fixture::new();
+    let first = f.add(1, "a.stl");
+    let missing = f.add(2, "b.stl");
+    let last = f.add(3, "c.stl");
+    crate::catalog_removal::remove_files(&f.ops.db, &[1, 2, 3]).unwrap();
+    let removed = f.ops.state(2).unwrap();
+    fs::remove_file(&missing).unwrap();
+
+    let results = [1, 2, 3].map(|id| f.ops.restore_file(id));
+    assert_eq!(results, [Ok(()), Err(Error::SourceMissing), Ok(())]);
+    assert!(f.ops.state(1).unwrap().deleted_at.is_none());
+    assert_eq!(f.ops.state(2).unwrap(), removed);
+    assert!(f.ops.state(3).unwrap().deleted_at.is_none());
+    assert!(!std::path::Path::new(&missing).exists());
+
+    f.ops.delete_file_permanently(2).unwrap();
+    assert_eq!(f.ops.state(2), Err(Error::NotFound));
+    assert!(!std::path::Path::new(&missing).exists());
+    assert_eq!(fs::read(first).unwrap(), b"model");
+    assert_eq!(fs::read(last).unwrap(), b"model");
+}
+
 #[test]
 fn batches_snapshot_timestamp_comparison_and_control_file() {
     let mut f = Fixture::new();
@@ -2361,4 +2417,13 @@ mod missing_removal {
         f.ops.remove_missing_companion(1).unwrap();
         assert_eq!(f.ops.remove_missing_companion(1), Err(Error::Conflict));
     }
+}
+
+#[test]
+fn catalog_restore_accepts_a_hard_linked_file() {
+    let mut f = Fixture::new();
+    let path = f.add(1, "linked.stl");
+    fs::hard_link(&path, format!("{path}.twin")).unwrap();
+    crate::catalog_removal::remove_files(&f.ops.db, &[1]).unwrap();
+    assert_eq!(f.ops.restore_file(1), Ok(()));
 }

@@ -26,3 +26,4 @@ InsufficientStorage json="insufficient_storage" display=insufficient_storage som
 RestartRequired json="restart_required" display=restart_required some="restart_required" err={"Err":"restart_required"}
 NotStarted json="not_started" display=not_started some="not_started" err={"Err":"not_started"}
 Internal json="internal" display=internal some="internal" err={"Err":"internal"}
+SourceMissing json="source_missing" display=source_missing some="source_missing" err={"Err":"source_missing"}

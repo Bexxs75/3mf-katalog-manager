@@ -3747,4 +3747,5 @@ export const en: Translations = {
   mcNone: "No model chosen",
   mcFileMissing: "The file is missing and therefore cannot be used.",
   mcApply: "Use model",
+  webRestoreSourceMissing: "The file no longer exists. The entry stays removed; it can be deleted permanently.",
 };
