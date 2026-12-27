@@ -289,7 +289,7 @@
     "bgcodeCompressionUnsupported",
     "bgcodeTooLarge",
     "sourceFolderDisconnected",
-    "sourceImportWriteFailed"
+    "sourceImportWriteFailed",
     "catalogRootNotMounted"
   ],
   "legacy": [
