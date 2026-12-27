@@ -3747,4 +3747,5 @@ export const de: Translations = {
   mcNone: "Kein Modell gewählt",
   mcFileMissing: "Die Datei fehlt und lässt sich deshalb nicht übernehmen.",
   mcApply: "Übernehmen",
+  errCatalogRootNotMounted: 'Der Katalogordner „{0}“ ist leer, obwohl der Katalog dort Modelle führt. Vermutlich ist das Laufwerk oder die Netzfreigabe nicht eingehängt. Es wurde nichts geschrieben.',
 };

@@ -306,3 +306,45 @@ fn contract_17_merge_existing_uncatalogued_file_remains_skipped() {
     assert_eq!(db::list_files(&conn).unwrap().len(), 1);
     assert_eq!(std::fs::read(&existing).unwrap(), stl(42));
 }
+
+#[test]
+fn empty_catalog_refuses_archive_before_claim_or_extraction() {
+    let f = Fixture::new();
+    let target = f.target();
+    let conn = db::connect_in_memory().unwrap();
+    let folder =
+        db::insert_folder_with_parent(&conn, "catalog", None, &target.to_string_lossy()).unwrap();
+    let old = target.join("old.stl");
+    std::fs::write(&old, stl(1)).unwrap();
+    db::test_insert_minimal_file(&conn, &old.to_string_lossy(), Some(folder)).unwrap();
+    std::fs::rename(&old, f.0.join("aside")).unwrap();
+    let zip = f.zip("new", &[("model.stl".into(), stl(2))]);
+    let bytes = std::fs::read(&zip).unwrap();
+    let state = AppState {
+        import_jobs: ImportJobs::default(),
+        db: Mutex::new(conn),
+        trash_dir: f.0.join("trash"),
+        db_path: f.0.join("catalog.db"),
+        sensitive_dirs: vec![],
+    };
+    let parent = state.import_jobs.test_handoff(vec![zip.clone()]);
+    let submit = || {
+        enqueue_archives(
+            &state,
+            &ApprovedTargets::default(),
+            target.to_string_lossy().into_owned(),
+            vec![request(&zip, ConflictMode::New)],
+            true,
+            Some(parent.clone()),
+        )
+    };
+    let error = submit().err().expect("empty root");
+    assert_eq!(error.message, "catalogRootNotMounted");
+    assert_eq!(error.params, [target.to_string_lossy()]);
+    assert!(state.import_jobs.next().is_none());
+    assert!(std::fs::read_dir(&target).unwrap().next().is_none());
+    assert_eq!(std::fs::read(&zip).unwrap(), bytes);
+    std::fs::rename(f.0.join("aside"), old).unwrap();
+    submit().unwrap();
+    assert!(state.import_jobs.next().is_some());
+}

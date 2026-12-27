@@ -3747,4 +3747,5 @@ export const en: Translations = {
   mcNone: "No model chosen",
   mcFileMissing: "The file is missing and therefore cannot be used.",
   mcApply: "Use model",
+  errCatalogRootNotMounted: 'The catalog folder "{0}" is empty although the catalog lists models there. The drive or network share is probably not mounted. Nothing was written.',
 };

@@ -125,6 +125,9 @@ pub(super) fn restore_file_with_conn(
     id: i64,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<()> {
+    if file.deleted_at.is_some() {
+        check_catalog_root(conn, Path::new(&file.path))?;
+    }
     core::restore_file(
         &ModelTrashFsAdapter::new(&RealFs),
         conn,
@@ -150,12 +153,38 @@ pub(super) fn restore_files_with_conn(
     file_ids: Vec<String>,
     sensitive_dirs: &[PathBuf],
 ) -> Vec<core::RestoreFileResult> {
-    core::restore_files(
-        &ModelTrashFsAdapter::new(&RealFs),
-        conn,
-        file_ids,
-        sensitive_dirs,
-    )
+    let fs = ModelTrashFsAdapter::new(&RealFs);
+    let roots = disk_sync::catalog_roots(conn);
+    let refusal = |id: &str| {
+        // Leave invalid IDs, missing rows and non-trash entries to the core.
+        let id = id.parse().ok()?;
+        let file = match db::get_file(conn, id) {
+            Ok(Some(file)) if file.deleted_at.is_some() => file,
+            Ok(_) => return None,
+            Err(_) => return Some("error"),
+        };
+        let Ok(roots) = &roots else {
+            return Some("error");
+        };
+        katalog_core::root_guard::unmounted_root_of(conn, roots, Path::new(&file.path))
+            .err()
+            .map(|_| ErrorCode::CatalogRootNotMounted.as_str())
+    };
+    let mut seen = HashSet::new();
+    let mut results = Vec::new();
+    for id in file_ids.into_iter().filter(|id| seen.insert(id.clone())) {
+        if let Some(reason) = refusal(&id) {
+            results.push(core::RestoreFileResult {
+                id,
+                status: "failed",
+                reason: Some(reason.into()),
+                companions_kept_in_trash: 0,
+            });
+        } else {
+            results.extend(core::restore_files(&fs, conn, vec![id], sensitive_dirs));
+        }
+    }
+    results
 }
 /// Brings several models back from the trash under one catalog gate and one database lock
 /// ("Undo" after moving to the trash, "Restore all"). One result per model; a model that cannot

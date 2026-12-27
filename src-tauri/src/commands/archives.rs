@@ -166,17 +166,27 @@ fn reject_if_ancestor_of_sensitive(path: &Path, expanded_sensitive: &[PathBuf]) 
     }
 }
 
-/// All target folder checks that consume or write NOTHING.
-pub(super) fn check_target_location(
-    target_dir: &Path,
-    expanded_sensitive: &[PathBuf],
-) -> CmdResult<()> {
+/// Check before claiming archive grants and again when a queued job runs.
+pub(super) fn check_target_location(conn: &Connection, target_dir: &Path) -> CmdResult<()> {
+    check_target_directory(target_dir)?;
+    check_catalog_root(conn, target_dir)
+}
+
+fn check_target_directory(target_dir: &Path) -> CmdResult<()> {
     if !target_dir.is_dir() {
         return Err(CmdError::coded_with(
             ErrorCode::ArchiveTargetMissing,
             [target_dir.display().to_string()],
         ));
     }
+    Ok(())
+}
+
+pub(super) fn check_extraction_location(
+    target_dir: &Path,
+    expanded_sensitive: &[PathBuf],
+) -> CmdResult<()> {
+    check_target_directory(target_dir)?;
     check_managed_location(target_dir, expanded_sensitive)
 }
 
@@ -513,7 +523,7 @@ pub(super) fn extract_archives_controlled(
 ) -> CmdResult<ArchiveImportResultDto> {
     // Compute once - the guard runs for every entry.
     let expanded_sensitive = expand_sensitive_dirs(sensitive_dirs);
-    check_target_location(target_dir, &expanded_sensitive)?;
+    check_extraction_location(target_dir, &expanded_sensitive)?;
     let ctx = ExtractContext {
         cancel,
         expanded_sensitive: &expanded_sensitive,

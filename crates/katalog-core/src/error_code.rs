@@ -442,6 +442,7 @@ error_codes! {
     BgcodeChecksum => "bgcodeChecksum",
     BgcodeCompressionUnsupported => "bgcodeCompressionUnsupported",
     BgcodeTooLarge => "bgcodeTooLarge",
+    CatalogRootNotMounted => "catalogRootNotMounted",
 }
 
 #[cfg(test)]

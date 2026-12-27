@@ -287,7 +287,8 @@
     "bgcodeCorrupt",
     "bgcodeChecksum",
     "bgcodeCompressionUnsupported",
-    "bgcodeTooLarge"
+    "bgcodeTooLarge",
+    "catalogRootNotMounted"
   ],
   "legacy": [
     "cancelled",

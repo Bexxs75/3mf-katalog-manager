@@ -261,7 +261,7 @@ pub async fn export_model_as_stl<R: tauri::Runtime>(
                 .filter(|p| p.is_dir())
         });
     if scope == StlExportScope::EachPart {
-        return export_each_part(app, source, folder, base_dir, format).await;
+        return export_each_part(app, &state, source, folder, base_dir, format).await;
     }
     let name = suggested_name(&source, &scope);
     let picked = tauri::async_runtime::spawn_blocking({
@@ -284,6 +284,10 @@ pub async fn export_model_as_stl<R: tauri::Runtime>(
         return Ok(None);
     };
     let target = with_stl_extension(picked.into_path().map_err(|e| e.to_string())?);
+    {
+        let conn = lock_db(&state)?;
+        check_catalog_root(&conn, &target)?;
+    }
     let triangles = tauri::async_runtime::spawn_blocking({
         let (source, target) = (source.clone(), target.clone());
         move || write_stl_export(&source, &scope, &target, format)
@@ -311,6 +315,7 @@ pub async fn export_model_as_stl<R: tauri::Runtime>(
 /// "Each part as its own file": the user picks a folder instead of a file name.
 async fn export_each_part<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    state: &State<'_, AppState>,
     source: PathBuf,
     folder: Option<PathBuf>,
     base_dir: Option<String>,
@@ -332,6 +337,10 @@ async fn export_each_part<R: tauri::Runtime>(
         return Ok(None);
     };
     let folder = picked.into_path().map_err(|e| e.to_string())?;
+    {
+        let conn = lock_db(state)?;
+        check_catalog_root(&conn, &folder)?;
+    }
     let (files, triangles) = tauri::async_runtime::spawn_blocking({
         let (source, folder) = (source.clone(), folder.clone());
         move || {

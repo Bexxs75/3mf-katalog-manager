@@ -72,6 +72,7 @@ pub(crate) fn join_unresolved(base: &std::path::Path, tail: &str) -> std::path::
 }
 
 pub mod read;
+pub mod root_guard;
 
 pub mod write;
 
