@@ -2551,6 +2551,7 @@ export const de: Translations = {
   filamentTemperatureFrom: "von",
   filamentTemperatureTo: "bis",
   filamentApplyGroupTemperatures: "Druckwerte für alle {n} Spulen dieser Gruppe übernehmen",
+  filamentApplyGroupHint: "Die Druckwerte wurden nicht geändert. Zum Übertragen der aktuellen Werte den Haken neu setzen.",
   errSpoolGroupTemperaturesFailed: "Die Spule wurde gespeichert. Die Druckwerte der anderen Spulen konnten nicht gespeichert werden.",
   errInvalidPrintTemperature: "Temperaturen müssen ganze Zahlen zwischen 0 und 500 °C sein; von darf nicht größer als bis sein.",
   errInvalidPrintSpeed: "Geschwindigkeiten müssen ganze Zahlen zwischen 1 und 1000 mm/s sein; von darf nicht größer als bis sein.",

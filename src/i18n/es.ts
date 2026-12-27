@@ -2551,6 +2551,7 @@ export const es: Translations = {
   filamentTemperatureFrom: "desde",
   filamentTemperatureTo: "hasta",
   filamentApplyGroupTemperatures: "Aplicar los ajustes de impresión a las {n} bobinas de este grupo",
+  filamentApplyGroupHint: "Los ajustes de impresión no han cambiado. Vuelve a marcar la casilla para copiar los valores actuales.",
   errSpoolGroupTemperaturesFailed: "Se ha guardado la bobina. No se pudieron guardar los ajustes de impresión de las otras bobinas.",
   errInvalidPrintTemperature: "Las temperaturas deben ser números enteros entre 0 y 500 °C; el mínimo no puede superar el máximo.",
   errInvalidPrintSpeed: "Las velocidades deben ser números enteros entre 1 y 1000 mm/s; el mínimo no puede superar el máximo.",

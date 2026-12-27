@@ -141,6 +141,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
   const imageReadEpoch = useRef(0);
   const [partial, setPartial] = useState('');
   const [groupSaveFailed, setGroupSaveFailed] = useState(false);
+  const [groupTickTouched, setGroupTickTouched] = useState(false);
   const [applyGroupTemperatures, setApplyGroupTemperatures] = useState(true);
   const siblings = useMemo(() => editing?.kind === 'filament'
     ? (groupFilaments(knownSpools).find(group => group.spools.some(spool => spool.id === editing.id))?.spools ?? [])
@@ -216,6 +217,11 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
   // the hint is closed - otherwise it would silently save without an image.
   const [imageError, setImageError] = useState<AppError | null>(null);
   const imageErrorRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error]);
+
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -230,6 +236,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
       setImageChanged(false);
       setPartial('');
       setApplyGroupTemperatures(true);
+      setGroupTickTouched(false);
       setGroupSaveFailed(false);
       setAttempted(false);
       setTemperatureBadInput({});
@@ -325,6 +332,8 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
     colorHex: colorHexes[0] ?? listed[0] ?? form.colorHex,
     colorHexes,
   }, editing);
+  const printValuesChanged = editing && [...temperatureFields, ...speedFields].some(key => rangeValues[key] !== (editing[key] ?? null));
+  const showGroupHint = !printValuesChanged && !groupTickTouched;
   const applicableSiblings = stillInGroup ? siblings : [];
 
   const submit = async () => {
@@ -381,8 +390,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
         await invoke('update_filament_spool', { spool: payload });
         savedEditing = true;
         if (web && imageChanged) invalidateSpoolImage(editing.id);
-        const printValuesChanged = [...temperatureFields, ...speedFields].some(key => rangeValues[key] !== (editing[key] ?? null));
-        if (form.kind === 'filament' && applyGroupTemperatures && applicableSiblings.length > 0 && (printValuesChanged || groupSaveFailed)) {
+        if (form.kind === 'filament' && applyGroupTemperatures && applicableSiblings.length > 0 && (printValuesChanged || groupSaveFailed || groupTickTouched)) {
           await invoke('set_spool_print_temperatures', {
             ids: applicableSiblings.map(spool => Number(spool.id)),
             ...rangeValues,
@@ -468,14 +476,9 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
 
         <div ref={scrollRef} className="flex-1 scrollbar-stable overflow-y-scroll px-4 py-4 flex flex-col gap-5">
           {partial && <p role="status">{partial}</p>}
-          {groupSaveFailed && (
-            <p role="alert" className="text-small text-[var(--accent)] break-words">
-              <ErrorText error={expectedError('spoolGroupTemperaturesFailed')} /> <ErrorText error={error} />
-            </p>
-          )}
-          {error && !groupSaveFailed && (
-            <div role="alert" className="text-small text-[var(--accent)] break-words">
-              {t('filamentError')} <ErrorText error={error} />
+          {error && (
+            <div ref={errorRef} role="alert" className="text-small text-[var(--accent)] break-words">
+              {groupSaveFailed ? <ErrorText error={expectedError('spoolGroupTemperaturesFailed')} /> : t('filamentError')} <ErrorText error={error} />
             </div>
           )}
 
@@ -704,12 +707,23 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
                   </div>
                 ))}
                 {applicableSiblings.length > 0 && (
-                  <label className="flex items-center gap-2 text-caption">
-                    <input type="checkbox" checked={applyGroupTemperatures}
-                      onChange={event => setApplyGroupTemperatures(event.target.checked)}
-                      className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" />
-                    {t('filamentApplyGroupTemperatures').replace('{n}', String(applicableSiblings.length + 1))}
-                  </label>
+                  <div>
+                    <label className="flex items-center gap-2 text-caption">
+                      <input type="checkbox" checked={applyGroupTemperatures}
+                        aria-describedby={showGroupHint ? `${fieldId}-group-hint` : undefined}
+                        onChange={event => {
+                          setApplyGroupTemperatures(event.target.checked);
+                          setGroupTickTouched(true);
+                        }}
+                        className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" />
+                      {t('filamentApplyGroupTemperatures').replace('{n}', String(applicableSiblings.length + 1))}
+                    </label>
+                    {showGroupHint && (
+                      <p id={`${fieldId}-group-hint`} className="mt-1 text-caption text-[var(--ink-3)] leading-snug">
+                        {t('filamentApplyGroupHint')}
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

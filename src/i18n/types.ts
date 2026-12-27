@@ -2593,6 +2593,7 @@ export interface Translations {
   filamentTemperatureFrom: string;
   filamentTemperatureTo: string;
   filamentApplyGroupTemperatures: string;
+  filamentApplyGroupHint: string;
   errSpoolGroupTemperaturesFailed: string;
   errInvalidPrintTemperature: string;
   errInvalidPrintSpeed: string;

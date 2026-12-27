@@ -2551,6 +2551,7 @@ export const en: Translations = {
   filamentTemperatureFrom: "from",
   filamentTemperatureTo: "to",
   filamentApplyGroupTemperatures: "Apply print settings to all {n} spools in this group",
+  filamentApplyGroupHint: "The print values were not changed. Tick the box again to copy the current values.",
   errSpoolGroupTemperaturesFailed: "The spool was saved. Print settings for the other spools could not be saved.",
   errInvalidPrintTemperature: "Temperatures must be whole numbers from 0 to 500 °C; from must not exceed to.",
   errInvalidPrintSpeed: "Speeds must be whole numbers from 1 to 1000 mm/s; from must not exceed to.",

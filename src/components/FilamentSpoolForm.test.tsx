@@ -760,6 +760,61 @@ describe('group print temperatures', () => {
       knownLocations={[]} onSaved={onSaved} onClose={onClose} /></LanguageProvider>);
     return { onSaved, onClose };
   }
+  const currentValues = {
+    nozzleTempMin: 205, nozzleTempMax: 220, bedTempMin: 50, bedTempMax: 60,
+    printSpeedMin: 60, printSpeedMax: 300,
+  };
+  const firstWithValues = { ...spool, ...currentValues };
+
+  it('leaves empty sibling settings alone when only remaining weight changes', async () => {
+    const { onSaved } = groupForm([firstWithValues, sibling, third], firstWithValues);
+    fireEvent.change(screen.getByLabelText('Restgewicht (g)'), { target: { value: '450' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(savedSpool('update_filament_spool').remainingWeightG).toBe(450);
+    expect(invoke).not.toHaveBeenCalledWith('set_spool_print_temperatures', expect.anything());
+  });
+
+  it('copies unchanged print settings to all siblings once when rechecked', async () => {
+    const { onSaved } = groupForm([firstWithValues, sibling, third], firstWithValues);
+    const checkbox = screen.getByRole('checkbox', { name: /alle 3 Spulen/ });
+    expect(checkbox).toHaveAccessibleDescription(/Die Druckwerte wurden nicht geändert/);
+    fireEvent.click(checkbox);
+    fireEvent.click(checkbox);
+    expect(screen.queryByText(/Die Druckwerte wurden nicht geändert/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'set_spool_print_temperatures'))
+      .toEqual([['set_spool_print_temperatures', { ids: [2, 3], ...currentValues }]]);
+  });
+
+  it('skips unchanged settings when left unchecked', async () => {
+    const { onSaved } = groupForm();
+    fireEvent.click(screen.getByRole('checkbox', { name: /alle 3 Spulen/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(invoke).not.toHaveBeenCalledWith('set_spool_print_temperatures', expect.anything());
+  });
+
+  it('scrolls the group save alert into view', async () => {
+    const original = Element.prototype.scrollIntoView;
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      vi.mocked(invoke).mockImplementation(command => command === 'set_spool_print_temperatures'
+        ? Promise.reject({ message: 'spoolNotFound', expected: true }) : Promise.resolve(undefined));
+      groupForm();
+      fireEvent.change(screen.getByLabelText('Düse (°C) von'), { target: { value: '205' } });
+      expect(screen.queryByText(/Die Druckwerte wurden nicht geändert/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+      const alert = await screen.findByRole('alert');
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scroll.mock.contexts).toContain(alert);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('defaults to applying temperatures and print speed to all siblings, including clearing values', async () => {
     const { onSaved } = groupForm();
     expect(screen.getByRole('checkbox', { name: /alle 3 Spulen/ })).toBeChecked();
