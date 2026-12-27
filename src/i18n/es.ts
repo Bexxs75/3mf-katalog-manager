@@ -32,7 +32,7 @@ export const es: Translations = {
   settingsHelpHandover: "Arrastra archivos a otras aplicaciones.",
   settingsHelpSlicers: "Gestiona los laminadores y el predeterminado.",
   settingsHelpSlicerReports: "Recibe datos de impresión del laminador.",
-  settingsHelpThingiverse: "Conecta el área experimental de Thingiverse.",
+  settingsHelpThingiverse: "Conecta el área de Thingiverse.",
   settingsHelpCheck: "Busca archivos ausentes y duplicados.",
   settingsHelpBackup: "Guarda o restaura una copia del catálogo.",
   settingsHelpWebBackup: "Descarga una copia del catálogo.",

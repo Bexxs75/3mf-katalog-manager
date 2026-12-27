@@ -28,7 +28,7 @@ for printing, and managing your filament stock.
 13. [The Material Manager](#the-material-manager)
 14. [Print log](#print-log)
 15. [The trash](#the-trash)
-16. [Thingiverse search (experimental)](#thingiverse-search-experimental)
+16. [Thingiverse search](#thingiverse-search)
 17. [Settings](#settings)
 18. [Updating](#updating)
 19. [Backing up and restoring your catalog](#backing-up-and-restoring-your-catalog)
@@ -1537,9 +1537,9 @@ models of a deleted folder can be brought back. Companion files go to the trash 
 model; companion files removed on their own are restored from the model (see
 [Companion files](#companion-files)).
 
-## Thingiverse search (experimental)
+## Thingiverse search
 
-The Thingiverse area is an extra for finding models on Thingiverse. It is **off by default** and **experimental**: it needs a key of your own, and it is not yet confirmed that Thingiverse permits this way of using its interface. It only searches and shows; it never downloads files and never writes into your catalog.
+The Thingiverse area is an extra for finding models on Thingiverse. It is **off by default** and needs a key of your own. It is not yet confirmed that Thingiverse permits this way of using its interface. It only searches and shows; it never downloads files and never writes into your catalog.
 
 **Switching it on.** In Settings → Slicers & services → Thingiverse, turn on "Show the Thingiverse area". A dialog tells you first what happens: your search terms, your IP address and your key go to Thingiverse (and to Cloudflare, its protection service); there is no server of ours in between; a Thingiverse key has no partial permissions, so it gives full access to your Thingiverse account, and this app only uses it for reading; you enter into an agreement with Thingiverse yourself, its terms apply, and Thingiverse can block your access at any time. Only after you confirm does the entry "Thingiverse" appear in the bar on the left. Turning the switch off removes the entry again and drops everything held in memory.
 
@@ -1997,7 +1997,7 @@ importierst, organisierst, druckfertig machst und deine Spulen im Material Manag
 13. [Der Material Manager](#der-material-manager)
 14. [Druckprotokoll](#druckprotokoll)
 15. [Der Papierkorb](#der-papierkorb)
-16. [Thingiverse-Suche (experimentell)](#thingiverse-suche-experimentell)
+16. [Thingiverse-Suche](#thingiverse-suche)
 17. [Einstellungen](#einstellungen)
 18. [Aktualisieren](#aktualisieren)
 19. [Katalog sichern und wiederherstellen (Backup)](#katalog-sichern-und-wiederherstellen-backup)
@@ -3612,9 +3612,9 @@ Ordner neu an, falls es ihn nicht mehr gibt; so lassen sich Modelle eines gelös
 zurückholen. Begleitdateien wandern zusammen mit ihrem Modell in den Papierkorb; einzeln entfernte
 Begleitdateien stellst du über das Modell wieder her (siehe [Begleitdateien](#begleitdateien)).
 
-## Thingiverse-Suche (experimentell)
+## Thingiverse-Suche
 
-Der Bereich „Thingiverse“ ist ein Zusatz, um Modelle bei Thingiverse zu finden. Er ist **standardmäßig aus** und **experimentell**: Er braucht einen eigenen Schlüssel, und es ist noch nicht bestätigt, dass Thingiverse diese Art der Nutzung seiner Schnittstelle erlaubt. Er sucht und zeigt nur; er lädt nie Dateien herunter und schreibt nie in deinen Katalog.
+Der Bereich „Thingiverse“ ist ein Zusatz, um Modelle bei Thingiverse zu finden. Er ist **standardmäßig aus** und braucht einen eigenen Schlüssel. Es ist noch nicht bestätigt, dass Thingiverse diese Art der Nutzung seiner Schnittstelle erlaubt. Er sucht und zeigt nur; er lädt nie Dateien herunter und schreibt nie in deinen Katalog.
 
 **Einschalten.** Unter Einstellungen → Slicer & Dienste → Thingiverse den Schalter „Thingiverse-Bereich anzeigen“ einschalten. Ein Dialog sagt dir vorher, was geschieht: Deine Suchbegriffe, deine IP-Adresse und dein Schlüssel gehen an Thingiverse (und an Cloudflare, dessen Schutzdienst); es gibt keinen Server von uns dazwischen; ein Thingiverse-Schlüssel hat keine Teilberechtigungen und erlaubt damit vollen Zugriff auf dein Thingiverse-Konto, diese App benutzt ihn nur lesend; du schließt selbst eine Vereinbarung mit Thingiverse, es gelten dessen Bedingungen, und Thingiverse kann deinen Zugang jederzeit sperren. Erst nach deiner Bestätigung erscheint der Eintrag „Thingiverse“ in der Leiste links. Ausschalten entfernt den Eintrag wieder und verwirft alles, was im Arbeitsspeicher liegt.
 

@@ -32,7 +32,7 @@ export const de: Translations = {
   settingsHelpHandover: "Ziehe Dateien in andere Programme.",
   settingsHelpSlicers: "Verwalte installierte Slicer und deinen Standard-Slicer.",
   settingsHelpSlicerReports: "Empfange Druckdaten von deinem Slicer.",
-  settingsHelpThingiverse: "Verbinde den experimentellen Thingiverse-Bereich.",
+  settingsHelpThingiverse: "Verbinde den Thingiverse-Bereich.",
   settingsHelpCheck: "Suche fehlende Dateien und Duplikate.",
   settingsHelpBackup: "Sichere deinen Katalog oder stelle eine Sicherung wieder her.",
   settingsHelpWebBackup: "Lade eine Sicherung des Katalogs herunter.",

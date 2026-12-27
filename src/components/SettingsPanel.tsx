@@ -670,7 +670,7 @@ export function SettingsPanel({
               {printersSection}
               {!web && <SettingsSection id="addons" help={t('settingsHelpAddons')} title={t('settingsSecAddons')}><ImagePacksSettings /></SettingsSection>}
               {!web && <SettingsSection id="aiAccess" help={t('settingsHelpAi')} title={t('settingsSecAi')}><AiAccessSettings /></SettingsSection>}
-              <SettingsSection id="thingiverse" help={t('settingsHelpThingiverse')} advanced title={t('settingsSecThingiverse')} experimental>
+              <SettingsSection id="thingiverse" help={t('settingsHelpThingiverse')} advanced title={t('settingsSecThingiverse')}>
                 <ThingiverseSettings onEnabledChange={enabled => onThingiverseEnabledChange?.(enabled)} />
               </SettingsSection>
             </div></SettingsTabContext.Provider>

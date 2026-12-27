@@ -145,7 +145,7 @@ describe('SettingsPanel structure and keyboard', () => {
     expect(within(about).getByText('Keine Herstellerbilder installiert.')).toBeInTheDocument();
   });
 
-  it('marks drag-out and Thingiverse as experimental and nothing else', () => {
+  it('marks only drag-out as experimental', () => {
     renderPanel();
     const experimental: (string | null)[] = [];
     for (const item of groupItems('services')) {
@@ -153,7 +153,7 @@ describe('SettingsPanel structure and keyboard', () => {
       const heading = screen.getByRole('heading', { level: 3 });
       if (heading.textContent?.includes(de.tvExperimental)) experimental.push(heading.textContent.replace(de.tvExperimental, '').trim());
     }
-    expect(experimental).toEqual(['Dateien weitergeben', 'Thingiverse']);
+    expect(experimental).toEqual(['Dateien weitergeben']);
   });
 
   it('keeps the reset action visibly set apart in the Maintenance group', () => {

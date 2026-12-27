@@ -32,7 +32,7 @@ export const en: Translations = {
   settingsHelpHandover: "Drag files into other applications.",
   settingsHelpSlicers: "Manage installed slicers and your default slicer.",
   settingsHelpSlicerReports: "Receive print data from your slicer.",
-  settingsHelpThingiverse: "Connect the experimental Thingiverse area.",
+  settingsHelpThingiverse: "Connect the Thingiverse area.",
   settingsHelpCheck: "Find missing files and duplicates.",
   settingsHelpBackup: "Back up your catalog or restore a backup.",
   settingsHelpWebBackup: "Download a catalog backup.",

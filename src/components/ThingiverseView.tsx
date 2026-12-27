@@ -123,7 +123,6 @@ export function ThingiverseView({ onOpenSettings }: { onOpenSettings: () => void
       <div className="px-4 py-2 border-b border-[var(--line)] border-l-4 border-l-[var(--accent)] bg-[var(--panel-2)]">
         <div className="flex items-center gap-2">
           <h2 className="text-title font-semibold">{t('tvAreaTitle')}</h2>
-          <span className="px-1.5 rounded-full border border-[var(--line-strong)] text-caption text-[var(--ink-2)]">{t('tvExperimental')}</span>
         </div>
         <p className="text-small text-[var(--ink-2)]">{t('tvAreaSource')}</p>
       </div>
