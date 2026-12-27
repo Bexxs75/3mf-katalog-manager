@@ -254,3 +254,33 @@ it('does not offer "try tilted" without the engine ability', async () => {
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(de.splitterErrConnectorCollision));
   expect(screen.queryByRole('button', { name: de.splitConnTryTilt })).toBeNull();
 });
+
+it('blocks planning and setting for a bad fixed angle and accepts a comma decimal', async () => {
+  show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} canTilt />);
+  fireEvent.click(axisRadio(de.splitConnAxisTilted));
+  fireEvent.click(screen.getByRole('radio', { name: de.splitConnTiltFixed }));
+  const angle = screen.getByRole('textbox', { name: de.splitConnTiltAngle });
+  fireEvent.change(angle, { target: { value: 'abc' } });
+  fireEvent.blur(angle);
+  expect(setButton()).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent(de.splitInvalidNumber);
+  fireEvent.submit(angle.closest('form')!);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  expect(calls('plan_connectors')).toHaveLength(0);
+  expect(calls('add_connectors')).toHaveLength(0);
+  fireEvent.change(angle, { target: { value: '12,5' } });
+  await waitFor(() => expect(lastPlan()).toMatchObject({ tiltDeg: 12.5 }));
+  fireEvent.click(setButton());
+  await waitFor(() => expect(calls('add_connectors')[0]?.args).toMatchObject({ tiltDeg: 12.5 }));
+});
+
+it('ignores a hidden invalid peg size for a rim', async () => {
+  show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} />);
+  fireEvent.click(screen.getByLabelText(de.splitConnSizeCustom));
+  fireEvent.change(screen.getByLabelText(de.splitConnSize), { target: { value: '99' } });
+  expect(setButton()).toBeDisabled();
+  expect(screen.getByText(de.splitConnAdvanced).closest('details')).toHaveAttribute('open');
+  fireEvent.click(screen.getByRole('radio', { name: de.splitConnKindRim }));
+  expect(setButton()).toBeEnabled();
+  await waitFor(() => expect(lastPlan()).toMatchObject({ spec: { shape: 'none', sizeMm: 3 } }));
+});

@@ -244,8 +244,12 @@ describe('SplitterWorkspace', () => {
     // 75 % of the height becomes 75 % of the width.
     expect(planesOf()[0]).toEqual({ origin: [15, 5, 20], normal: [1, 0, 0] });
     fireEvent.change(screen.getByLabelText(de.splitTilt), { target: { value: '90' } });
-    fireEvent.blur(screen.getByLabelText(de.splitTilt)); // the typed 90 is clamped and shown clamped once the field is left
-    expect((screen.getByLabelText(de.splitTilt) as HTMLInputElement).value).toBe('80');
+    fireEvent.blur(screen.getByLabelText(de.splitTilt));
+    expect(screen.getByLabelText(de.splitTilt)).toHaveValue('90');
+    expect(screen.getByLabelText(de.splitTilt)).toBeInvalid();
+    fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+    expect(splitter.cutPlane).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(de.splitTilt), { target: { value: '80' } });
     fireEvent.click(screen.getByRole('button', { name: de.splitPlaneAdd }));
     expect(planesOf()).toHaveLength(2);
     // X is taken, so the new plane quarters the model along Y.
@@ -1055,4 +1059,33 @@ it.each([false, true])('passes the layer peg capability to the colour tool: %s',
   goTo(de.splitToolColor);
   await screen.findByLabelText(de.splitColorMethodLayer);
   expect(!!screen.queryByLabelText(de.splitLayerPegs)).toBe(supported);
+});
+
+it.each([true, false])('keeps the color action clickable during threshold analysis (success %s)', async success => {
+  const { analyzed, failed } = await import('./splitter/testSupport');
+  vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, commands: [...info.commands, 'color_split', 'color_split.parts'] });
+  const answer = { sessionId: null, files: [], result: analyzed };
+  const run = vi.mocked(splitter.runSplitOp).mockResolvedValueOnce(answer).mockResolvedValueOnce(answer);
+  open();
+  await screen.findByTestId('preview');
+  goTo(de.splitToolColor);
+  await screen.findByText(de.splitRatingYellow);
+  fireEvent.click(screen.getByLabelText(de.splitMergeSmall));
+  const field = screen.getByLabelText(de.splitMergeBelow);
+  await waitFor(() => expect(field).toHaveProperty('readOnly', false));
+  let finish!: () => void;
+  run.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finish = () => success ? resolve(answer) : reject(failed);
+  }));
+  fireEvent.change(field, { target: { value: '12,5' } });
+  fireEvent.blur(field);
+  const button = screen.getByRole('button', { name: de.splitRun });
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  const splits = () => run.mock.calls.filter(call => call[1] === 'color_split');
+  expect(splits()).toHaveLength(0);
+  await act(async () => finish());
+  expect(splits()).toHaveLength(success ? 1 : 0);
+  if (success) expect(splits()[0][2]).toMatchObject({ mergeBelowMm2: 12.5 });
+  else expect(screen.getByRole('alert')).toHaveTextContent(de.splitterErrGeometryFailed);
 });

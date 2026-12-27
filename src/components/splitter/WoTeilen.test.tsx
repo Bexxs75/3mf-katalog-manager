@@ -241,6 +241,15 @@ describe('WoTeilen', () => {
     expect(header()).toHaveTextContent(de.splitWhereFits);
   });
 
+  it('distinguishes a selected printer without dimensions from no printer', async () => {
+    describe_.mockResolvedValue({ ...fitsAnswer, fit: undefined });
+    show({ printer: null, missingBed: true });
+    await waitFor(() => expect(header()).toHaveTextContent(de.splitWhereNoPrinter));
+    fireEvent.click(header());
+    expect(screen.getByText('Der gewählte Drucker hat keine Druckbettmaße.')).toBeInTheDocument();
+    expect(screen.queryByText(de.splitWhereNoPrinterText)).toBeNull();
+  });
+
   it('measures without a fit check when there is no printer', async () => {
     describe_.mockResolvedValue({ ...fitsAnswer, fit: undefined });
     show({ printer: null });

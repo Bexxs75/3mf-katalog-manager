@@ -18,3 +18,14 @@ describe('DecimalField hints', () => {
     expect(onValue).toHaveBeenCalledWith(6);
   });
 });
+
+it('accepts fractional coordinates independently of the arrow step', () => {
+  const onValue = vi.fn();
+  field({ commit: 'range', onValue, constraints: { min: -80, max: 80, step: 1, message: 'invalid' } });
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: '12,5' } });
+  expect(input).toBeValid();
+  expect(onValue).toHaveBeenCalledWith(12.5);
+  fireEvent.keyDown(input, { key: 'ArrowUp' });
+  expect(onValue).toHaveBeenLastCalledWith(13.5);
+});

@@ -113,3 +113,32 @@ it('hints that the colour fill took the whole unpainted object and offers the sm
   expect(store.settings.mode).toBe('smart');
   expect(screen.queryByText(de.splitPaintWholeObjectNote)).toBeNull();
 });
+
+it.each([de.splitPaintBandHeight, de.splitPaintBandThickness])('blocks the band while %s is invalid', label => {
+  const store = paintStore();
+  store.set({ bandMm: 0.1 });
+  const band = vi.spyOn(store, 'band');
+  show(<PaintPanel {...props()} store={store} active simplified={false} sourceTriangles={1} />);
+  fireEvent.click(screen.getByRole('radio', { name: de.splitPaintModeHeight }));
+  const field = screen.getByRole('textbox', { name: label });
+  const button = screen.getByRole('button', { name: de.splitPaintBandApply });
+  fireEvent.change(field, { target: { value: 'abc' } });
+  fireEvent.blur(field);
+  expect(field).toHaveValue('abc');
+  expect(field).toBeInvalid();
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(band).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: label === de.splitPaintBandHeight ? '0' : '0,1' } });
+  expect(field).toBeValid();
+  expect(button).toBeEnabled();
+});
+
+it('does not block the band for a height set by a click that is off the field step', () => {
+  const store = paintStore();
+  store.set({ bandMm: 0.1 });
+  show(<PaintPanel {...props()} store={store} active simplified={false} sourceTriangles={1} />);
+  fireEvent.click(screen.getByRole('radio', { name: de.splitPaintModeHeight }));
+  act(() => store.set({ bandZ: 0.03 }));
+  expect(screen.getByRole('button', { name: de.splitPaintBandApply })).toBeEnabled();
+});

@@ -23,6 +23,7 @@ interface Props {
   fileId: string;
   /** Null: no printer with bed dimensions, the model is measured without a fit check. */
   printer: WhereTarget | null;
+  missingBed?: boolean;
   /** The chosen figures (undefined: all); the one answer is narrowed to them without asking again. */
   scope: number[] | undefined;
   /** Planes are being cut or saved: they cannot be taken over now. */
@@ -51,7 +52,7 @@ function Status({ ok, children }: { ok: boolean; children: React.ReactNode }) {
  * sizes alone) and says whether it fits the printer's bed. If not, it suggests planes per axis,
  * which the user ticks and takes over into the straight-cut tool; nothing is split before "Split".
  */
-export function WoTeilen({ fileId, printer, scope, disabled, onApply, currentPlaneIds }: Props) {
+export function WoTeilen({ fileId, printer, missingBed, scope, disabled, onApply, currentPlaneIds }: Props) {
   const t = useT();
   const count = useFormatCount();
   const id = useId();
@@ -149,7 +150,7 @@ export function WoTeilen({ fileId, printer, scope, disabled, onApply, currentPla
           <div className="space-y-3">
             <Facts summary={summary} />
             {summary.incomplete && <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitWhereIncomplete')}</p>}
-            {summary.fit ? <FitText summary={summary} printer={printer} notes={state.status === 'ready' ? fitNotes(state.result.objects, scope) : NO_NOTES} /> : <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitWhereNoPrinterText')}</p>}
+            {summary.fit ? <FitText summary={summary} printer={printer} notes={state.status === 'ready' ? fitNotes(state.result.objects, scope) : NO_NOTES} /> : <p className="m-0 text-caption text-[var(--ink-2)]">{t(missingBed ? 'splitWhereMissingBed' : 'splitWhereNoPrinterText')}</p>}
             {!fits && summary.axes.length > 0 && (
               <Suggestions axes={summary.axes} unticked={unticked} onUnticked={setUnticked} specs={specs} figures={summary.figures}
                 applied={applied} tooMany={tooMany} disabled={!!disabled} onApply={() => { setAppliedKey(specKey); onApply(specs); }} />

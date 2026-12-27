@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '../../lib/transport';
@@ -455,4 +456,41 @@ it('distinguishes extra filament from saved time', async () => {
   ] } });
   open();
   expect(await screen.findByText(/9,0 min weniger · 3,0 g Filament mehr/)).toBeInTheDocument();
+});
+
+it.each(['painted', 'unpainted', 'failed'])('waits for the committed threshold analysis before splitting (%s)', async outcome => {
+  const answer = { sessionId: null, files: [], result: analyzed };
+  vi.mocked(invoke).mockResolvedValue(answer);
+  show(<ColorSplitPanel {...props()} palette={[]} canParts />);
+  await screen.findByText(de.splitRatingYellow);
+  fireEvent.click(screen.getByLabelText(de.splitMergeSmall));
+  const field = screen.getByLabelText(de.splitMergeBelow);
+  await waitFor(() => expect(field).toHaveProperty('readOnly', false));
+  let finish!: () => void;
+  vi.mocked(invoke).mockClear().mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finish = () => outcome === 'failed' ? reject(failed) : resolve(outcome === 'painted' ? answer : { ...answer, result: { objects: [] } });
+  })).mockResolvedValueOnce({ sessionId: 'new', files: ['part.3mf'], result: {} });
+  fireEvent.change(field, { target: { value: '12,5' } });
+  fireEvent.blur(field);
+  const split = screen.getByRole('button', { name: de.splitRun });
+  expect(split).toBeEnabled();
+  fireEvent.click(split);
+  expect(invoke).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  if (outcome === 'painted') {
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: expect.objectContaining({ mergeBelowMm2: 12.5 }) }));
+  } else {
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(split).toBeDisabled();
+    if (outcome === 'failed') expect(screen.getByRole('alert')).toHaveTextContent(de.splitterErrGeometryFailed);
+    else expect(screen.getByText(de.splitNoPaint)).toBeInTheDocument();
+  }
+});
+
+it('shares the initial analysis across Strict Mode effect replays', async () => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
+  show(<StrictMode><ColorSplitPanel {...props()} palette={[]} /></StrictMode>);
+  await screen.findByText(de.splitRatingYellow);
+  expect(invoke).toHaveBeenCalledTimes(1);
 });

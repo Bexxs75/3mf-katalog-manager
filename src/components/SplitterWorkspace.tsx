@@ -529,7 +529,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const primary: { label: Key; disabled: boolean; run: () => void } = resultPhase
     ? { label: savedToCatalog ? 'splitSavedToCatalogButton' : 'splitSaveToCatalog', disabled: !chosen.size || !!saving || savedToCatalog, run: () => void save('catalog') }
     : tool === 'plane' ? { label: 'splitRun', disabled: running || !planeReady, run: startCut }
-      : { label: tool === 'connectors' ? 'splitSetConnectors' : tool === 'check' ? 'splitCheckModel' : tool === 'paint' ? 'splitPaintApply' : 'splitRun', disabled: running || !!toolDisabled[tool] || toolsBlocked, run: () => toolActions.current[tool]?.() };
+      : { label: tool === 'connectors' ? 'splitSetConnectors' : tool === 'check' ? 'splitCheckModel' : tool === 'paint' ? 'splitPaintApply' : 'splitRun', disabled: (tool === 'color' ? otherBusy : running) || !!toolDisabled[tool] || toolsBlocked, run: () => toolActions.current[tool]?.() };
   const cancel: { label: Key; run: () => void } | null = running ? { label: 'splitCancelRun', run: cancelRunning }
     : resultPhase ? { label: 'splitBackToSettings', run: backFromResult } : null;
   const keyRef = useRef({ primary, cancel, saving });
@@ -680,7 +680,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           {figureRowsList.length > 0 && <FigurePicker rows={figureRowsList} chosen={figureChoice} onChosen={chooseFigures} hovered={figureHover} onHover={setFigureHover}
             disabled={running || !!saving || phase.kind === 'result'} />}
 
-          {phase.kind !== 'result' && printers && canDescribe && <WoTeilen fileId={fileId} printer={whereTarget} scope={scope} disabled={running || !!saving || !settings}
+          {phase.kind !== 'result' && printers && canDescribe && <WoTeilen fileId={fileId} printer={whereTarget} missingBed={fitPrinterId !== null && !whereTarget && printers.some(p => p.id === fitPrinterId)} scope={scope} disabled={running || !!saving || !settings}
             onApply={takeOverPlanes} currentPlaneIds={settings?.planes.map(p => p.id)} />}
 
           <div hidden={phase.kind === 'result'}>

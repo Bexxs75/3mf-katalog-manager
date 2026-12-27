@@ -10,6 +10,7 @@ import { extentOnBed, rowsOf3mf } from '../../lib/fitPlanView';
 import type { Vec3 } from '../../lib/splitPlanes';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { Icon, type IconName } from '../Icon';
+import { isValidDecimal } from './DecimalField';
 import { Advanced, fieldClass, NumberField } from './ToolFields';
 import { useNumberFormat } from './useFormat';
 import { useToolAction } from './ToolAction';
@@ -18,6 +19,19 @@ import { fileResult, OperationStatus, SplitErrorText, useSplitOperation, type Te
 
 /** Waits this long after the last change before asking the engine for the positions again. */
 const PLAN_DELAY_MS = 350;
+
+const limits = {
+  tilt: { min: 0, max: MAX_TILT_DEG, step: 0.1 },
+  size: { min: 2, max: 60, step: 0.1 },
+  length: { min: 1.5, max: 60, step: 0.1 },
+  rim: { min: 0.4, max: 30, step: 0.1 },
+  edge: { min: 0, max: 60, step: 0.1 },
+  clearance: { min: 0, max: 1, step: 0.05 },
+  area: { min: 0.1, step: 0.1 },
+  count: { min: 1, max: 64, step: 1 },
+  spacing: { min: 0, step: 0.1 },
+  wall: { min: 0, step: 0.1 },
+};
 
 type Plan = { status: 'idle' } | { status: 'running' } | { status: 'ready'; markers: ConnectorMarker[]; faces: number; tiltDeg: number } | { status: 'failed'; error: AppError };
 
@@ -86,17 +100,40 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   const thickness = Math.min(Infinity, ...pairs.flatMap(pair => [pair.partA, pair.partB].map(i => extent(i, pair.normal))));
   const auto = autoSize(pairs.length ? Math.min(...pairs.map(pair => pair.areaMm2)) : 0, thickness);
   // Clearances follow the fit until the user types an own value.
+  const hasPeg = kind !== 'rim';
   const choice: ConnectorChoice = {
-    kind, fit, shape, withRim, count: autoCount ? { kind: 'area', cm2: area } : { kind: 'fixed', count }, minWallMm: wall, minSpacingMm: spacing,
-    axis: canTilt && tilted ? 'tilted' : 'normal', tiltDeg: tiltAuto ? null : Number.isFinite(tilt) ? tilt : 0,
-    custom: customSize ? custom : { clearanceMm: custom.clearanceMm, axialClearanceMm: custom.axialClearanceMm },
+    kind, fit, shape, withRim,
+    // Rim-only requests still require peg settings. Use defaults for the hidden controls.
+    count: hasPeg && !autoCount ? { kind: 'fixed', count } : { kind: 'area', cm2: hasPeg ? area : 4 },
+    minWallMm: wall, minSpacingMm: hasPeg ? spacing : 2,
+    axis: canTilt && tilted ? 'tilted' : 'normal', tiltDeg: tiltAuto ? null : tilt,
+    custom: {
+      ...(customSize && custom),
+      ...(!hasPeg && { sizeMm: auto.sizeMm, lengthMm: auto.lengthMm }),
+      clearanceMm: custom.clearanceMm, axialClearanceMm: custom.axialClearanceMm,
+    },
   };
   const settings = connectorSettings(choice, auto);
   const usable = parts.filter(part => part.file && part.partId);
   // After fitting, the engine lays the parts on the same printer's bed again.
   const fitted = source && 'files' in source ? source.fit : undefined;
   const ready = !!source && pairs.length > 0 && usable.length >= 2 && (!('files' in source && source.placedOnBed) || !!fitted);
-  const request = ready ? {
+  const showTilt = canTilt && hasPeg;
+  const clearance = settings.spec.clearanceMm;
+  const axial = settings.spec.axialClearanceMm ?? clearance;
+  const { rim, spec } = settings;
+  const advancedValid = isValidDecimal(clearance, limits.clearance) && isValidDecimal(axial, limits.clearance)
+    && isValidDecimal(wall, limits.wall)
+    && (!hasPeg || (isValidDecimal(spec.sizeMm, limits.size) && isValidDecimal(spec.lengthMm, limits.length)
+      && isValidDecimal(spacing, limits.spacing) && (autoCount ? isValidDecimal(area, limits.area) : isValidDecimal(count, limits.count))))
+    && (!rim || (isValidDecimal(rim.widthMm, limits.rim) && isValidDecimal(rim.heightMm, limits.rim) && isValidDecimal(rim.edgeDistanceMm, limits.edge)));
+  const fieldsValid = advancedValid && (!showTilt || !tilted || tiltAuto || isValidDecimal(tilt, limits.tilt));
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const advanced = form.current?.querySelector('details');
+    if (!advancedValid && advanced) advanced.open = true;
+  }, [advancedValid]);
+  const request = ready && fieldsValid ? {
     parts: requestParts(source.sessionId, usable),
     pairs: pairs.map(({ capA, capB }) => ({ capA, capB })),
     ...settings,
@@ -136,34 +173,30 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   // An engine refusal (face too small, socket breaks through) would fail the run the same way.
   const refused = plan.status === 'failed' && plan.error.message === 'splitterFailed';
   async function run() {
-    if (!request || refused) return;
+    if (!request || refused || !fieldsValid) return;
     await planning.current;
     const response = await operation.run('add_connectors', request);
     if (response) { const result = fileResult(response); if (result) onResult({ ...result, withConnectors: true, plates: platesOf(response.result.parts) }); }
   }
-  const embedded = useToolAction('connectors', operation.busy || !ready || refused, () => void run());
+  const embedded = useToolAction('connectors', operation.busy || !ready || refused || !fieldsValid, () => void run());
 
   if (!source) return <div className="space-y-3 text-small"><p>{t('splitFirstCut')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
   if ('files' in source && source.placedOnBed && !fitted) return <div className="space-y-3 text-small"><p role="note">{t('splitConnAfterFit')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
 
   const mm = (v: number) => Number.isNaN(v) ? '–' : num(v, 1);
-  const rim = settings.rim;
   const sizeText = [
     kind !== 'rim' && t('splitConnPegSummary').replace('{0}', mm(settings.spec.sizeMm)).replace('{1}', mm(settings.spec.lengthMm)),
     rim && t('splitConnRimSummary').replace('{0}', mm(rim.widthMm)).replace('{1}', mm(rim.heightMm)),
   ].filter(Boolean).join(' · ');
   const setValue = (key: keyof ConnectorChoice['custom']) => (value: number) => setCustom(previous => ({ ...previous, [key]: value }));
   const partName = (index: number) => t('splitSimplePart').replace('{0}', String('files' in source ? source.files.indexOf(parts[index].file) + 1 : index + 1));
-  const showTilt = canTilt && kind !== 'rim';
-  const clearance = settings.spec.clearanceMm;
-  const axial = settings.spec.axialClearanceMm ?? clearance;
 
   return <div className="space-y-3 text-small">
     <p className="m-0 text-[var(--ink-2)]">{t('splitConnIntroAll')}</p>
     {fitted && <p role="note" className="m-0">{t('splitConnAfterFitBed')}</p>}
     {!allPairs.length && <p role="note" className="m-0">{t('splitCapsMissing')}</p>}
     <OperationStatus {...operation} />
-    <form onSubmit={e => { e.preventDefault(); void run(); }}>
+    <form ref={form} onSubmit={e => { e.preventDefault(); void run(); }}>
       <fieldset disabled={operation.busy} className="border-0 p-0 m-0 min-w-0 space-y-3">
         <fieldset className="border-0 p-0 m-0 min-w-0">
           <legend className="mb-1 font-semibold">{t('splitConnKind')}</legend>
@@ -202,14 +235,15 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
             <label className="flex gap-2"><input type="radio" name={`${id}-tilt`} checked={tiltAuto} onChange={() => setTiltAuto(true)} />{t('splitConnTiltAuto')}</label>
             <label className="flex gap-2"><input type="radio" name={`${id}-tilt`} checked={!tiltAuto} onChange={() => setTiltAuto(false)} />{t('splitConnTiltFixed')}</label>
             {!tiltAuto && <div className="space-y-1 pl-6">
-              <input type="range" className="w-full accent-[var(--accent)]" min={0} max={MAX_TILT_DEG} step={5} value={Number.isFinite(tilt) ? Math.min(MAX_TILT_DEG, Math.max(0, tilt)) : 0}
+              <input type="range" className="w-full accent-[var(--accent)]" min={0} max={MAX_TILT_DEG} step={5} value={Number.isFinite(tilt) ? Math.min(MAX_TILT_DEG, Math.max(0, Math.round(tilt / 5) * 5)) : 0}
                 aria-label={t('splitConnTiltAngle')} onChange={e => setTilt(e.target.valueAsNumber)} />
-              <NumberField label={t('splitConnTiltAngle')} value={tilt} onChange={setTilt} min={0} max={MAX_TILT_DEG} step={1} unit="°" />
+              <NumberField label={t('splitConnTiltAngle')} value={tilt} onChange={setTilt} {...limits.tilt} unit="°" />
             </div>}
           </div>}
         </fieldset>}
         {ready && <p className="m-0">{t(customSize ? 'splitConnCustomSize' : 'splitConnAutoSize').replace('{0}', sizeText)}</p>}
-        {ready && <div aria-live="polite" className="min-h-5">
+        {(ready || !fieldsValid) && <div aria-live="polite" className="min-h-5">
+          {!fieldsValid && <p role="status" className="m-0 text-[var(--crit)]">{t('splitInvalidNumber')}</p>}
           {plan.status === 'running' && <p role="status" className="m-0 text-[var(--ink-2)]">{t('splitConnPlanning')}</p>}
           {plan.status === 'ready' && <p role="status" className="m-0">{kind === 'rim'
             ? t('splitConnPlanRim').replace('{0}', String(plan.faces))
@@ -237,16 +271,16 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
               <label className="flex gap-2"><input type="radio" name={`${id}-size`} checked={customSize} onChange={() => { setCustomSize(true); setCustom(previous => ({ ...auto, ...previous })); }} />{t('splitConnSizeCustom')}</label>
             </fieldset>
             {kind !== 'rim' && <>
-              <NumberField label={t('splitConnSize')} value={settings.spec.sizeMm} onChange={customSize ? setValue('sizeMm') : undefined} disabled={!customSize} min={2} max={60} unit="mm" />
-              <NumberField label={t('splitConnLength')} value={settings.spec.lengthMm} onChange={customSize ? setValue('lengthMm') : undefined} disabled={!customSize} min={1.5} max={60} unit="mm" />
+              <NumberField label={t('splitConnSize')} value={settings.spec.sizeMm} onChange={customSize ? setValue('sizeMm') : undefined} disabled={!customSize} {...limits.size} unit="mm" />
+              <NumberField label={t('splitConnLength')} value={settings.spec.lengthMm} onChange={customSize ? setValue('lengthMm') : undefined} disabled={!customSize} {...limits.length} unit="mm" />
             </>}
             {rim && <>
-              <NumberField label={t('splitRimWidth')} value={rim.widthMm} onChange={customSize ? setValue('rimWidthMm') : undefined} disabled={!customSize} min={0.4} max={30} unit="mm" />
-              <NumberField label={t('splitRimHeight')} value={rim.heightMm} onChange={customSize ? setValue('rimHeightMm') : undefined} disabled={!customSize} min={0.4} max={30} unit="mm" />
-              <NumberField label={t('splitRimEdge')} value={rim.edgeDistanceMm} onChange={customSize ? setValue('rimEdgeMm') : undefined} disabled={!customSize} min={0} max={60} unit="mm" />
+              <NumberField label={t('splitRimWidth')} value={rim.widthMm} onChange={customSize ? setValue('rimWidthMm') : undefined} disabled={!customSize} {...limits.rim} unit="mm" />
+              <NumberField label={t('splitRimHeight')} value={rim.heightMm} onChange={customSize ? setValue('rimHeightMm') : undefined} disabled={!customSize} {...limits.rim} unit="mm" />
+              <NumberField label={t('splitRimEdge')} value={rim.edgeDistanceMm} onChange={customSize ? setValue('rimEdgeMm') : undefined} disabled={!customSize} {...limits.edge} unit="mm" />
             </>}
-            <NumberField label={t('splitConnClearance')} value={clearance} onChange={setValue('clearanceMm')} min={0} max={1} step={0.05} unit="mm" />
-            <NumberField label={t('splitConnAxialClearance')} value={axial} onChange={setValue('axialClearanceMm')} min={0} max={1} step={0.05} unit="mm" />
+            <NumberField label={t('splitConnClearance')} value={clearance} onChange={setValue('clearanceMm')} {...limits.clearance} unit="mm" />
+            <NumberField label={t('splitConnAxialClearance')} value={axial} onChange={setValue('axialClearanceMm')} {...limits.clearance} unit="mm" />
             {kind !== 'rim' && <>
               <label className="block">{t('splitConnShape')}<select className={`${fieldClass} w-full mt-1`} value={shape} onChange={e => setShape(e.target.value as typeof shape)}>
                 <option value="cylinder">{t('splitConnCylinder')}</option><option value="triangular_prism">{t('splitConnTriangle')}</option><option value="cuboid">{t('splitConnCuboid')}</option>
@@ -256,15 +290,15 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
                 <label className="flex gap-2"><input type="radio" name={`${id}-count`} checked={autoCount} onChange={() => setAutoCount(true)} />{t('splitConnAuto')}</label>
                 <label className="flex gap-2"><input type="radio" name={`${id}-count`} checked={!autoCount} onChange={() => setAutoCount(false)} />{t('splitConnFixed')}</label>
               </fieldset>
-              {autoCount ? <NumberField label={t('splitConnAreaPer')} value={area} onChange={setArea} min={0.1} unit="cm²" /> : <NumberField label={t('splitConnCount')} value={count} onChange={setCount} min={1} max={64} step={1} />}
-              <NumberField label={t('splitConnSpacing')} value={spacing} onChange={setSpacing} min={0} unit="mm" />
+              {autoCount ? <NumberField label={t('splitConnAreaPer')} value={area} onChange={setArea} {...limits.area} unit="cm²" /> : <NumberField label={t('splitConnCount')} value={count} onChange={setCount} {...limits.count} />}
+              <NumberField label={t('splitConnSpacing')} value={spacing} onChange={setSpacing} {...limits.spacing} unit="mm" />
             </>}
-            <NumberField label={t('splitConnMinWall')} value={wall} onChange={setWall} min={0} unit="mm" />
+            <NumberField label={t('splitConnMinWall')} value={wall} onChange={setWall} {...limits.wall} unit="mm" />
             {rim && <p role="note" className="m-0 text-[var(--ink-2)]">{t('splitRimNote')}</p>}
           </div>
         </Advanced>
         <p className="m-0 text-[var(--ink-2)]">{t('splitConnScopeAll')}</p>
-        {!embedded && <button className={catalogActionButton} type="submit" disabled={!ready || refused}>{t('splitSetConnectors')}</button>}
+        {!embedded && <button className={catalogActionButton} type="submit" disabled={!ready || refused || !fieldsValid}>{t('splitSetConnectors')}</button>}
       </fieldset>
     </form>
   </div>;

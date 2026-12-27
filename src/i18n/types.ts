@@ -3790,6 +3790,7 @@ export interface Translations {
   settingsWindowSizeRemembered: string;
   settingsWindowSizeRememberedNone: string;
   settingsWindowSizeReset: string;
+  splitWhereMissingBed: string;
 }
 
 export function formatCount(forms: PluralForms, n: number, language: Language = 'de'): string {
