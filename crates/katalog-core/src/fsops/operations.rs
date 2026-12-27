@@ -975,7 +975,8 @@ fn batch_budget() -> Duration {
     if let Some(budget) = super::tests::BATCH_BUDGET.with(|b| b.get()) {
         return budget;
     }
-    Duration::from_secs(20)
+    // Other crates' tests (dev-dependency feature) must not depend on how busy the machine is.
+    Duration::from_secs(if cfg!(feature = "test-support") { 600 } else { 20 })
 }
 // File handles pin parents, but a local writer may concurrently relocate an ancestor.
 // File operations accept this residual risk; directory operations recheck parent chains.

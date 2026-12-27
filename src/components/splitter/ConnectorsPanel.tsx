@@ -146,7 +146,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   if (!source) return <div className="space-y-3 text-small"><p>{t('splitFirstCut')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
   if ('files' in source && source.placedOnBed && !fitted) return <div className="space-y-3 text-small"><p role="note">{t('splitConnAfterFit')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
 
-  const mm = (v: number) => num(v, 1);
+  const mm = (v: number) => Number.isNaN(v) ? '–' : num(v, 1);
   const rim = settings.rim;
   const sizeText = [
     kind !== 'rim' && t('splitConnPegSummary').replace('{0}', mm(settings.spec.sizeMm)).replace('{1}', mm(settings.spec.lengthMm)),

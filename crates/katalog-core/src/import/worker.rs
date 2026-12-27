@@ -210,10 +210,6 @@ pub fn run_models<A: ArchiveTypes>(
         options: job.options.clone(),
     };
     let database = &mut configured;
-    let last_old_id: i64 = database.with_conn(|conn| {
-        conn.query_row("SELECT COALESCE(MAX(id), 0) FROM files", [], |r| r.get(0))
-            .map_err(|e| format!("database: {e}").into())
-    })?;
     let candidates = if job.options.fixed_folder.is_some() {
         let mut data = job.data.lock().unwrap();
         data.known = roots.len();
@@ -245,6 +241,15 @@ pub fn run_models<A: ArchiveTypes>(
         })?
     } else {
         HashSet::new()
+    };
+    // Only placing needs to tell rows of this import from older ones it brought back.
+    let last_old_id: i64 = if job.placement_required || !rename_paths.is_empty() {
+        database.with_conn(|conn| {
+            conn.query_row("SELECT COALESCE(MAX(id), 0) FROM files", [], |r| r.get(0))
+                .map_err(|e| format!("database: {e}").into())
+        })?
+    } else {
+        i64::MAX
     };
     job.transition(ImportState::Importing);
     let mut batch = Vec::new();
