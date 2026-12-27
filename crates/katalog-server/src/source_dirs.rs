@@ -66,7 +66,7 @@ impl SourceAdapter<'_> {
             .iter()
             .enumerate()
             .find_map(|(i, root)| {
-                let rel = path.strip_prefix(root).ok()?;
+                let rel = katalog_core::safe_file::strip_root(path, root).ok()?;
                 relative(rel.to_str()?).ok()?;
                 Some((i, rel))
             })
@@ -329,9 +329,7 @@ fn browse(
             }
             let owner = if depth == 0 {
                 entries.push(Entry {
-                    rel: child
-                        .path
-                        .strip_prefix(&fs.roots[idx])
+                    rel: katalog_core::safe_file::strip_root(&child.path, &fs.roots[idx])
                         .map_err(|_| denied())?
                         .to_string_lossy()
                         .into_owned(),

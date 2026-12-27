@@ -51,7 +51,7 @@ pub(super) fn list_known_copies_with_conn(conn: &Connection) -> CmdResult<KnownC
         let path = Path::new(&row.path);
         let relative_path = roots
             .iter()
-            .find_map(|root| path.strip_prefix(root).ok())
+            .find_map(|root| katalog_core::safe_file::strip_root(path, root).ok())
             .unwrap_or(path)
             .to_string_lossy()
             .into_owned();

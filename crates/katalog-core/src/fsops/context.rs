@@ -585,10 +585,8 @@ fn mount_physical(path: &Path, id: Option<u64>, mounts: &[MountLocation]) -> Res
         .filter(|m| id.map_or_else(|| path.starts_with(&m.point), |id| id == m.mount_id))
         .max_by_key(|m| m.point.components().count())
         .ok_or(Error::Unsupported)?;
-    Ok(m.root.join(
-        path.strip_prefix(&m.point)
-            .map_err(|_| Error::PathUnresolvable)?,
-    ))
+    Ok(m.root
+        .join(crate::safe_file::strip_root(path, &m.point).map_err(|_| Error::PathUnresolvable)?))
 }
 fn mount_alias_overlap(
     a: &Directory,
@@ -604,9 +602,9 @@ fn mount_alias_overlap(
     }
     let ap = mount_physical(pa, ma, mounts)?;
     let bp = mount_physical(pb, mb, mounts)?;
-    let (ancestor, descendant, relative) = if let Ok(rel) = bp.strip_prefix(&ap) {
+    let (ancestor, descendant, relative) = if let Ok(rel) = crate::safe_file::strip_root(&bp, &ap) {
         (a, b, rel)
-    } else if let Ok(rel) = ap.strip_prefix(&bp) {
+    } else if let Ok(rel) = crate::safe_file::strip_root(&ap, &bp) {
         (b, a, rel)
     } else {
         return Ok(false);

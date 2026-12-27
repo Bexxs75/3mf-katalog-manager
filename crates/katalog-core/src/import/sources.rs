@@ -460,8 +460,7 @@ fn scan_one(
         if view.paths.contains(&key) || view.rejected.get(&key) == Some(&size) {
             continue;
         }
-        let relative_path = path
-            .strip_prefix(&root)
+        let relative_path = crate::safe_file::strip_root(&path, &root)
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
@@ -604,14 +603,14 @@ pub fn accepted_import_selection(
     for scan in scans.iter().filter(|scan| scan.unreachable) {
         let before = remaining.len();
         remaining.retain(|path| {
-            !Path::new(path)
-                .strip_prefix(&scan.folder_path)
-                .is_ok_and(|relative| {
+            !crate::safe_file::strip_root(Path::new(path), &scan.folder_path).is_ok_and(
+                |relative| {
                     !relative.as_os_str().is_empty()
                         && relative
                             .components()
                             .all(|c| matches!(c, std::path::Component::Normal(_)))
-                })
+                },
+            )
         });
         if remaining.len() != before {
             unreachable.push(scan.folder_path.clone());

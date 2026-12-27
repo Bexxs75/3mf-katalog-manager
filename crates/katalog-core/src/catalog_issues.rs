@@ -151,10 +151,9 @@ impl RootsMissingProbe {
     /// The root a path lies below (by index) and its plain components.
     fn locate<'p>(&self, path: &'p Path) -> Option<(usize, &ProbeRoot, Vec<&'p std::ffi::OsStr>)> {
         let (index, root, rel) = self.roots.iter().enumerate().find_map(|(index, root)| {
-            let rel = path
-                .strip_prefix(&root.stored)
+            let rel = crate::safe_file::strip_root(path, &root.stored)
                 .ok()
-                .or_else(|| path.strip_prefix(root.canonical.as_deref()?).ok())?;
+                .or_else(|| crate::safe_file::strip_root(path, root.canonical.as_deref()?).ok())?;
             Some((index, root, rel))
         })?;
         let mut parts = Vec::new();

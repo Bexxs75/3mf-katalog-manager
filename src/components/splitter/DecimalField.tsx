@@ -41,6 +41,8 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
   // Bumped when the field is left, so the draft is replaced by the (possibly clamped) value after the parent has rendered it.
   const [settled, setSettled] = useState(0);
 
+  const rangeStart = useRef<number | null>(null);
+
   // True from the moment this field hands a number to the parent until that has been rendered; the parent may clamp it, and the
   // text being typed must not be replaced by that ("0" clamped to "0.1" would break typing "0.5").
   const ownChange = useRef(false);
@@ -53,7 +55,10 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
   // Any other change (handle drag, button, other plane) shows up at once, even while the field still has the focus.
   useLayoutEffect(() => {
     if (ownChange.current) ownChange.current = false;
-    else setDraft(formatDecimal(value, language));
+    else {
+      rangeStart.current = null;
+      setDraft(formatDecimal(value, language));
+    }
   }, [value, language]);
   useLayoutEffect(() => { if (settled > 0) setDraft(formatDecimal(value, language)); }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -72,7 +77,7 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
     input.current?.setCustomValidity(invalid && constraints ? constraints.message : '');
   }, [invalid, constraints]);
 
-  const settle = () => { setSettled(n => n + 1); };
+  const settle = () => { rangeStart.current = null; setSettled(n => n + 1); };
   // Only Enter asks for the native bubble: on blur it would pull the focus back and trap the user in the field.
   const finish = (report: boolean) => {
     if (commit && invalid) {
@@ -108,7 +113,15 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
       onChange={e => {
         setDraft(e.target.value);
         const parsed = parseDecimal(e.target.value);
-        if (commit === 'blur' || (commit && !valid(parsed))) return;
+        if (commit === 'blur') return;
+        if (commit === 'range') {
+          // A valid prefix previews the position only while the draft stays valid.
+          rangeStart.current ??= value;
+          if (!valid(parsed)) {
+            if (value !== rangeStart.current) emit(rangeStart.current);
+            return;
+          }
+        }
         if (parsed !== null) emit(parsed);
         else if (constraints) emit(NaN);
       }}

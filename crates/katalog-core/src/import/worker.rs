@@ -91,6 +91,14 @@ fn scan_candidates_observed<A: ArchiveTypes>(
     }
     out
 }
+fn confined_relative<'a>(path: &'a Path, root: &Path) -> Option<&'a Path> {
+    let relative = crate::safe_file::strip_root(path, root).ok()?;
+    relative
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+        .then_some(relative)
+}
+
 /// Check confinement before reading and again before moving. Only a missing normal
 /// component below an allowed root counts as deleted, never a link or traversal.
 fn check_confinement(path: &Path, roots: &[PathBuf]) -> Result<(), &'static str> {
@@ -99,15 +107,9 @@ fn check_confinement(path: &Path, roots: &[PathBuf]) -> Result<(), &'static str>
     }
     let mut reason = "unsafe";
     'roots: for root in roots {
-        let Ok(relative) = path.strip_prefix(root) else {
+        let Some(relative) = confined_relative(path, root) else {
             continue;
         };
-        if !relative
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-        {
-            continue;
-        }
         let mut current = root.clone();
         for component in relative.components() {
             current.push(component);
@@ -178,9 +180,15 @@ fn flush_models<A: ArchiveTypes>(
     result
 }
 
+/// Capture before storing a batch so cleanup can distinguish revived rows.
+pub fn last_import_id(conn: &Connection) -> CmdResult<i64> {
+    conn.query_row("SELECT COALESCE(MAX(id), 0) FROM files", [], |r| r.get(0))
+        .map_err(|e| format!("database: {e}").into())
+}
+
 /// A concurrent move or trash operation may already have changed the catalog row.
 /// A row older than this import was brought back by it and goes back to "removed", keeping its data.
-fn discard_missing_import(
+pub fn discard_missing_import(
     conn: &mut Connection,
     file: &ModelFileDto,
     last_old_id: i64,
@@ -244,10 +252,7 @@ pub fn run_models<A: ArchiveTypes>(
     };
     // Only placing needs to tell rows of this import from older ones it brought back.
     let last_old_id: i64 = if job.placement_required || !rename_paths.is_empty() {
-        database.with_conn(|conn| {
-            conn.query_row("SELECT COALESCE(MAX(id), 0) FROM files", [], |r| r.get(0))
-                .map_err(|e| format!("database: {e}").into())
-        })?
+        database.with_conn(|conn| last_import_id(conn))?
     } else {
         i64::MAX
     };
@@ -594,6 +599,23 @@ fn heartbeat_with_wait<A: ArchiveTypes>(job: Arc<ImportJob<A>>, mut wait: impl F
 mod scan_tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[cfg(windows)]
+    #[test]
+    fn confinement_accepts_only_normal_descendants_of_unc_shares() {
+        for root in [r"\\?\UNC\server\share", r"\\server\share"] {
+            let root = Path::new(root);
+            let child = crate::join_unresolved(root, "sub/a.stl");
+            assert_eq!(
+                confined_relative(&child, root),
+                Some(Path::new(r"sub\a.stl"))
+            );
+            for tail in ["../outside", "sub/../outside", "C:/outside"] {
+                assert!(confined_relative(&crate::join_unresolved(root, tail), root).is_none());
+            }
+            assert!(confined_relative(Path::new(r"\\other\share\a.stl"), root).is_none());
+        }
+    }
 
     #[derive(Default)]
     struct Clock(AtomicU64);

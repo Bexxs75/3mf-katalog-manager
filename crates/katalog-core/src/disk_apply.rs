@@ -743,8 +743,7 @@ pub fn read_new_file(
 /// new is hung below its cataloged parent folder). Only rows are written; nothing happens on disk,
 /// and the caller has resolved `dir` as an existing directory.
 pub fn ensure_folder_chain(conn: &Connection, root_dir: &Path, dir: &Path) -> Result<i64, String> {
-    let inside = dir
-        .strip_prefix(root_dir)
+    let inside = crate::safe_file::strip_root(dir, root_dir)
         .is_ok_and(|rel| rel.components().all(|c| matches!(c, Component::Normal(_))));
     if !inside {
         return Err("folder outside the root".into());
@@ -782,9 +781,7 @@ pub fn store_new_file(
         .map_err(|_| SkipReason::Failed)?;
     let known = CatalogPaths::load(&tx)?;
     let canonical_logical = anchored.roots[row.root].canonical.join(
-        logical
-            .strip_prefix(&stored_root)
-            .map_err(|_| SkipReason::Failed)?,
+        crate::safe_file::strip_root(&logical, &stored_root).map_err(|_| SkipReason::Failed)?,
     );
     if known.contains(&logical) || known.contains(&canonical_logical) {
         return Err(SkipReason::AlreadyInCatalog);

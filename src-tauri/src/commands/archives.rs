@@ -387,8 +387,7 @@ fn extract_one(
         }
     };
     let entry_path = |path: &str| {
-        let rel = Path::new(path)
-            .strip_prefix(&dest)
+        let rel = katalog_core::safe_file::strip_root(Path::new(path), &dest)
             .unwrap_or(Path::new(path))
             .to_string_lossy()
             .replace('\\', "/");

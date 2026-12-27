@@ -269,7 +269,7 @@ pub fn ensure_folder_path(
     import_root: &Path,
     dir: &Path,
 ) -> Result<i64, DbError> {
-    let relative = dir.strip_prefix(import_root).map_err(|_| {
+    let relative = crate::safe_file::strip_root(dir, import_root).map_err(|_| {
         DbError::Other(format!(
             "{} liegt nicht unter {}",
             dir.display(),

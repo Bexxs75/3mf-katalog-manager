@@ -48,8 +48,7 @@ impl Extraction {
             .iter()
             .filter(|path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()))
             .filter(|path| {
-                let rel = path
-                    .strip_prefix(dest)
+                let rel = crate::safe_file::strip_root(path, dest)
                     .unwrap_or(path)
                     .to_string_lossy()
                     .replace('\\', "/");
@@ -65,8 +64,7 @@ impl Extraction {
             .filter(|path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()))
             .filter(|path| {
                 !is_platform_metadata(
-                    &path
-                        .strip_prefix(dest)
+                    &crate::safe_file::strip_root(path, dest)
                         .unwrap_or(path)
                         .to_string_lossy()
                         .replace('\\', "/"),

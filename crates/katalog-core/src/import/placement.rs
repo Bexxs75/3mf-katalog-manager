@@ -262,9 +262,8 @@ pub fn ensure_subfolders(
     let (Some(dir), Some(base)) = (file.parent(), root.parent()) else {
         return Ok(parent_id);
     };
-    let relative = dir
-        .strip_prefix(base)
-        .map_err(|_| CmdError::expected("moveFailed"))?;
+    let relative =
+        crate::safe_file::strip_root(dir, base).map_err(|_| CmdError::expected("moveFailed"))?;
     let mut current = parent_id;
     for component in relative.components() {
         let std::path::Component::Normal(name) = component else {

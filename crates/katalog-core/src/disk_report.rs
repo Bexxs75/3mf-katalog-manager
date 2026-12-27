@@ -213,9 +213,8 @@ pub(crate) struct Root {
 impl Root {
     /// Path relative to this root when `path` lies below it, spelled either way.
     pub(crate) fn relative(&self, path: &Path) -> Option<PathBuf> {
-        let relative = path
-            .strip_prefix(&self.stored)
-            .or_else(|_| path.strip_prefix(&self.canonical))
+        let relative = crate::safe_file::strip_root(path, &self.stored)
+            .or_else(|_| crate::safe_file::strip_root(path, &self.canonical))
             .ok()?;
         if relative.as_os_str().is_empty()
             || relative
@@ -761,7 +760,7 @@ fn walk(
                 if !budget.room(report.new_files.len()) {
                     return false;
                 }
-                if let Ok(relative) = path.strip_prefix(&root.canonical) {
+                if let Ok(relative) = crate::safe_file::strip_root(&path, &root.canonical) {
                     report.new_files.push(NewFile {
                         root: index,
                         relative_path: shown(relative),

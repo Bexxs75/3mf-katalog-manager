@@ -2398,6 +2398,53 @@ fn source_fixture(in_place: bool) -> Fixture {
 }
 
 #[tokio::test]
+async fn source_import_losing_a_file_during_store_preserves_removed_rows() {
+    for revive in [false, true] {
+        let f = source_fixture(true);
+        let source = f.app.config.source_roots[0].join("source.obj");
+        let writer = &f.app.writer.as_ref().unwrap().conn;
+        let old_id = if revive {
+            let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+            let result = wait_result(&f, &start["jobId"]).await;
+            let id = result["files"][0]["fileId"]
+                .as_str()
+                .unwrap()
+                .parse::<i64>()
+                .unwrap();
+            db::soft_delete_file(&writer.lock().unwrap(), id, None, "2026-01-01").unwrap();
+            Some(id)
+        } else {
+            None
+        };
+        // Unlink after parsing, exactly when the insert or restore reaches SQLite.
+        let path = source.clone();
+        writer
+            .lock()
+            .unwrap()
+            .update_hook(Some(
+                move |_: rusqlite::hooks::Action, _: &str, table: &str, _: i64| {
+                    if table == "files" && path.exists() {
+                        std::fs::remove_file(&path).unwrap();
+                    }
+                },
+            ))
+            .unwrap();
+        let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+        let result = wait_result(&f, &start["jobId"]).await;
+        assert!(!source.exists());
+        let file = &result["files"][0];
+        assert_eq!(file["name"], "source.obj", "{result}");
+        assert_eq!(file["state"], "invalid");
+        assert_eq!(file["kind"], "source_changed");
+        assert_eq!(source_catalog_count(&f), i64::from(revive));
+        if let Some(id) = old_id {
+            let row = db::get_file(&writer.lock().unwrap(), id).unwrap().unwrap();
+            assert!(row.deleted_at.is_some() && row.trash_path.is_none());
+        }
+    }
+}
+
+#[tokio::test]
 async fn source_import_continues_after_removed_and_resized_files() {
     let f = source_fixture(false);
     let source = &f.app.config.source_roots[0];

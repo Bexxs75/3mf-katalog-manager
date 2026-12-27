@@ -1103,7 +1103,8 @@ fn resolved(path: &std::path::Path) -> Result<PathBuf, String> {
     // Resolve symlinks in the part that exists, so overlap checks also hold for missing folders.
     for existing in normalized.ancestors() {
         if let Ok(real) = existing.canonicalize() {
-            let rest = normalized.strip_prefix(existing).expect("an ancestor");
+            let rest =
+                katalog_core::safe_file::strip_root(&normalized, existing).expect("an ancestor");
             return Ok(real.join(rest));
         }
     }

@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-pub use worker::{heartbeat, run_models};
+pub use worker::{discard_missing_import, heartbeat, last_import_id, run_models};
 use ImportError as CmdError;
 use ImportResult as CmdResult;
 

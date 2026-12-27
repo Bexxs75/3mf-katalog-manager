@@ -47,6 +47,28 @@ describe('PlaneCutPanel with the preview', () => {
     expect(preview).toHaveAttribute('aria-valuenow', '40');
   });
 
+  it('rolls back a live position preview if later digits exceed the axis bounds', () => {
+    show(<Both />);
+    const field = screen.getByLabelText<HTMLInputElement>(de.splitPosition);
+    const type = (value: string) => fireEvent.change(field, { target: { value } });
+    const plane = () => getPlaneEditor()?.settings.planes[0].position;
+    type('30');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    type('9');
+    expect(plane()).toBe(9);
+    for (const draft of ['99', '999', '9999', '99999']) type(draft);
+    expect(plane()).toBe(30);
+    fireEvent.blur(field);
+    expect(field).toHaveValue('99999');
+    expect(field.validationMessage).toBe(de.splitInvalidNumber);
+    expect(plane()).toBe(30);
+    type('25');
+    fireEvent.blur(field);
+    type('5');
+    type('-');
+    expect(plane()).toBe(25);
+  });
+
   it('keeps invalid drafts out of the preview and steps within the axis bounds', () => {
     show(<Both />);
     const field = screen.getByLabelText<HTMLInputElement>(de.splitPosition);

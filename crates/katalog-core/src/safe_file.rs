@@ -7,6 +7,24 @@ use std::fs::File;
 use std::io::{Error, ErrorKind, Read};
 use std::path::Path;
 
+/// A verbatim UNC share without a final separator can leave the physical
+/// root separator in the remainder. Keep all other components for validation.
+pub fn strip_root(
+    path: &Path,
+    root: impl AsRef<Path>,
+) -> Result<&Path, std::path::StripPrefixError> {
+    let root = root.as_ref();
+    let relative = path.strip_prefix(root)?;
+    #[cfg(windows)]
+    if root.has_root() {
+        let mut parts = relative.components();
+        if parts.next() == Some(std::path::Component::RootDir) {
+            return Ok(parts.as_path());
+        }
+    }
+    Ok(relative)
+}
+
 /// Largest model file (STL/OBJ) that is read into memory. Real models stay far
 /// below; parsing needs roughly another 1.5x of the file size.
 pub const MAX_MODEL_FILE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -104,6 +122,33 @@ pub fn harden_permissions(_path: &std::path::Path) {}
 mod tests {
     use super::*;
     use crate::unique_test_dir;
+
+    #[test]
+    fn ordinary_roots_match_strip_prefix() {
+        for (path, root) in [
+            ("models/sub/a.stl", "models"),
+            ("models/../outside", "models"),
+            ("models", "models"),
+            ("models2/file", "models"),
+            ("/models/file", ""),
+            ("/models/file", "/"),
+        ] {
+            let path = Path::new(path);
+            assert_eq!(strip_root(path, root).ok(), path.strip_prefix(root).ok());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unc_share_remainder_is_relative() {
+        for root in [r"\\?\UNC\server\share", r"\\server\share"] {
+            let path = std::path::PathBuf::from(format!(r"{root}\sub\a.stl"));
+            for base in [root.to_owned(), format!(r"{root}\")] {
+                assert_eq!(strip_root(&path, base).unwrap(), Path::new(r"sub\a.stl"));
+            }
+            assert!(strip_root(&path, format!("{root}2")).is_err());
+        }
+    }
 
     #[test]
     fn reads_a_regular_file() {

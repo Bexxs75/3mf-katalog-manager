@@ -24,7 +24,11 @@ beforeEach(() => {
   native.invoke.mockReset().mockImplementation(async (command: string) => command === 'get_ui_settings' ? { schema_version: 1, migrated_from_webview: true, values: {} } : undefined);
   Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {}, configurable: true });
 });
-afterEach(() => { delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; window.history.replaceState(null, '', '/'); });
+afterEach(async () => {
+  // Write out the debounced setting now; its timer would otherwise fire after the test environment is gone.
+  await (await import('./uiSettings')).flushUiSettings();
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; window.history.replaceState(null, '', '/');
+});
 
 describe('preferences between the two windows', () => {
   it('the main window announces nothing until a settings window exists, then every change', async () => {

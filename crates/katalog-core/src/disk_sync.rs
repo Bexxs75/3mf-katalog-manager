@@ -301,8 +301,7 @@ pub struct DiskFailedPath {
 pub fn entry(root: &Path, path: &Path, id: Option<String>) -> DiskEntry {
     DiskEntry {
         path: path.to_string_lossy().into_owned(),
-        relative_path: path
-            .strip_prefix(root)
+        relative_path: crate::safe_file::strip_root(path, root)
             .unwrap_or(path)
             .to_string_lossy()
             .into_owned(),
@@ -394,10 +393,9 @@ pub struct DiskRoot {
 impl DiskRoot {
     /// `path` (below the stored or the canonical spelling) on the canonical root.
     pub fn resolve(&self, path: &Path) -> Option<PathBuf> {
-        let relative = path
-            .strip_prefix(&self.stored)
+        let relative = crate::safe_file::strip_root(path, &self.stored)
             .ok()
-            .or_else(|| path.strip_prefix(&self.canonical).ok())?;
+            .or_else(|| crate::safe_file::strip_root(path, &self.canonical).ok())?;
         if relative
             .components()
             .any(|c| !matches!(c, std::path::Component::Normal(_)))
@@ -458,7 +456,7 @@ fn is_missing_fs(fs: &dyn DiskScanFs, path: &Path) -> std::io::Result<bool> {
 
 // The canonical root is trusted; only descendants must be free of symlinks.
 pub fn no_symlinks(fs: &dyn DiskScanFs, root: &Path, path: &Path) -> std::io::Result<bool> {
-    let Ok(relative) = path.strip_prefix(root) else {
+    let Ok(relative) = crate::safe_file::strip_root(path, root) else {
         return Ok(false);
     };
     if relative
@@ -488,7 +486,9 @@ pub fn read_directory(fs: &dyn DiskScanFs, dir: &Path) -> std::io::Result<Direct
 }
 
 fn record_skipped(scan: &mut DiskScan, root: &DiskRoot, dir: &Path) {
-    let stored = root.stored.join(dir.strip_prefix(&root.canonical).unwrap());
+    let stored = root
+        .stored
+        .join(crate::safe_file::strip_root(dir, &root.canonical).unwrap());
     scan.skipped_paths
         .push(stored.to_string_lossy().into_owned());
 }
@@ -553,7 +553,7 @@ fn walk(
                 }
                 let stored = root
                     .stored
-                    .join(path.strip_prefix(&root.canonical).unwrap());
+                    .join(crate::safe_file::strip_root(&path, &root.canonical).unwrap());
                 scan.new_files.push(entry(&root.stored, &stored, None));
                 for parent in path
                     .ancestors()
@@ -570,7 +570,7 @@ fn walk(
     for folder in new_folders {
         let stored = root
             .stored
-            .join(folder.strip_prefix(&root.canonical).unwrap());
+            .join(crate::safe_file::strip_root(&folder, &root.canonical).unwrap());
         scan.new_folders.push(entry(&root.stored, &stored, None));
     }
     Ok(())
@@ -1309,7 +1309,7 @@ fn parent_exists(fs: &dyn DiskScanFs, path: &Path) -> bool {
 /// directory disappears together with the drive, so its absence proves no deletion.
 fn on_removable_media(path: &Path) -> bool {
     ["/media", "/run/media", "/Volumes"].iter().any(|base| {
-        path.strip_prefix(base)
+        crate::safe_file::strip_root(path, base)
             .is_ok_and(|rest| rest.components().next().is_some())
     })
 }
@@ -1514,7 +1514,7 @@ fn ensure_sync_folder(
         .collect();
     for ancestor in canonical.ancestors() {
         if let Some(folder) = folders.get(&path_key(ancestor, case_insensitive)) {
-            let relative = canonical.strip_prefix(ancestor).unwrap();
+            let relative = crate::safe_file::strip_root(&canonical, ancestor).unwrap();
             if relative.as_os_str().is_empty() {
                 return Ok(folder.id);
             }
@@ -1782,8 +1782,7 @@ fn emptied_folder_target(
     // may still be there. Its row then describes something that did not move.
     let subfolder_remains = folders.iter().filter(|f| subtree.contains(&f.id)).any(|f| {
         let stored = Path::new(&f.path);
-        let relocated = stored
-            .strip_prefix(old)
+        let relocated = crate::safe_file::strip_root(stored, old)
             .map_or_else(|_| target.clone(), |rest| target.join(rest));
         remains_at_old_location(fs, stored, &relocated)
     });

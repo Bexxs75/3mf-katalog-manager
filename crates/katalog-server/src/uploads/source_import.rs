@@ -3,7 +3,7 @@ use super::*;
 use crate::source_dirs::SourceAdapter;
 use katalog_core::{
     error_code::ErrorCode,
-    import::{sources, ImportError},
+    import::{discard_missing_import, last_import_id, sources, ImportError},
     upload_fs::Directory,
 };
 use std::io::{Read, Write};
@@ -386,8 +386,9 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
                     root: parent.to_owned(),
                 },
             };
-            let folder = database.with_conn(|c| {
-                db::ensure_folder_path(c, &target, parent).map_err(ImportError::from)
+            let (folder, last_old_id) = database.with_conn(|c| {
+                let folder = db::ensure_folder_path(c, &target, parent)?;
+                Ok((folder, last_import_id(c)?))
             })?;
             database.folder.id = folder;
             let mut batch = vec![PendingImport {
@@ -407,6 +408,24 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
             if let Some(imported) = result.imported.first() {
                 if let Some(copy) = copied.as_mut() {
                     copy.keep = true;
+                } else if fs
+                    .open_file(&source_path)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    // An open handle survives unlink. Once committed, cleanup must
+                    // run even if cancellation arrived during the transaction.
+                    {
+                        let mut conn = app
+                            .writer
+                            .as_ref()
+                            .unwrap()
+                            .conn
+                            .lock()
+                            .map_err(|_| ImportError::from("database"))?;
+                        discard_missing_import(&mut conn, imported, last_old_id)?;
+                    }
+                    changed(record)?;
+                    continue;
                 }
                 record.state = "imported".into();
                 record.file_id = Some(imported.id.clone());
