@@ -132,6 +132,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - **Not in the web version:** Model splitter: specially crafted 3MF files no longer keep the splitter busy or use gigabytes of memory when opened. Nested components, the colour analysis and the subdivision of painted triangles now have limits. For an extreme model the colour saving estimate shows as unavailable.
 - **Not in the web version:** Model splitter, smoothing with area preservation: in rare cases (single scattered triangles on very thin bodies) a colour area can still deviate by up to about 0.5 % of the surface after smoothing. Shape, watertightness and volume are kept. A more exact balance is planned for later.
 - Printer link (Moonraker): on the Elegoo Centauri Carbon (OpenCentauri firmware) the material of a print was taken over as text with brackets (`["PETG", "PLA"]`), so the spool of the heaviest slot was never found. The slot list is now read, and the material of the slot that used the most is suggested.
+- **Not in the web version:** Imports, archive extraction, trash restore, splitter saves and STL exports stop when a catalog folder is empty but still has models listed. This prevents files from being hidden when a drive is mounted again.
 
 ## [0.20.1] - 2026-12-13
 
@@ -1289,6 +1290,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - **Nicht in der Web-Version:** Modell-Splitter, nach Farbe trennen: Teile, deren Flächen aufeinanderliegen, sodass an einer Kante vier Flächen zusammentreffen (zum Beispiel zwei Arme einer Figur, die sich berühren), werden jetzt nach Farben getrennt. Vorher wurde so ein Stück ungeschnitten in der Hauptfarbe ausgegeben und als gemischt oder nicht wasserdicht gemeldet. Nichts wird verschoben, das Volumen bleibt gleich.
 - **Nicht in der Web-Version:** Modell-Splitter, Glätten mit Flächenerhalt: In seltenen Fällen (einzelne verstreute Dreiecke auf sehr dünnen Körpern) kann eine Farbfläche nach dem Glätten noch um bis zu etwa 0,5 % der Oberfläche abweichen. Form, Wasserdichtigkeit und Volumen bleiben erhalten. Eine genauere Balance ist für später vorgesehen.
 - Druckeranbindung (Moonraker): Beim Elegoo Centauri Carbon (OpenCentauri-Firmware) wurde das Material der Drucke als Text mit Klammern (`["PETG", "PLA"]`) übernommen und die Spule nach dem schwersten Slot nie gefunden. Die Slot-Liste wird jetzt gelesen, vorgeschlagen wird das Material des Slots mit dem größten Verbrauch.
+- **Nicht in der Web-Version:** Import, Entpacken, Wiederherstellen aus dem Papierkorb, Speichern von Splitter-Teilen und STL-Export stoppen, wenn ein leerer Katalogordner noch Modelle im Katalog hat. So bleiben Dateien nach dem erneuten Einhängen eines Laufwerks sichtbar.
 
 ## [0.20.1] - 2026-12-13
 

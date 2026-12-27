@@ -108,7 +108,7 @@ impl DesktopJobs for ImportJobs {
         requests: &[ArchiveRequest],
         parent: Option<&str>,
     ) -> CmdResult<Option<String>> {
-        archives::check_target_location(target, &expand_sensitive_dirs(sensitive))?;
+        archives::check_extraction_location(target, &expand_sensitive_dirs(sensitive))?;
         if !target_approved {
             return Err(CmdError::coded(ErrorCode::ArchiveTargetNotApproved));
         }

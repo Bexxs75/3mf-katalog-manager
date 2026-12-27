@@ -747,3 +747,44 @@ fn a_source_subfolder_swapped_for_a_link_after_the_scan_leaves_the_foreign_file_
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn empty_catalog_blocks_file_and_source_folder_jobs_before_enqueue() {
+    let f = Fixture::new();
+    let downloads = f.dir("downloads");
+    f.add(&downloads).unwrap();
+    let first = write(&downloads.join("a.stl"), &stl(1));
+    let second = write(&downloads.join("b.stl"), &stl(2));
+    let old = write(&f.catalog.join("old.stl"), &stl(3));
+    db::test_insert_minimal_file(&f.conn(), &old.to_string_lossy(), None).unwrap();
+    std::fs::rename(&old, f.base.join("aside")).unwrap();
+
+    let chosen = [&first, &second].map(|p| p.to_string_lossy().into_owned());
+    let selected = accepted_import_selection(&f.state, &chosen, 5000).unwrap();
+    assert_eq!(selected.paths.len(), 2);
+    for (paths, roots) in [
+        (vec![first.clone()], vec![]),
+        (selected.paths, selected.roots),
+    ] {
+        let error = enqueue_models(&f.state, ImportSource::Files, paths, None, false, roots)
+            .err()
+            .expect("must refuse before enqueue");
+        assert_eq!(error.message, "catalogRootNotMounted");
+        assert_eq!(error.params, [f.catalog.to_string_lossy()]);
+        assert!(f.state.import_jobs.next().is_none());
+        assert!(std::fs::read_dir(&f.catalog).unwrap().next().is_none());
+        assert_eq!(std::fs::read(&first).unwrap(), stl(1));
+        assert_eq!(std::fs::read(&second).unwrap(), stl(2));
+    }
+    std::fs::rename(f.base.join("aside"), old).unwrap();
+    enqueue_models(
+        &f.state,
+        ImportSource::Files,
+        vec![first],
+        None,
+        false,
+        vec![],
+    )
+    .unwrap();
+    assert!(f.state.import_jobs.next().is_some());
+}

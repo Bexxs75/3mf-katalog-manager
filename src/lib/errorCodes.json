@@ -290,6 +290,7 @@
     "bgcodeTooLarge",
     "sourceFolderDisconnected",
     "sourceImportWriteFailed"
+    "catalogRootNotMounted"
   ],
   "legacy": [
     "cancelled",

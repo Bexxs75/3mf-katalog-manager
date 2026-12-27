@@ -305,3 +305,41 @@ fn undo_with_a_taken_name_and_a_lost_trash_file_is_a_partial_result() {
     );
     assert!(w.file(fine).deleted_at.is_none() && fine_path.exists());
 }
+
+#[test]
+fn empty_root_keeps_trash_bytes_and_row_but_other_roots_restore() {
+    let w = World::new("unmounted_restore");
+    let (_, active) = w.model(&w.base, w.base_id, "active.stl");
+    let (blocked, original) = w.model(&w.base, w.base_id, "blocked.stl");
+    let outside = w.tmp.join("outside");
+    let folder =
+        db::insert_folder_with_parent(&w.conn, "outside", None, &outside.to_string_lossy())
+            .unwrap();
+    let (other, other_path) = w.model(&outside, folder, "other.stl");
+    trash::delete_files_with_conn(
+        &w.conn,
+        &w.trash,
+        vec![blocked.to_string(), other.to_string()],
+    )
+    .unwrap();
+    std::fs::rename(&active, w.tmp.join("aside")).unwrap();
+    let file = w.file(blocked);
+    let path = file.trash_path.as_ref().unwrap();
+    let error = trash::restore_file_with_conn(&w.conn, &file, blocked, &[]).unwrap_err();
+    assert_eq!(error.message, "catalogRootNotMounted");
+    assert_eq!(error.params, [w.base.to_string_lossy()]);
+    assert_eq!(
+        w.statuses(&[blocked, other, blocked]),
+        [
+            ("failed", Some("catalogRootNotMounted".into())),
+            ("restored", None)
+        ]
+    );
+    assert_eq!(std::fs::read(other_path).unwrap(), b"other.stl");
+    assert!(w.file(blocked).deleted_at.is_some());
+    assert_eq!(std::fs::read(path).unwrap(), b"blocked.stl");
+    assert!(std::fs::read_dir(&w.base).unwrap().next().is_none());
+    std::fs::rename(w.tmp.join("aside"), active).unwrap();
+    assert_eq!(w.statuses(&[blocked]), [("restored", None)]);
+    assert_eq!(std::fs::read(original).unwrap(), b"blocked.stl");
+}

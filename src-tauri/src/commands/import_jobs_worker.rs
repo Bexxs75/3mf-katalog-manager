@@ -29,6 +29,10 @@ pub(super) fn run_archives(
         }
         let archive_path = request.path.clone();
         job.set_current(Some(archive_path.clone()));
+        {
+            let conn = state.db.lock().map_err(|_| "database lock poisoned")?;
+            archives::check_target_location(&conn, target)?;
+        }
         let result = archives::extract_archives_controlled(
             &state.sensitive_dirs,
             target,

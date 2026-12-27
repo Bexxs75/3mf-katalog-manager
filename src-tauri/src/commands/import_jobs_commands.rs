@@ -12,6 +12,12 @@ fn kick(app: tauri::AppHandle) {
             let result =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match job.input() {
                     JobInput::Models(roots) => {
+                        // A share may have been unmounted while this job was queued.
+                        if job.placement_required {
+                            let conn = lock_db(&state)?;
+                            let folders = db::list_folders(&conn).map_err(|e| e.to_string())?;
+                            check_placement(&conn, &folders, job.target_folder_id.as_deref())?;
+                        }
                         run_models(service, &job, &mut &state.db, roots, &state.sensitive_dirs)
                             .map_err(CmdError::from)
                     }
@@ -90,6 +96,18 @@ fn resolve_target(
             .is_some_and(|id| folders.iter().any(|f| f.id.to_string() == *id));
     (target, placement, missing)
 }
+
+fn check_placement(
+    conn: &Connection,
+    folders: &[db::models::FolderRecord],
+    target: Option<&str>,
+) -> CmdResult<()> {
+    if let Some(folder) = target.and_then(|id| folders.iter().find(|f| f.id.to_string() == id)) {
+        check_catalog_root(conn, Path::new(&folder.path))?;
+    }
+    Ok(())
+}
+
 /// Like [`submit_models`], but the worker only takes files that still lie below one of
 /// `confine_to` (and are reached without a link) when it gets to them.
 pub(crate) fn submit_models_confined(
@@ -102,6 +120,19 @@ pub(crate) fn submit_models_confined(
 ) -> CmdResult<Arc<ImportJob>> {
     use tauri::Manager;
     let state = app.state::<AppState>();
+    let job = enqueue_models(&state, source, paths, target, allow_picker, confine_to)?;
+    kick(app.clone());
+    Ok(job)
+}
+
+pub(crate) fn enqueue_models(
+    state: &AppState,
+    source: ImportSource,
+    paths: Vec<PathBuf>,
+    target: Option<String>,
+    allow_picker: bool,
+    confine_to: Vec<PathBuf>,
+) -> CmdResult<Arc<ImportJob>> {
     let service = &state.import_jobs;
     // Hold the share while validating and consuming proofs, closing the race
     // with an exclusive catalog operation before actual queue insertion.
@@ -121,12 +152,15 @@ pub(crate) fn submit_models_confined(
         if !places_into_target(source, target.as_deref()) {
             return Ok((None, false));
         }
-        let conn = lock_db(&state)?;
+        let conn = state.db.lock().map_err(|_| "database lock poisoned")?;
         let base = db::printer_link::get_setting(&conn, folders::SETTING_CATALOG_BASE_DIR)
             .map_err(|e| e.to_string())?;
         let folders = db::list_folders(&conn).map_err(|e| e.to_string())?;
         let (target, placement, missing) =
             resolve_target(source, target, base.as_deref(), &folders);
+        if placement && error.is_none() {
+            check_placement(&conn, &folders, target.as_deref())?;
+        }
         if missing && error.is_none() {
             error = Some(ImportJobError {
                 kind: "targetMissing".into(),
@@ -137,6 +171,7 @@ pub(crate) fn submit_models_confined(
     })();
     let (target, placement) = match resolved {
         Ok(target) => target,
+        Err(e) if e.message == ErrorCode::CatalogRootNotMounted.as_str() => return Err(e),
         Err(database_error) => {
             error = Some(ImportJobError {
                 kind: "database".into(),
@@ -145,17 +180,17 @@ pub(crate) fn submit_models_confined(
             (None, false)
         }
     };
-    let job = service.enqueue_confined(
-        source,
-        target,
-        placement,
-        None,
-        JobInput::Models(paths),
-        error,
-        confine_to,
-    )?;
-    kick(app.clone());
-    Ok(job)
+    service
+        .enqueue_confined(
+            source,
+            target,
+            placement,
+            None,
+            JobInput::Models(paths),
+            error,
+            confine_to,
+        )
+        .map_err(Into::into)
 }
 pub(crate) async fn wait_legacy(job: Arc<ImportJob>) -> CmdResult<ImportResultDto> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -341,12 +376,36 @@ fn submit_archives(
 ) -> CmdResult<Arc<ImportJob>> {
     use tauri::Manager;
     let state = app.state::<AppState>();
+    let job = enqueue_archives(
+        &state,
+        &app.state::<ApprovedTargets>(),
+        target,
+        requests,
+        delete,
+        parent,
+    )?;
+    kick(app.clone());
+    Ok(job)
+}
+
+pub(crate) fn enqueue_archives(
+    state: &AppState,
+    approved_targets: &ApprovedTargets,
+    target: String,
+    requests: Vec<ArchiveRequest>,
+    delete: bool,
+    parent: Option<String>,
+) -> CmdResult<Arc<ImportJob>> {
     let service = &state.import_jobs;
     let _admission = service.gate.import();
     let target = PathBuf::from(target);
     let target_approved = {
-        let conn = lock_db(&state)?;
-        archives::target_is_approved(&conn, &app.state::<ApprovedTargets>(), &target)
+        let conn = state.db.lock().map_err(|_| "database lock poisoned")?;
+        let approved = archives::target_is_approved(&conn, approved_targets, &target);
+        if approved && target.is_dir() {
+            archives::check_target_location(&conn, &target)?;
+        }
+        approved
     };
     let claimed = service.authorize_archives(
         &state.sensitive_dirs,
@@ -359,23 +418,23 @@ fn submit_archives(
         Ok(parent) => (parent, true),
         Err(_) => (parent, false),
     };
-    let job = service.enqueue_checked(
-        ImportSource::Archive,
-        None,
-        false,
-        derived_parent,
-        JobInput::Archives {
-            target,
-            requests,
-            delete,
-        },
-        (!authorized).then(|| ImportJobError {
-            kind: "unauthorized".into(),
-            message: "Archivfreigabe fehlt oder ist abgelaufen".into(),
-        }),
-    )?;
-    kick(app.clone());
-    Ok(job)
+    service
+        .enqueue_checked(
+            ImportSource::Archive,
+            None,
+            false,
+            derived_parent,
+            JobInput::Archives {
+                target,
+                requests,
+                delete,
+            },
+            (!authorized).then(|| ImportJobError {
+                kind: "unauthorized".into(),
+                message: "Archivfreigabe fehlt oder ist abgelaufen".into(),
+            }),
+        )
+        .map_err(Into::into)
 }
 #[tauri::command]
 pub async fn start_archive_import(

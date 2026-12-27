@@ -129,6 +129,14 @@ pub use katalog_core::read::{
     FolderDto, MaterialDto, ModelFileDto, PlateFilamentUsageDto, PrintLogEntryDto, SliceInfoDto,
     TagCountDto,
 };
+/// Use the same top-level folders as the desktop disk sync.
+fn check_catalog_root(conn: &Connection, target: &Path) -> CmdResult<()> {
+    let roots = disk_sync::catalog_roots(conn)?;
+    katalog_core::root_guard::unmounted_root_of(conn, &roots, target).map_err(|root| {
+        CmdError::coded_with(ErrorCode::CatalogRootNotMounted, [root.to_string_lossy()])
+    })
+}
+
 pub(crate) fn lock_db<'a>(
     state: &'a State<AppState>,
 ) -> CmdResult<std::sync::MutexGuard<'a, Connection>> {

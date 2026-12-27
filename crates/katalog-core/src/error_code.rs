@@ -444,6 +444,7 @@ error_codes! {
     BgcodeTooLarge => "bgcodeTooLarge",
     SourceFolderDisconnected => "sourceFolderDisconnected",
     SourceImportWriteFailed => "sourceImportWriteFailed",
+    CatalogRootNotMounted => "catalogRootNotMounted",
 }
 
 #[cfg(test)]

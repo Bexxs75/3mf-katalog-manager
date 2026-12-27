@@ -1976,3 +1976,23 @@ fn imported_models_of_a_catalog_save_carry_their_folder() {
     assert_eq!(models.len(), 3);
     assert!(models.iter().all(|m| m.folder_id == vases_id.to_string()));
 }
+
+#[test]
+fn splitter_refuses_an_approved_empty_catalog_with_active_models() {
+    let dir = TempDir::new("unmounted");
+    let root = dir.0.join("catalog");
+    std::fs::create_dir(&root).unwrap();
+    let conn = db::connect_in_memory().unwrap();
+    db::insert_folder_with_parent(&conn, "catalog", None, &root.to_string_lossy()).unwrap();
+    let old = root.join("old.stl");
+    db::test_insert_minimal_file(&conn, &old.to_string_lossy(), None).unwrap();
+    let approved = super::super::archives::ApprovedTargets::default();
+    let source = dir.0.join("source.3mf");
+    let save = || save_folder(&conn, &approved, &source, Some(&root.to_string_lossy()));
+    let error = save().unwrap_err();
+    assert_eq!(error.message, "catalogRootNotMounted");
+    assert_eq!(error.params, [root.to_string_lossy()]);
+    assert!(std::fs::read_dir(&root).unwrap().next().is_none());
+    cube_stl(&old);
+    assert_eq!(save().unwrap(), root);
+}

@@ -24,7 +24,7 @@ pub struct KnownCopyList {
 }
 
 /// Top-level catalog folders: the roots a remembered path is shown relative to.
-fn catalog_roots(conn: &Connection) -> CmdResult<Vec<PathBuf>> {
+pub(crate) fn catalog_roots(conn: &Connection) -> CmdResult<Vec<PathBuf>> {
     let folders = db::list_folders(conn).map_err(|e| e.to_string())?;
     let all: HashSet<PathBuf> = folders
         .iter()

@@ -1505,6 +1505,7 @@ pub(crate) fn save_folder(
             [folder.to_string_lossy()],
         ));
     }
+    check_catalog_root(conn, &folder)?;
     Ok(folder)
 }
 
@@ -1893,10 +1894,10 @@ pub async fn splitter_export_parts(
         let Some(picked) = picked else {
             return Ok(None);
         };
-        (
-            picked.into_path().map_err(|e| e.to_string())?,
-            Naming::NextFree,
-        )
+        let folder = picked.into_path().map_err(|e| e.to_string())?;
+        let conn = lock_db(&state)?;
+        check_catalog_root(&conn, &folder)?;
+        (folder, Naming::NextFree)
     };
     reject_if_sensitive_path(&folder, &state.sensitive_dirs)?;
     let stem = base_name(name.as_deref(), &source);
