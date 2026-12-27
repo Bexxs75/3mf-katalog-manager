@@ -3749,4 +3749,10 @@ export const de: Translations = {
   mcFileMissing: "Die Datei fehlt und lässt sich deshalb nicht übernehmen.",
   mcApply: "Übernehmen",
   splitWhereMissingBed: "Der gewählte Drucker hat keine Druckbettmaße.",
+  sfiMoreFiles: "… und {0} weitere.",
+  sfiShowAll: "Alle anzeigen",
+  sfiReadFailed: "Der Quellordner „{0}“ kann nicht gelesen werden. Abgebrochen bei „{1}“.",
+  sfiMoved: "Der Quellordner „{0}“ wurde verschoben oder entfernt. Abgebrochen bei „{1}“.",
+  errSourceFolderDisconnected: "Der Quellordner „{0}“ ist nicht mehr erreichbar (Netzlaufwerk getrennt?). Abgebrochen bei „{1}“. Bereits importierte Dateien bleiben erhalten.",
+  errSourceImportWriteFailed: "In den Zielordner „{0}“ konnte nicht geschrieben werden.",
 };

@@ -1,0 +1,56 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { LanguageProvider } from '../i18n/LanguageContext';
+import { SourceImportProgress } from './SourceImportProgress';
+
+afterEach(() => {
+  cleanup();
+  localStorage.removeItem('3mf-katalog-language');
+});
+
+function show(count: number, kind: string | null = null, params?: string[]) {
+  localStorage.setItem('3mf-katalog-language', 'de');
+  const files = Array.from({ length: count }, (_, i) => ({
+    uploadId: String(i), name: `file-${i}.obj`, state: 'invalid', kind: 'source_changed',
+    fileId: null, existingFileId: null,
+  }));
+  const job = {
+    jobId: 'copy', state: kind ? 'failed' : 'completed', current: null,
+    total: count, done: count, files, kind, params,
+  };
+  render(<LanguageProvider>
+    <SourceImportProgress job={job} error={null} sourceName="NAS" onCancel={vi.fn()} onClose={vi.fn()} />
+  </LanguageProvider>);
+}
+
+it('shows five missing files and reveals the other 103 on request', () => {
+  show(108);
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(screen.getByText('… und 103 weitere.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Alle anzeigen' }));
+  expect(screen.getAllByRole('listitem')).toHaveLength(108);
+  expect(screen.getByText(/file-107\.obj/)).toBeInTheDocument();
+  expect(screen.queryByText(/103 weitere/)).toBeNull();
+});
+
+it('has no extra line or button for five files', () => {
+  show(5);
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(screen.queryByText(/weitere\./)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Alle anzeigen' })).toBeNull();
+});
+
+it.each(['sourceFolderDisconnected', 'sourceFolderUnreadable', 'sourceFolderMoved'])(
+  'names the selected folder and file for %s', kind => {
+    show(0, kind, ['NAS/Modelle', 'Rad.obj']);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('NAS/Modelle');
+    expect(alert).toHaveTextContent('Rad.obj');
+    if (kind === 'sourceFolderDisconnected') expect(alert).toHaveTextContent('Netzlaufwerk getrennt?');
+  },
+);
+
+it('identifies a destination write failure', () => {
+  show(0, 'sourceImportWriteFailed', ['Katalog']);
+  expect(screen.getByRole('alert')).toHaveTextContent('Zielordner „Katalog“');
+});

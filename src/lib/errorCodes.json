@@ -287,7 +287,9 @@
     "bgcodeCorrupt",
     "bgcodeChecksum",
     "bgcodeCompressionUnsupported",
-    "bgcodeTooLarge"
+    "bgcodeTooLarge",
+    "sourceFolderDisconnected",
+    "sourceImportWriteFailed"
   ],
   "legacy": [
     "cancelled",
