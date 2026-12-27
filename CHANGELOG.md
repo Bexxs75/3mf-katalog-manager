@@ -2306,3 +2306,8 @@ Initialer Scaffold und Kern-Katalog.
 - Windows-`.msi`-Build ist manuell verifiziert, aber nicht Teil einer automatisierten Pipeline; macOS-Paket (`.dmg`) sowie Code-Signing für beide Plattformen stehen noch aus
 - CI/CD-Pipeline (GitHub Actions) noch nicht eingerichtet
 - Keine automatisierten Frontend-Tests (nur Backend/Rust-Tests)
+
+## Unveröffentlicht – Desktop
+
+- Beim Wiederherstellen einer Sicherung holt die App passende Modelle und Begleitdateien aus dem Papierkorb zurück, wenn der ursprüngliche Speicherort frei ist. Scheitert die Rückgabe, bleiben die Dateien ohne neue Löschfrist im Papierkorbordner.
+- Ist ein Dateiname im Papierkorb bereits belegt, verwendet die App beim Löschen eines Modells einen nummerierten Namen. Die vorhandene Datei bleibt unverändert.

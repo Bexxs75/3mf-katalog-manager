@@ -268,6 +268,15 @@ fn replace_catalog_db_with_copy_fn(
     new_db_path: &Path,
     copy_fn: fn(&Path, &Path) -> std::io::Result<u64>,
 ) -> CmdResult<()> {
+    let trashed_before = state
+        .db
+        .lock()
+        .map_err(|_| "database lock poisoned".to_string())
+        .and_then(|guard| catalog_restore::trash_carry_over::collect(&guard))
+        .unwrap_or_else(|e| {
+            log::warn!(target: "backup", "Papierkorb konnte nicht gelesen werden: {e}");
+            Vec::new()
+        });
     // Save the local slicers from the running DB before anything changes.
     let local_slicers = {
         let guard = state
@@ -383,6 +392,15 @@ fn replace_catalog_db_with_copy_fn(
         .lock()
         .map_err(|_| "database lock poisoned".to_string())?;
     *guard = db::connect(&state.db_path).map_err(|e| e.to_string())?;
+    if !trashed_before.is_empty() {
+        catalog_restore::trash_carry_over::apply(
+            &trash::ModelTrashFsAdapter::new(&RealFs),
+            &guard,
+            &trashed_before,
+            &state.trash_dir,
+            &state.sensitive_dirs,
+        );
+    }
     drop(guard);
 
     // The new database is active, so the fallback copy has done its job as a way back: from now on
@@ -2548,6 +2566,34 @@ mod tests {
                 Some(folder.path)
             );
         }
+    }
+
+    #[test]
+    fn replace_catalog_db_brings_back_a_model_deleted_after_backup() {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let (target, dir) = state_with_catalog("replace_deleted_model");
+        let _cleanup = Cleanup(dir.clone());
+        let state = target;
+        std::fs::create_dir_all(&state.trash_dir).unwrap();
+        let path = dir.join("m.3mf");
+        write_temp_file_exclusive(&path, b"model").unwrap();
+        let incoming = dir.join("backup.db");
+        {
+            let conn = state.db.lock().unwrap();
+            let id = db::test_insert_minimal_file(&conn, path.to_str().unwrap(), None).unwrap();
+            conn.backup(rusqlite::MAIN_DB, &incoming, rusqlite::backup::NO_PROGRESS)
+                .unwrap();
+            let file = db::get_file(&conn, id).unwrap().unwrap();
+            trash::delete_file_with_conn(&conn, &file, id, &state.trash_dir).unwrap();
+        }
+        assert!(!path.exists());
+        replace_catalog_db(&state, &incoming).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"model");
     }
 
     #[test]
