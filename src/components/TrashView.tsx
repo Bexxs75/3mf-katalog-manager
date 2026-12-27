@@ -1,4 +1,4 @@
-import { REASONS } from './MoveToast';
+import { moveReasonText } from './MoveToast';
 import { WebFileActions } from './WebFileActions';
 import { isReadOnly } from '../lib/readOnly';
 import { useImportLock } from '../hooks/ImportLockContext';
@@ -74,6 +74,9 @@ export function TrashView({
     const deletedAtBefore = new Map(trashRef.current.map(model => [model.id, model.deletedAt]));
     void Promise.resolve(onRestoreAll()).then(outcome => {
       if (!outcome) return; // the run was skipped (another one is busy): keep what is shown
+      for (const reason of new Set(outcome.failed?.map(f => f.reason))) {
+        if (reason) console.warn('Restore failed:', reason);
+      }
       setFailures((outcome.failed ?? []).map(failure => ({ ...failure, deletedAt: deletedAtBefore.get(failure.id) ?? null })));
     });
   });
@@ -143,7 +146,7 @@ export function TrashView({
             <p className="font-semibold">{formatCount(t('trashRestoreFailedTitle'), stuck.length)}</p>
             <ul className="mt-1 space-y-1">
               {stuck.map(({ id, reason, model }) => <li key={id}>
-                <span className="break-words">{displayName(model.name)} – {t(reason === 'source_missing' ? 'restoreReasonSourceMissing' : REASONS[reason ?? ''] ?? 'moveReasonError')}</span>
+                <span className="break-words">{displayName(model.name)} – {moveReasonText(t, reason, true)}</span>
               </li>)}
             </ul>
             {/* Said once: the way out is the same for every entry without its file. */}

@@ -3356,6 +3356,9 @@ export interface Translations {
   mcNone: string;
   mcFileMissing: string;
   mcApply: string;
+  impSourceUnreachable: string;
+  moveReasonAlreadyThere: string;
+  moveReasonCode: string;
   splitPlaneIntro: string;
   splitPlaneIntroMany: string;
   splitPlaneIntroManyFace: string;

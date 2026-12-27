@@ -3756,4 +3756,7 @@ export const de: Translations = {
   errSourceFolderDisconnected: "Der Quellordner „{0}“ ist nicht mehr erreichbar (Netzlaufwerk getrennt?). Abgebrochen bei „{1}“. Bereits importierte Dateien bleiben erhalten.",
   errSourceImportWriteFailed: "In den Zielordner „{0}“ konnte nicht geschrieben werden.",
   webRestoreSourceMissing: "Die Datei gibt es nicht mehr. Der Eintrag bleibt entfernt; er kann endgültig gelöscht werden.",
+  impSourceUnreachable: "Quelle nicht erreichbar (Laufwerk oder Netzfreigabe getrennt?), übersprungen",
+  moveReasonAlreadyThere: "Datei liegt bereits im Zielordner",
+  moveReasonCode: "Fehler: {reason}",
 };

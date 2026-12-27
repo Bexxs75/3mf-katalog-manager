@@ -6,7 +6,25 @@ import type { ImportJobResult } from '../types';
 import type { Translations } from '../i18n/types';
 import { countsWithArchiveModels } from '../lib/importCounts';
 import './import.css';
-const reasons: Record<string, keyof Translations> = { empty: 'impEmpty', invalid: 'impInvalid', failed: 'impReadFailed', sourceMissing: 'impSourceMissing', unsupported: 'impUnsupported', notStarted: 'impNotStarted', cancelled: 'impReasonCancelled', targetMissing: 'impTargetMissing', moveFailed: 'impMoveFailed', protected: 'impProtected', jobFailed: 'impJobFailed', unsafe: 'impUnsafe', blocked: 'impBlocked', existing: 'impExisting', path: 'impPath', hash: 'impHash' };
+const reasons: Record<string, keyof Translations> = { empty: 'impEmpty', invalid: 'impInvalid', failed: 'impReadFailed', sourceMissing: 'impSourceMissing', sourceUnreachable: 'impSourceUnreachable', unsupported: 'impUnsupported', notStarted: 'impNotStarted', cancelled: 'impReasonCancelled', targetMissing: 'impTargetMissing', moveFailed: 'impMoveFailed', protected: 'impProtected', jobFailed: 'impJobFailed', unsafe: 'impUnsafe', blocked: 'impBlocked', existing: 'impExisting', path: 'impPath', hash: 'impHash' };
+function reasonText(t: ReturnType<typeof useT>, key: string) {
+  return Object.prototype.hasOwnProperty.call(reasons, key) ? t(reasons[key]) as string : key;
+}
+
+function firstImportIssue(result: ImportJobResult, t: ReturnType<typeof useT>) {
+  for (const archive of result.groups.archive) {
+    if (archive.state === 'pending') continue;
+    if (archive.error && archive.error !== 'cancelled') return reasonText(t, archive.error);
+    if (archive.state === 'failed' && !archive.error) return t('impReadFailed');
+    if (archive.deleteError) return archive.deleteError;
+    const entry = archive.models.skipped[0];
+    if (entry) return reasonText(t, entry.reason);
+  }
+  const entry = result.groups.skipped.find(r => r.reason !== 'notStarted')
+    ?? result.groups.importedNotPlaced.find(r => r.reason !== 'cancelled');
+  return entry && reasonText(t, entry.reason);
+}
+
 const tabs = ['impTabSkipped', 'impTabDuplicate', 'impTabNotPlaced', 'impTabArchive'] as const;
 interface Row { path: string; reason: string; nested?: boolean; existingFileId?: string | null; existingFileName?: string | null }
 interface Props { result: ImportJobResult; onClose: () => void; returnFocus?: RefObject<HTMLElement | null>; onSelectModel?: (id: string) => void;
@@ -15,12 +33,13 @@ interface Props { result: ImportJobResult; onClose: () => void; returnFocus?: Re
 export function ImportResultDialog({result, onClose, returnFocus, onSelectModel, onShowNew}: Props) {
   const t = useT(); const {language} = useLanguage(); const id = useId();
   const formatCount = useFormatCount();
+  const issue = firstImportIssue(result, t);
   const counts = countsWithArchiveModels(result.counts, result.groups);
   const [tab, setTab] = useState(() => Math.max(0, [result.groups.skipped, result.groups.duplicate, result.groups.importedNotPlaced, result.groups.archive].findIndex(group => group.length > 0))); const [copied, setCopied] = useState(false); const [fallback, setFallback] = useState(false);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const dialog = useModalDialog({open: true, onClose, returnFocus, initialFocus: '[data-close]'});
   const rows = useMemo(() => {
-    const reason = (key: string) => reasons[key] ? t(reasons[key]) as string : key;
+    const reason = (key: string) => reasonText(t, key);
     // Naming the catalog file explains why a file counts as a duplicate (for example a renamed copy "X(2)"); without a name the generic reason stays.
     const duplicate = (r: {path: string; kind: string; existingFileId?: string | null; existingFileName?: string | null}): Row => {
       const named = r.existingFileName && (r.kind === 'hash' || r.kind === 'path') ? t(r.kind === 'hash' ? 'impSameContentAs' : 'impAlreadyInCatalog').replace('{name}', r.existingFileName) : null;
@@ -28,7 +47,7 @@ export function ImportResultDialog({result, onClose, returnFocus, onSelectModel,
     };
     const archive: Row[] = [];
     for (const a of result.groups.archive) {
-      archive.push({path: a.path, reason: a.state === 'pending' ? t('impPending') : a.error ? (a.error === 'cancelled' ? t('impArchiveCancelled') : reason(a.error)) : t('impExtracted').replace('{path}', a.extractedTo ?? '')});
+      archive.push({path: a.path, reason: a.state === 'pending' ? t('impPending') : a.error ? (a.error === 'cancelled' ? t('impArchiveCancelled') : reason(a.error)) : a.state === 'failed' ? t('impReadFailed') : t('impExtracted').replace('{path}', a.extractedTo ?? '')});
       if (a.state !== 'pending') {
         const where = a.extractedTo ?? a.path;
         if (a.companionsAssigned > 0) archive.push({path: where, reason: formatCount(t('archiveSummaryCompanionsAssigned'), a.companionsAssigned), nested: true});
@@ -49,7 +68,8 @@ export function ImportResultDialog({result, onClose, returnFocus, onSelectModel,
   };
   const n = (value: number) => new Intl.NumberFormat(language).format(value);
   return <div className="import-backdrop"><div ref={dialog} className="import-result" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1}>
-    <h2 id={`${id}-title`}>{t('impResultTitle')}</h2>
+    <h2 id={`${id}-title`}>{t(issue && result.state === 'finished' ? 'impFinishedWithIssues' : 'impResultTitle')}</h2>
+    {issue && <p className="mx-4 break-words" role="status">{displayName(issue)}</p>}
     <div className="import-counts">{([[counts.imported + counts.importedNotPlaced,'impImported'],[counts.duplicate,'impDuplicate'],[counts.skipped,'impSkipped'],[counts.importedNotPlaced,'impOfWhichNotPlaced'],[counts.archive,'impTabArchive']] as const).map(([value,key]) => <span key={key}><b>{n(value)}</b> {key === 'impTabArchive' ? formatCount(t('archiveCountNoun'), value) : t(key)}</span>)}</div>
     <div role="tablist" aria-label={t('impResultTitle')} className="import-tabs">{tabs.map((key,i) => <button key={key} ref={el => {buttons.current[i] = el;}} id={`${id}-tab-${i}`} role="tab" aria-selected={tab === i} aria-controls={`${id}-panel`} tabIndex={tab === i ? 0 : -1} onClick={() => setTab(i)} onKeyDown={event => {
       const next = event.key === 'ArrowRight' ? (i+1)%4 : event.key === 'ArrowLeft' ? (i+3)%4 : event.key === 'Home' ? 0 : event.key === 'End' ? 3 : null;

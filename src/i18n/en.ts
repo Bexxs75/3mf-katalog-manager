@@ -3756,4 +3756,7 @@ export const en: Translations = {
   errSourceFolderDisconnected: "The source folder “{0}” is no longer reachable. Was the network drive disconnected? Import stopped at “{1}”. Previously imported files are kept.",
   errSourceImportWriteFailed: "Could not write to the destination folder “{0}”.",
   webRestoreSourceMissing: "The file no longer exists. The entry stays removed; it can be deleted permanently.",
+  impSourceUnreachable: "Source not reachable (drive or network share disconnected?), skipped",
+  moveReasonAlreadyThere: "File is already in the destination folder",
+  moveReasonCode: "Error: {reason}",
 };

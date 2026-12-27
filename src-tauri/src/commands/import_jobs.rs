@@ -142,6 +142,7 @@ fn skip_reason(key: &str) -> &str {
         "empty" => "Leere Datei (0 Byte)",
         "invalid" => "Datei ungültig – konnte nicht gelesen werden",
         "failed" => "Datei konnte nicht importiert werden",
+        "sourceUnreachable" => "Quelle nicht erreichbar (Laufwerk oder Netzfreigabe getrennt?), übersprungen",
         "sourceMissing" => "Quelldatei nicht mehr vorhanden (verschoben oder gelöscht)",
         "unsupported" => "Dateityp wird nicht unterstützt",
         "path" => "Gleicher Pfad im Katalog",
@@ -289,6 +290,10 @@ mod logging_tests {
                 "übersprungen: ../unsafe.stl (Unsicherer Pfad, übersprungen)",
             ]
         );
+    }
+    #[test]
+    fn unreachable_source_reason() {
+        assert_eq!(skip_reason("sourceUnreachable"), "Quelle nicht erreichbar (Laufwerk oder Netzfreigabe getrennt?), übersprungen");
     }
     #[test]
     fn final_summary_includes_source_archive_models_and_pending_archives() {
