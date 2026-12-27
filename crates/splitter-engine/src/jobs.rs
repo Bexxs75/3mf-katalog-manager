@@ -472,23 +472,48 @@ pub(crate) fn cut_plane(
             for &i in group {
                 let piece = &pieces[i];
                 let measures = mesh_io::measure(&piece.mesh);
+                // Only the closure flag uses file precision. Keep dimensions and
+                // volume in the original world coordinates.
+                let written = split_doc.as_ref().and_then(|(doc, report)| {
+                    report.parts.iter().find(|p| p.part == i).map(|p| (doc, p))
+                });
+                let mut file_mesh = if let Some((doc, part)) = written {
+                    // split_part already applied the inverse build transform.
+                    // XML preserves f64, including the conversion to project units.
+                    let mut local = std::mem::take(&mut split_parts[i].mesh);
+                    let unit = doc.root_model().unit().to_mm();
+                    let mut transform = part.transform;
+                    if unit != 1.0 {
+                        for v in &mut transform.0[9..12] {
+                            *v = (*v / unit) * unit;
+                        }
+                    }
+                    for p in &mut local.positions {
+                        *p = transform.apply(p.map(|v| (v / unit) * unit));
+                    }
+                    local
+                } else {
+                    let mut stl = project::to_shared(&piece.mesh);
+                    for p in &mut stl.positions {
+                        *p = p.map(|v| v as f32 as f64);
+                    }
+                    stl
+                };
+                file_mesh = splitter_mesh::weld_vertices(&file_mesh, 0.0);
+                let watertight = mesh_io::measure(&project::from_shared(file_mesh)).watertight;
                 parts.push(CutPartInfo {
                     file: name.clone(),
                     part_id: Some(piece.part_id.clone()),
                     // The id the written file uses, so later steps (connectors) find the object again.
-                    object_id: is_project.then(|| {
-                        split_doc
-                            .as_ref()
-                            .and_then(|(_, report)| report.parts.iter().find(|p| p.part == i))
-                            .map_or(object_ids[i], |p| p.object_id)
-                    }),
+                    object_id: is_project
+                        .then(|| written.map_or(object_ids[i], |(_, p)| p.object_id)),
                     caps: piece.caps.clone(),
                     triangles: piece.mesh.triangles.len() as u64,
                     volume_mm3: measures.volume,
                     bbox_min: measures.bbox_min,
                     bbox_max: measures.bbox_max,
                     sides: piece.sides.clone(),
-                    watertight: measures.watertight,
+                    watertight,
                 });
             }
             progress.report(index as u64 + 1, Some(total));

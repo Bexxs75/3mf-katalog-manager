@@ -2325,3 +2325,14 @@ Initialer Scaffold und Kern-Katalog.
 
 - **Filament Manager (#246)** — Clear and recheck the group checkbox to copy current temperatures and print speed to the other spools. Saving only a weight, location or price change leaves their print settings intact. Group save errors scroll into view.
 - **Filament-Manager (#246)** — Den Haken für die Gruppe entfernen und erneut setzen, um die aktuellen Temperaturen und die Druckgeschwindigkeit auf die anderen Spulen zu übertragen. Änderungen allein an Gewicht, Lagerort oder Preis lassen deren Druckwerte unverändert. Bei einem Fehler beim Speichern der Gruppe scrollt das Formular zur Meldung.
+## Unreleased — Desktop model splitter (P8)
+
+- Enclosed-only cuts now leave the model intact when every cross section crosses the boundary and only a floating shell fits inside. The splitter reports that no section was fully enclosed.
+- The closed-part indicator now accounts for the coordinates written to STL and 3MF. Volume and dimensions retain their original precision.
+- Both OBJ readers keep zero positive when rotating the Z coordinate. AI printer-fit steps now produce 3MF parts even without connectors. Saving as STL remains available.
+
+## Unveröffentlicht — Modellteiler auf dem Desktop (P8)
+
+- Bei „Nur ganz umschlossene Teile“ bleibt das Modell ganz, wenn alle Querschnitte den Rand schneiden und nur ein schwebender Körper in die Fläche passt. Der Modellteiler meldet, dass kein Querschnitt ganz in der Fläche liegt.
+- Die Anzeige „geschlossen“ berücksichtigt die in STL und 3MF geschriebenen Koordinaten. Volumen und Maße behalten ihre ursprüngliche Genauigkeit.
+- Beide OBJ-Leser behalten beim Drehen der Z-Koordinate eine positive Null bei. Die Druckeranpassung per KI erstellt auch ohne Verbinder 3MF-Teile. Speichern als STL bleibt möglich.

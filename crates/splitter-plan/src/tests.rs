@@ -483,7 +483,7 @@ fn fit_maps_options_the_engine_planner_reads() {
         panic!()
     };
     assert_eq!(fit.options, json!({"maxParts": 4}));
-    assert!(!fit.project_parts && fit.connectors.is_none());
+    assert!(fit.project_parts && fit.connectors.is_none());
     let options: splitter_fit::FitOptions = serde_json::from_value(fit.options.clone()).unwrap();
     assert_eq!(options.max_parts, 4);
     assert_eq!(

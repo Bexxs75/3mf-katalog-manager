@@ -220,7 +220,17 @@ mod split {
                     .partition(|tris| tris.iter().all(|&t| part.faces[t as usize] != WALL));
                 *skipped += crossing.len();
                 let keep: Vec<u32> = whole.into_iter().flatten().collect();
-                if keep.is_empty() {
+                // A floating shell alone cannot justify skipping every section.
+                // A recut can meet an existing face without making a new cap.
+                let floating_only = !crossing.is_empty()
+                    && !keep.iter().any(|&t| {
+                        let t = t as usize;
+                        part.faces[t] == FaceTag::NEW_CAP
+                            || part.mesh.triangles[t]
+                                .iter()
+                                .all(|&v| plane.distance(part.mesh.positions[v as usize]) == 0.0)
+                    });
+                if keep.is_empty() || floating_only {
                     warnings.push(
                         "cut region covers no section completely; nothing was cut off".into(),
                     );
