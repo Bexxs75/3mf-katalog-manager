@@ -394,6 +394,10 @@ mod tests {
             })
             .unwrap();
         std::fs::write(f.trash.join(format!("{blocked_id}-b.3mf")), b"squatter").unwrap();
+        // Every numbered fallback name is taken too.
+        for n in 2..=999 {
+            std::fs::write(f.trash.join(format!("{blocked_id}-{n}-b.3mf")), b"squatter").unwrap();
+        }
         let result =
             trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
         assert_eq!(result.trashed_model_count, 2);

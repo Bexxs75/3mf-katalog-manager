@@ -27,6 +27,7 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/cat/m2.3mf",
+        "Metadata <ROOT>/trash/2-m2.3mf",
         "SymlinkMetadata <ROOT>/cat/m2.3mf",
         "HardLink <ROOT>/cat/m2.3mf -> <ROOT>/trash/2-m2.3mf",
         "CopyNew <ROOT>/cat/m2.3mf -> <ROOT>/trash/2-m2.3mf",
@@ -53,6 +54,7 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/cat/m3.3mf",
+        "Metadata <ROOT>/trash/3-m3.3mf",
         "SymlinkMetadata <ROOT>/cat/m3.3mf",
         "HardLink <ROOT>/cat/m3.3mf -> <ROOT>/trash/3-m3.3mf",
         "CopyNew <ROOT>/cat/m3.3mf -> <ROOT>/trash/3-m3.3mf",
@@ -74,6 +76,7 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/cat/m4.3mf",
+        "Metadata <ROOT>/trash/4-m4.3mf",
         "SymlinkMetadata <ROOT>/cat/m4.3mf",
         "HardLink <ROOT>/cat/m4.3mf -> <ROOT>/trash/4-m4.3mf",
         "RemoveFile <ROOT>/cat/m4.3mf"
@@ -94,6 +97,7 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/cat/m5.3mf",
+        "Metadata <ROOT>/trash/5-m5.3mf",
         "SymlinkMetadata <ROOT>/cat/m5.3mf",
         "HardLink <ROOT>/cat/m5.3mf -> <ROOT>/trash/5-m5.3mf",
         "CopyNew <ROOT>/cat/m5.3mf -> <ROOT>/trash/5-m5.3mf"
@@ -111,6 +115,7 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/cat/m6.3mf",
+        "Metadata <ROOT>/trash/6-m6.3mf",
         "SymlinkMetadata <ROOT>/cat/m6.3mf",
         "HardLink <ROOT>/cat/m6.3mf -> <ROOT>/trash/6-m6.3mf",
         "RemoveFile <ROOT>/cat/m6.3mf",
@@ -132,6 +137,7 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/cat/m7.3mf",
+        "Metadata <ROOT>/trash/7-m7.3mf",
         "SymlinkMetadata <ROOT>/cat/m7.3mf",
         "HardLink <ROOT>/cat/m7.3mf -> <ROOT>/trash/7-m7.3mf",
         "RemoveFile <ROOT>/cat/m7.3mf",
@@ -156,6 +162,7 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/cat/m8.3mf",
+        "Metadata <ROOT>/trash/8-m8.3mf",
         "SymlinkMetadata <ROOT>/cat/m8.3mf",
         "HardLink <ROOT>/cat/m8.3mf -> <ROOT>/trash/8-m8.3mf",
         "RemoveFile <ROOT>/cat/m8.3mf",
@@ -168,10 +175,7 @@
   },
   {
     "result": {
-      "err": {
-        "expected": false,
-        "message": "entity already exists"
-      }
+      "ok": null
     },
     "step": "trash name collides in case only (case-insensitive volume)"
   },
@@ -179,8 +183,11 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/cat/Case.3mf",
+        "Metadata <ROOT>/trash/9-Case.3mf",
+        "Metadata <ROOT>/trash/9-2-Case.3mf",
         "SymlinkMetadata <ROOT>/cat/Case.3mf",
-        "HardLink <ROOT>/cat/Case.3mf -> <ROOT>/trash/9-Case.3mf"
+        "HardLink <ROOT>/cat/Case.3mf -> <ROOT>/trash/9-2-Case.3mf",
+        "RemoveFile <ROOT>/cat/Case.3mf"
       ]
     },
     "step": "calls"
@@ -199,7 +206,7 @@
   id=6 | name=m6.3mf | path=<ROOT>/cat/m6.3mf | file_type=3mf | folder_id=1 | origin=local | sync_status=local-only | cloud_id=NULL | file_size_bytes=0 | dimension_x_mm=NULL | dimension_y_mm=NULL | dimension_z_mm=NULL | volume_cm3=NULL | object_count=NULL | thumbnail_png=NULL | imported_at=<TS> | file_modified_at=NULL | print_status=not_printed | last_viewed_at=NULL | creator=NULL | content_hash=NULL | render_snapshot_png=NULL | custom_image_png=NULL | source_url=NULL | license=NULL | queue_position=NULL | favorite=0 | plate_count=NULL | slice_info_json=NULL | plate_dimensions_json=NULL | deleted_at=<TS> | trash_path=<ROOT>/trash/6-m6.3mf | source_platform=NULL | source_model_id=NULL | source_profile_id=NULL
   id=7 | name=m7.3mf | path=<ROOT>/cat/m7.3mf | file_type=3mf | folder_id=1 | origin=local | sync_status=local-only | cloud_id=NULL | file_size_bytes=0 | dimension_x_mm=NULL | dimension_y_mm=NULL | dimension_z_mm=NULL | volume_cm3=NULL | object_count=NULL | thumbnail_png=NULL | imported_at=<TS> | file_modified_at=NULL | print_status=not_printed | last_viewed_at=NULL | creator=NULL | content_hash=NULL | render_snapshot_png=NULL | custom_image_png=NULL | source_url=NULL | license=NULL | queue_position=NULL | favorite=0 | plate_count=NULL | slice_info_json=NULL | plate_dimensions_json=NULL | deleted_at=<TS> | trash_path=<ROOT>/trash/7-m7.3mf | source_platform=NULL | source_model_id=NULL | source_profile_id=NULL
   id=8 | name=m8.3mf | path=<ROOT>/cat/m8.3mf | file_type=3mf | folder_id=1 | origin=local | sync_status=local-only | cloud_id=NULL | file_size_bytes=0 | dimension_x_mm=NULL | dimension_y_mm=NULL | dimension_z_mm=NULL | volume_cm3=NULL | object_count=NULL | thumbnail_png=NULL | imported_at=<TS> | file_modified_at=NULL | print_status=not_printed | last_viewed_at=NULL | creator=NULL | content_hash=NULL | render_snapshot_png=NULL | custom_image_png=NULL | source_url=NULL | license=NULL | queue_position=NULL | favorite=0 | plate_count=NULL | slice_info_json=NULL | plate_dimensions_json=NULL | deleted_at=NULL | trash_path=NULL | source_platform=NULL | source_model_id=NULL | source_profile_id=NULL
-  id=9 | name=Case.3mf | path=<ROOT>/cat/Case.3mf | file_type=3mf | folder_id=1 | origin=local | sync_status=local-only | cloud_id=NULL | file_size_bytes=0 | dimension_x_mm=NULL | dimension_y_mm=NULL | dimension_z_mm=NULL | volume_cm3=NULL | object_count=NULL | thumbnail_png=NULL | imported_at=<TS> | file_modified_at=NULL | print_status=not_printed | last_viewed_at=NULL | creator=NULL | content_hash=NULL | render_snapshot_png=NULL | custom_image_png=NULL | source_url=NULL | license=NULL | queue_position=NULL | favorite=0 | plate_count=NULL | slice_info_json=NULL | plate_dimensions_json=NULL | deleted_at=NULL | trash_path=NULL | source_platform=NULL | source_model_id=NULL | source_profile_id=NULL
+  id=9 | name=Case.3mf | path=<ROOT>/cat/Case.3mf | file_type=3mf | folder_id=1 | origin=local | sync_status=local-only | cloud_id=NULL | file_size_bytes=0 | dimension_x_mm=NULL | dimension_y_mm=NULL | dimension_z_mm=NULL | volume_cm3=NULL | object_count=NULL | thumbnail_png=NULL | imported_at=<TS> | file_modified_at=NULL | print_status=not_printed | last_viewed_at=NULL | creator=NULL | content_hash=NULL | render_snapshot_png=NULL | custom_image_png=NULL | source_url=NULL | license=NULL | queue_position=NULL | favorite=0 | plate_count=NULL | slice_info_json=NULL | plate_dimensions_json=NULL | deleted_at=<TS> | trash_path=<ROOT>/trash/9-2-Case.3mf | source_platform=NULL | source_model_id=NULL | source_profile_id=NULL
 [companion_files] 3 row(s)
   id=1 | file_id=2 | name=2.png | path=<ROOT>/cat/m2_extras/2.png | kind=image | size_bytes=16 | added_at=<TS> | deleted_at=<TS> | trash_path=<ROOT>/trash/companion-1-2.png
   id=2 | file_id=6 | name=6.png | path=<ROOT>/cat/m6_extras/6.png | kind=image | size_bytes=16 | added_at=<TS> | deleted_at=NULL | trash_path=NULL
@@ -223,7 +230,6 @@
 
 == tree ==
 cat/
-cat/Case.3mf (12 bytes)
 cat/m1.3mf (10 bytes)
 cat/m3.3mf (10 bytes)
 cat/m4.3mf (10 bytes)
@@ -243,6 +249,7 @@ trash/4-m4.3mf (10 bytes)
 trash/6-m6.3mf (10 bytes)
 trash/7-m7.3mf (10 bytes)
 trash/8-m8.3mf (10 bytes)
+trash/9-2-Case.3mf (12 bytes)
 trash/9-case.3mf (5 bytes)
 trash/companion-1-2.png (16 bytes)
 trash/companion-3-7.png (16 bytes)

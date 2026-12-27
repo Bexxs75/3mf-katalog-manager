@@ -28,6 +28,7 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/cat/Twin.3mf",
+        "Metadata <ROOT>/trash/3-Twin.3mf",
         "SymlinkMetadata <ROOT>/cat/Twin.3mf",
         "HardLink <ROOT>/cat/Twin.3mf -> <ROOT>/trash/3-Twin.3mf",
         "CopyNew <ROOT>/cat/Twin.3mf -> <ROOT>/trash/3-Twin.3mf"
