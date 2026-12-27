@@ -3797,6 +3797,7 @@ export interface Translations {
   sfiMoved: string;
   errSourceFolderDisconnected: string;
   errSourceImportWriteFailed: string;
+  webRestoreSourceMissing: string;
 }
 
 export function formatCount(forms: PluralForms, n: number, language: Language = 'de'): string {

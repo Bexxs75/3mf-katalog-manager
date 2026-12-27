@@ -166,6 +166,17 @@ it('restores models one request each, keeps going after a refusal and reloads on
   expect(applied).toEqual([['1', '3']]); expect(refresh).toHaveBeenCalledOnce();
   offRefresh(); offApplied();
 });
+it.each([
+  ['de', 'Die Datei gibt es nicht mehr. Der Eintrag bleibt entfernt; er kann endgültig gelöscht werden.'],
+  ['en', 'The file no longer exists. The entry stays removed; it can be deleted permanently.'],
+])('explains a missing original in %s and continues restoring the batch', async (lang, message) => {
+  vi.stubGlobal('document', { documentElement: { lang } });
+  respond = () => calls.length === 2 ? Response.json({ kind: 'source_missing' }, { status: 409 }) : Response.json(null);
+  const results = await restoreFilesWeb(['1', '2', '3']);
+  expect(results.map(r => r.status)).toEqual(['restored', 'failed', 'restored']);
+  expect(results[1]).toMatchObject({ id: '2', reason: message });
+});
+
 it('does not restore without file management permission and stops when it is lost on the way', async () => {
   respond = () => Response.json({ kind: 'restart_required' }, { status: 503 });
   const results = await restoreFilesWeb(['1', '2']);

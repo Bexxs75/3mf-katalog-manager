@@ -3755,4 +3755,5 @@ export const es: Translations = {
   sfiMoved: "The source folder “{0}” was moved or removed. Import stopped at “{1}”.",
   errSourceFolderDisconnected: "The source folder “{0}” is no longer reachable. Was the network drive disconnected? Import stopped at “{1}”. Previously imported files are kept.",
   errSourceImportWriteFailed: "Could not write to the destination folder “{0}”.",
+  webRestoreSourceMissing: "El archivo ya no existe. La entrada sigue fuera del catálogo y se puede eliminar definitivamente.",
 };

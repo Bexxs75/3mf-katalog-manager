@@ -607,6 +607,14 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         let before = self.trashed(id)?;
         self.outcome = CarryOutcome::default();
         if before.trash_path.is_none() {
+            // There is no trash copy to move back. Verify the original before making it visible.
+            self.context
+                .resolve(&before.path, Access::Source)
+                .and_then(|source| Ok(source.parent.read(&source.name).map(drop)?))
+                .map_err(|e| match e {
+                    Error::NotFound => Error::SourceMissing,
+                    other => other,
+                })?;
             let carry = self.plan_restore(&before)?;
             let mut after = before.clone();
             after.deleted_at = None;

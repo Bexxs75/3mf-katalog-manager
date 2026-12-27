@@ -1070,12 +1070,16 @@ fn a_database_only_trash_and_restore_survive_a_crash_at_either_end() {
             assert_eq!(view(&f), before);
         }
     }
-    // Restoring such an entry flips model and row back in one step.
+    // The model and companion stay removed together until the original is back.
     let mut f = Fx::new();
     f.model(1, "Foo.3mf");
     f.row_for(1, &f.p("Foo_extras/pic.png"));
     fs::remove_file(f.p("Foo.3mf")).unwrap();
     f.ops.delete_file(1).unwrap();
+    let removed = view(&f);
+    assert_eq!(f.ops.restore_file(1), Err(Error::SourceMissing));
+    assert_eq!(view(&f), removed);
+    fs::write(f.p("Foo.3mf"), b"model").unwrap();
     f.ops.restore_file(1).unwrap();
     assert_eq!((model_deleted_at(&f, 1), crow(&f, 1).2), (None, None));
 }

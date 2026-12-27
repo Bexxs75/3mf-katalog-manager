@@ -4858,6 +4858,24 @@ async fn removing_from_the_catalog_is_restorable_and_permanent_delete_keeps_the_
 }
 
 #[tokio::test]
+async fn restoring_a_removed_model_without_its_source_keeps_it_listed_in_trash() {
+    let f = Fixture::new(true).await;
+    let id = f.file("gone.3mf");
+    let removed = f.invoke("remove_files_from_catalog", json!({"fileIds":[id]})).await;
+    assert_eq!(removed.status(), 200);
+    std::fs::remove_file(f.dir.join("models/gone.3mf")).unwrap();
+
+    let restore = f.invoke("restore_file", json!({"fileId":id})).await;
+    assert_eq!(restore.status(), 409);
+    assert_eq!(value(restore).await["kind"], "source_missing");
+    let list = f.invoke("list_trash", json!({})).await;
+    assert_eq!(list.status(), 200);
+    let entries = value(list).await;
+    assert_eq!(entries[0]["id"], id);
+    assert!(entries[0]["deletedAt"].is_string());
+}
+
+#[tokio::test]
 async fn permanent_delete_asks_for_the_password_once_per_sign_in() {
     let mut f = Fixture::new(true).await;
     let ids: Vec<String> = ["a.3mf", "b.3mf", "c.3mf"].iter().map(|n| f.file(n)).collect();

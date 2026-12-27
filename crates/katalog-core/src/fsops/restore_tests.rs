@@ -201,7 +201,8 @@ fn folder_origin_relinks_existing_directories_and_db_only_restore() {
         )
         .unwrap();
         if db_only {
-            fs::remove_file(f.ops.state(1).unwrap().trash_path.unwrap()).unwrap();
+            let state = f.ops.state(1).unwrap();
+            fs::rename(state.trash_path.unwrap(), state.path).unwrap();
             f.ops
                 .db
                 .execute("UPDATE files SET trash_path=NULL WHERE id=1", [])
