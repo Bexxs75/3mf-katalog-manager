@@ -93,7 +93,7 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview, onPrinter }: Too
     let planned = plan;
     if (withConnectors && !planned?.connectors) planned = await showPlan();
     if (withConnectors && (!planned || planned.alreadyFits || planned.connectors?.error || !planned.plans.every(p => p.plan.allFit))) return;
-    const response = await operation.run('fit_to_printer', withConnectors ? { ...base, projectParts: true } : base);
+    const response = await operation.run('fit_to_printer', { ...base, projectParts: true });
     if (!response) return;
     const result = fileResult(response);
     if (!result) { setPlan(response.result); return; }

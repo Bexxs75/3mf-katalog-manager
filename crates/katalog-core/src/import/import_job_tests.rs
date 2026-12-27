@@ -1458,3 +1458,109 @@ fn a_source_file_that_no_longer_exists_is_skipped_as_source_missing() {
     assert_eq!(result.groups.skipped[0].reason, "sourceMissing");
     assert_partition(&result, 1);
 }
+
+#[test]
+fn confined_sources_gone_at_placement_are_skipped_but_collisions_stay_imported() {
+    struct ChangeSources(PathBuf, PathBuf);
+    impl ImportEvents for ChangeSources {
+        fn emit(&self, name: &str, payload: serde_json::Value) {
+            if name == "import://progress" && payload["state"] == "placing" {
+                std::fs::remove_file(&self.0).unwrap();
+                std::fs::rename(&self.1, self.1.with_extension("renamed")).unwrap();
+            }
+        }
+    }
+
+    let fixture = Fixture::new();
+    let paths = vec![fixture.stl(1), fixture.stl(2), fixture.stl(3)];
+    let target = fixture.0.join("catalog");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::write(target.join("model_3.stl"), b"existing").unwrap();
+    let mut conn = db::connect_in_memory().unwrap();
+    let id =
+        db::insert_folder_with_parent(&conn, "catalog", None, &target.to_string_lossy()).unwrap();
+    let service = ImportJobs {
+        events: Arc::new(ChangeSources(paths[0].clone(), paths[1].clone())),
+        ..ImportJobs::default()
+    };
+    let job = service
+        .enqueue_confined(
+            ImportSource::Files,
+            Some(id.to_string()),
+            true,
+            None,
+            JobInput::Models(paths.clone()),
+            None,
+            vec![fixture.0.clone()],
+        )
+        .unwrap();
+    service.next().unwrap();
+    finish_models(&service, &job, &mut conn, &paths);
+
+    let result = job.result().unwrap();
+    assert_partition(&result, 3);
+    assert_eq!(result.counts.skipped, 2);
+    for path in &paths[..2] {
+        assert!(result
+            .groups
+            .skipped
+            .iter()
+            .any(|entry| entry.path == path.to_string_lossy() && entry.reason == "sourceMissing"));
+    }
+    assert_eq!(result.groups.imported_not_placed[0].reason, "moveFailed");
+    let rows = db::list_files(&conn).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].path, paths[2].to_string_lossy());
+    assert!(paths[2].exists() && paths[1].with_extension("renamed").exists());
+    let legacy = job.take_legacy().unwrap();
+    assert_eq!(legacy.imported.len(), 1);
+    assert_eq!(legacy.imported[0].path, rows[0].path);
+    assert_eq!(legacy.skipped.len(), 2);
+}
+
+#[test]
+fn a_restored_row_whose_source_vanishes_stays_removed_instead_of_being_deleted() {
+    struct Remove(PathBuf);
+    impl ImportEvents for Remove {
+        fn emit(&self, name: &str, payload: serde_json::Value) {
+            if name == "import://progress" && payload["state"] == "placing" {
+                std::fs::remove_file(&self.0).unwrap();
+            }
+        }
+    }
+
+    let fixture = Fixture::new();
+    let paths = vec![fixture.stl(1)];
+    let target = fixture.0.join("catalog");
+    std::fs::create_dir(&target).unwrap();
+    let mut conn = db::connect_in_memory().unwrap();
+    let id =
+        db::insert_folder_with_parent(&conn, "catalog", None, &target.to_string_lossy()).unwrap();
+    let run = |events: ImportJobs, conn: &mut rusqlite::Connection, target_id: Option<String>| {
+        let job = events
+            .enqueue_confined(
+                ImportSource::Files,
+                target_id,
+                true,
+                None,
+                JobInput::Models(paths.clone()),
+                None,
+                vec![fixture.0.clone()],
+            )
+            .unwrap();
+        events.next().unwrap();
+        finish_models(&events, &job, conn, &paths);
+    };
+    run(ImportJobs::default(), &mut conn, None);
+    let file = db::list_files(&conn).unwrap()[0].id;
+    crate::model_trash::delete_missing_file(&conn, file).unwrap();
+
+    let events = ImportJobs {
+        events: Arc::new(Remove(paths[0].clone())),
+        ..ImportJobs::default()
+    };
+    run(events, &mut conn, Some(id.to_string()));
+
+    let row = db::get_file(&conn, file).unwrap().expect("metadata is kept");
+    assert!(row.deleted_at.is_some());
+}

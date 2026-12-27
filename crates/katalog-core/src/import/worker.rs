@@ -177,6 +177,27 @@ fn flush_models<A: ArchiveTypes>(
     imported.extend(local.imported);
     result
 }
+
+/// A concurrent move or trash operation may already have changed the catalog row.
+/// A row older than this import was brought back by it and goes back to "removed", keeping its data.
+fn discard_missing_import(
+    conn: &mut Connection,
+    file: &ModelFileDto,
+    last_old_id: i64,
+) -> CmdResult<()> {
+    let id = file.id.parse().unwrap();
+    let tx = conn.transaction().map_err(|e| format!("database: {e}"))?;
+    if db::get_file(&tx, id)?.is_some_and(|row| row.path == file.path && row.deleted_at.is_none()) {
+        if id <= last_old_id {
+            crate::model_trash::delete_missing_file(&tx, id)?;
+        } else {
+            db::delete_file(&tx, id)?;
+        }
+    }
+    tx.commit().map_err(|e| format!("database: {e}"))?;
+    Ok(())
+}
+
 pub fn run_models<A: ArchiveTypes>(
     service: &ImportJobs<A>,
     job: &ImportJob<A>,
@@ -189,6 +210,10 @@ pub fn run_models<A: ArchiveTypes>(
         options: job.options.clone(),
     };
     let database = &mut configured;
+    let last_old_id: i64 = database.with_conn(|conn| {
+        conn.query_row("SELECT COALESCE(MAX(id), 0) FROM files", [], |r| r.get(0))
+            .map_err(|e| format!("database: {e}").into())
+    })?;
     let candidates = if job.options.fixed_folder.is_some() {
         let mut data = job.data.lock().unwrap();
         data.known = roots.len();
@@ -382,6 +407,7 @@ pub fn run_models<A: ArchiveTypes>(
     }
     if (job.placement_required || !rename_paths.is_empty()) && error.is_none() {
         job.transition(ImportState::Placing);
+        let mut missing = HashSet::new();
         for file in &mut imported {
             if !job.placement_required && !rename_paths.contains(&file.path) {
                 continue;
@@ -389,13 +415,25 @@ pub fn run_models<A: ArchiveTypes>(
             let reason = if job.cancel.load(Ordering::Acquire) {
                 Some("cancelled")
             } else if let Err(reason) = check_confinement(Path::new(&file.path), &job.confine_to) {
-                // The file may have been swapped since it was read; never move what
-                // is no longer the scanned file.
-                Some(if reason == "sourceMissing" {
-                    reason
-                } else {
-                    "moveFailed"
-                })
+                // The batch already committed. Undo only a confirmed disappearance,
+                // never an unsafe replacement or a failed move of an existing file.
+                if reason == "sourceMissing" {
+                    if let Err(e) = database.with_conn(|conn| discard_missing_import(conn, file, last_old_id)) {
+                        error = Some(e);
+                        break;
+                    }
+                    missing.insert(file.id.clone());
+                    let mut data = job.data.lock().unwrap();
+                    data.groups
+                        .imported_not_placed
+                        .retain(|e| e.file_id != file.id);
+                    data.groups.skipped.push(SkippedEntry {
+                        path: file.path.clone(),
+                        reason: reason.into(),
+                    });
+                    continue;
+                }
+                Some("moveFailed")
             } else {
                 let placed = database.with_conn(|conn| {
                     let target = if job.placement_required {
@@ -500,6 +538,7 @@ pub fn run_models<A: ArchiveTypes>(
                 });
             }
         }
+        imported.retain(|file| !missing.contains(&file.id));
     }
     let data = job.data.lock().unwrap();
     *job.legacy.lock().unwrap() = Some(ImportResultDto {

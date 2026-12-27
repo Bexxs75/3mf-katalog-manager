@@ -66,6 +66,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Not in the web version:** Connectors can now be added after fitting OBJ and STL models to a printer. Source files deleted or renamed before the move are reported as missing and leave no catalog entry.
 - **Not in the web version:** OBJ measurements, fitting and cuts now match the preview. Colour thresholds accept complete decimals, and cut positions validate the axis limits and support arrow keys.
 - **Not in the web version:** Source imports continue with reachable files and name disconnected folders. Deleted files are reported as missing.
 
@@ -1217,6 +1218,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- **Nicht in der Webversion:** Nach der Druckeranpassung lassen sich auch bei OBJ- und STL-Modellen Verbinder ergänzen. Vor dem Verschieben gelöschte oder umbenannte Quelldateien werden als fehlend gemeldet und hinterlassen keinen Katalogeintrag.
 - **Nicht in der Webversion:** OBJ-Maße, Druckeranpassung und Schnitte stimmen mit der Vorschau überein. Farbgrenzen lassen sich als Dezimalzahl eingeben. Schnittpositionen prüfen die Achsengrenzen und unterstützen Pfeiltasten.
 - **Nicht in der Webversion:** Der Import übernimmt erreichbare Dateien und nennt getrennte Quellordner. Gelöschte Dateien werden als fehlend gemeldet.
 

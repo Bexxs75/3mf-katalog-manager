@@ -34,7 +34,7 @@ it('loads catalog printers, displays bed details and plans numbered faces with p
     connectorParts: source.connectorParts.map(part => ({ ...part, placement: undefined })), fit: { result: fit, printerId: '91', marginMm: 7, upright: true } })));
   // This engine answered without plates (an older one): the connectors get no part gap it would refuse.
   expect(p.onResult.mock.calls[0][0].fit).not.toHaveProperty('partGapMm');
-  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'fit_to_printer', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed', partGapMm: 0 } } }));
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'fit_to_printer', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed', partGapMm: 0 }, projectParts: true } }));
 });
 
 it.each([{ printers: [] }, { printers: [{ ...printer, bedXMm: null }] }])('explains missing printers or dimensions', async ({ printers }) => {
