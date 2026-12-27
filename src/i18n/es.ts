@@ -3747,4 +3747,7 @@ export const es: Translations = {
   mcNone: "Ningún modelo elegido",
   mcFileMissing: "Falta el archivo y por eso no se puede usar.",
   mcApply: "Usar modelo",
+  impSourceUnreachable: "Origen inaccesible (¿unidad o recurso compartido de red desconectado?), archivo omitido",
+  moveReasonAlreadyThere: "El archivo ya está en la carpeta de destino",
+  moveReasonCode: "Error: {reason}",
 };

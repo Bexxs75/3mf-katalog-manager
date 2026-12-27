@@ -24,7 +24,7 @@ const ERROR_DURATION_MS = 8000;
 // Long enough to find the button, read the hint and decide.
 const UNDO_DURATION_MS = 15000;
 
-export type ReasonKey = 'moveReasonSourceMissing' | 'moveReasonFolderMissing' | 'moveReasonGone' | 'moveReasonSensitive' | 'moveReasonError' | 'undoReasonNameExists' | 'undoReasonNotInTrash';
+export type ReasonKey = 'moveReasonSourceMissing' | 'moveReasonFolderMissing' | 'moveReasonGone' | 'moveReasonSensitive' | 'moveReasonAlreadyThere' | 'moveReasonCode' | 'undoReasonNameExists' | 'undoReasonNotInTrash';
 export const REASONS: Record<string, ReasonKey> = {
   source_missing: 'moveReasonSourceMissing',
   target_missing: 'moveReasonFolderMissing',
@@ -32,10 +32,19 @@ export const REASONS: Record<string, ReasonKey> = {
   not_found: 'moveReasonGone',
   in_trash: 'moveReasonGone',
   sensitive_path: 'moveReasonSensitive',
-  error: 'moveReasonError',
+  folder_not_found: 'moveReasonFolderMissing',
+  already_there: 'moveReasonAlreadyThere',
+  error: 'moveReasonCode',
   name_exists: 'undoReasonNameExists',
   not_in_trash: 'undoReasonNotInTrash',
 };
+export function moveReasonText(t: ReturnType<typeof useT>, reason?: string, restoring = false) {
+  if (!reason) return t('moveReasonError');
+  if (restoring && reason === 'source_missing') return t('restoreReasonSourceMissing');
+  const key = Object.prototype.hasOwnProperty.call(REASONS, reason) ? REASONS[reason] : 'moveReasonCode';
+  return t(key).replace('{reason}', () => displayName(reason));
+}
+
 const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 interface Props {
@@ -94,9 +103,8 @@ export function MoveToast({ from, to, error = false, unexpected = false, failure
   }, [from, to, error, failure, collection, blocked, batch, trashed, undo, duration, onDone]);
 
   const reasonText = (reason?: string, failure?: AppError, restoring = false) => failure ? displayName(formatError(failure))
-    // Restoring reads the trash, so "missing on disk" would send the user to the wrong place.
-    : restoring && reason === 'source_missing' ? t('restoreReasonSourceMissing')
-    : reason ? (REASONS[reason] ? t(REASONS[reason]) : reason) : t('moveReasonError');
+    // Web and rename refusals can already be full sentences.
+    : reason && /\s/.test(reason) ? displayName(reason) : moveReasonText(t, reason, restoring);
   const withCount = (text: string, count: number) => formatCount({ one: text, other: text }, count);
   const fill = (text: string, values: Record<string, string>) =>
     text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);

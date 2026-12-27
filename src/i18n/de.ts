@@ -3747,4 +3747,7 @@ export const de: Translations = {
   mcNone: "Kein Modell gewählt",
   mcFileMissing: "Die Datei fehlt und lässt sich deshalb nicht übernehmen.",
   mcApply: "Übernehmen",
+  impSourceUnreachable: "Quelle nicht erreichbar (Laufwerk oder Netzfreigabe getrennt?), übersprungen",
+  moveReasonAlreadyThere: "Datei liegt bereits im Zielordner",
+  moveReasonCode: "Fehler: {reason}",
 };

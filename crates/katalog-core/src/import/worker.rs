@@ -102,10 +102,27 @@ fn confined_relative<'a>(path: &'a Path, root: &Path) -> Option<&'a Path> {
 /// Check confinement before reading and again before moving. Only a missing normal
 /// component below an allowed root counts as deleted, never a link or traversal.
 fn check_confinement(path: &Path, roots: &[PathBuf]) -> Result<(), &'static str> {
+    check_confinement_with(path, roots, |p| std::fs::symlink_metadata(p)).map_err(|e| e.reason)
+}
+
+#[derive(Debug, PartialEq)]
+struct ConfinementFailure {
+    reason: &'static str,
+    // Preserve the existing cleanup decision independently of the displayed reason.
+    missing_under_any_root: bool,
+}
+
+fn check_confinement_with(
+    path: &Path,
+    roots: &[PathBuf],
+    metadata: impl Fn(&Path) -> std::io::Result<std::fs::Metadata>,
+) -> Result<(), ConfinementFailure> {
     if roots.is_empty() {
         return Ok(());
     }
-    let mut reason = "unsafe";
+    // Any allowed root can admit the file. On rejection, report the first containing root.
+    let mut reason = None;
+    let mut missing_under_any_root = false;
     'roots: for root in roots {
         let Some(relative) = confined_relative(path, root) else {
             continue;
@@ -113,13 +130,21 @@ fn check_confinement(path: &Path, roots: &[PathBuf]) -> Result<(), &'static str>
         let mut current = root.clone();
         for component in relative.components() {
             current.push(component);
-            match std::fs::symlink_metadata(&current) {
+            match metadata(&current) {
                 Ok(meta) if !meta.file_type().is_symlink() => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    reason = "sourceMissing";
+                Ok(_) => {
+                    reason.get_or_insert("unsafe");
                     continue 'roots;
                 }
-                _ => continue 'roots,
+                Err(e) => {
+                    reason.get_or_insert(if e.kind() == std::io::ErrorKind::NotFound {
+                        missing_under_any_root = true;
+                        "sourceMissing"
+                    } else {
+                        "sourceUnreachable"
+                    });
+                    continue 'roots;
+                }
             }
         }
         if let (Ok(resolved), Ok(resolved_root)) = (path.canonicalize(), root.canonicalize()) {
@@ -127,9 +152,51 @@ fn check_confinement(path: &Path, roots: &[PathBuf]) -> Result<(), &'static str>
                 return Ok(());
             }
         }
+        reason.get_or_insert("unsafe");
     }
-    Err(reason)
+    Err(ConfinementFailure {
+        reason: reason.unwrap_or("unsafe"),
+        missing_under_any_root,
+    })
 }
+
+// ImportReader receives stringified I/O errors from the file readers.
+fn unreachable_read(message: &str) -> bool {
+    let Some(code) = message
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once("(os error "))
+        .and_then(|(_, n)| n.parse::<i32>().ok())
+    else {
+        return false;
+    };
+    #[cfg(unix)]
+    return matches!(
+        code,
+        libc::EHOSTDOWN
+            | libc::ENOTCONN
+            | libc::EIO
+            | libc::ETIMEDOUT
+            | libc::ESTALE
+            | libc::EACCES
+            | libc::EPERM
+            | libc::EHOSTUNREACH
+            | libc::ENETUNREACH
+    );
+    #[cfg(windows)]
+    // Access denied, device unavailable, network path lost, timeout or I/O error.
+    return matches!(
+        code,
+        5 | 21 | 53 | 55 | 59 | 64 | 67 | 121 | 1117 | 1167 | 1231 | 1232 | 1460 | 2250
+    );
+    #[cfg(not(any(unix, windows)))]
+    matches!(
+        std::io::Error::from_raw_os_error(code).kind(),
+        std::io::ErrorKind::PermissionDenied
+            | std::io::ErrorKind::TimedOut
+            | std::io::ErrorKind::NotConnected
+    )
+}
+
 pub(super) fn skip<A: ArchiveTypes>(job: &ImportJob<A>, path: &Path, reason: &str) {
     job.data.lock().unwrap().groups.skipped.push(SkippedEntry {
         path: path.to_string_lossy().into_owned(),
@@ -370,6 +437,7 @@ pub fn run_models<A: ArchiveTypes>(
                 });
                 job.data.lock().unwrap().in_flight = batch.len();
             }
+            Err(e) if unreachable_read(&e.message) => skip(job, path, "sourceUnreachable"),
             Err(_) => skip(
                 job,
                 path,
@@ -379,7 +447,7 @@ pub fn run_models<A: ArchiveTypes>(
                     // Gone since it was picked, e.g. moved into the catalog by an earlier import.
                     "sourceMissing"
                 } else {
-                    "failed"
+                    "sourceUnreachable"
                 },
             ),
         }
@@ -424,11 +492,17 @@ pub fn run_models<A: ArchiveTypes>(
             }
             let reason = if job.cancel.load(Ordering::Acquire) {
                 Some("cancelled")
-            } else if let Err(reason) = check_confinement(Path::new(&file.path), &job.confine_to) {
+            } else if let Err(failure) =
+                check_confinement_with(Path::new(&file.path), &job.confine_to, |p| {
+                    std::fs::symlink_metadata(p)
+                })
+            {
                 // The batch already committed. Undo only a confirmed disappearance,
                 // never an unsafe replacement or a failed move of an existing file.
-                if reason == "sourceMissing" {
-                    if let Err(e) = database.with_conn(|conn| discard_missing_import(conn, file, last_old_id)) {
+                if failure.missing_under_any_root {
+                    if let Err(e) =
+                        database.with_conn(|conn| discard_missing_import(conn, file, last_old_id))
+                    {
                         error = Some(e);
                         break;
                     }
@@ -439,7 +513,7 @@ pub fn run_models<A: ArchiveTypes>(
                         .retain(|e| e.file_id != file.id);
                     data.groups.skipped.push(SkippedEntry {
                         path: file.path.clone(),
-                        reason: reason.into(),
+                        reason: failure.reason.into(),
                     });
                     continue;
                 }
@@ -869,6 +943,63 @@ mod trash_scan_tests {
             );
             assert!(scan_candidates(&job, &[root.join(".katalog-papierkorb")], 100).is_empty());
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn confinement_distinguishes_io_failures_from_unsafe_paths() {
+        let root = std::env::temp_dir().join(format!("confinement-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let roots = std::slice::from_ref(&root);
+        let path = root.join("file.stl");
+        assert_eq!(check_confinement(&path, roots), Err("sourceMissing"));
+        std::fs::write(&path, b"model").unwrap();
+        assert_eq!(check_confinement(&path, roots), Ok(()));
+        assert_eq!(
+            check_confinement(&root.with_extension("other"), roots),
+            Err("unsafe")
+        );
+        for code in [
+            libc::EHOSTDOWN,
+            libc::ENOTCONN,
+            libc::EIO,
+            libc::ESTALE,
+            libc::ETIMEDOUT,
+            libc::EACCES,
+        ] {
+            let error = || std::io::Error::from_raw_os_error(code);
+            assert_eq!(
+                check_confinement_with(&path, roots, |_| Err(error())).map_err(|e| e.reason),
+                Err("sourceUnreachable")
+            );
+            assert!(unreachable_read(&error().to_string()));
+        }
+        assert!(!unreachable_read("invalid model"));
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        assert_eq!(
+            check_confinement(&link.join("file.stl"), roots),
+            Err("unsafe")
+        );
+        let missing = link.join("missing");
+        assert_eq!(
+            check_confinement_with(&missing, &[root.clone(), link.clone()], |p| {
+                std::fs::symlink_metadata(p)
+            }),
+            Err(ConfinementFailure {
+                reason: "unsafe",
+                missing_under_any_root: true
+            })
+        );
+        assert_eq!(
+            check_confinement(&missing, &[link, root.clone()]),
+            Err("sourceMissing")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

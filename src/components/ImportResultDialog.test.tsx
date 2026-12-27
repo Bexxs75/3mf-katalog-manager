@@ -136,3 +136,25 @@ it.each([
   render(<LanguageProvider><ImportResultDialog result={{ ...importResult, groups: { ...importResult.groups, skipped } }} onClose={vi.fn()} /></LanguageProvider>);
   expect(screen.getByText(reason)).toBeVisible();
 });
+
+it('shows an archive failure under the heading even with zero imported models', () => {
+  const archive = importResult.groups.archive[1];
+  if (archive.state === 'pending') throw new Error('Expected completed archive fixture');
+  const result: ImportJobResult = {
+    ...importResult, counts: { imported: 0, importedNotPlaced: 0, skipped: 0, duplicate: 0, archive: 1, known: 1 },
+    groups: { imported: [], importedNotPlaced: [], skipped: [], duplicate: [], archive: [{
+      ...archive, state: 'failed', error: 'Schreibfehler', extractedTo: null, unsafeSkipped: 0,
+      models: { imported: [], skipped: [], duplicates: [] },
+    }] },
+  };
+  render(<LanguageProvider><ImportResultDialog result={result} onClose={vi.fn()} /></LanguageProvider>);
+  const heading = screen.getByRole('heading', { name: 'Fertig, mit Hinweisen' });
+  expect(heading.nextElementSibling).toHaveTextContent('Schreibfehler');
+  expect(heading.nextElementSibling).toBeVisible();
+});
+
+it('shows the failed archive entry even when a different tab is selected', () => {
+  setup();
+  expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('heading').nextElementSibling).toHaveTextContent('Unsicherer Pfad, übersprungen');
+});

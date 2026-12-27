@@ -3747,4 +3747,7 @@ export const en: Translations = {
   mcNone: "No model chosen",
   mcFileMissing: "The file is missing and therefore cannot be used.",
   mcApply: "Use model",
+  impSourceUnreachable: "Source not reachable (drive or network share disconnected?), skipped",
+  moveReasonAlreadyThere: "File is already in the destination folder",
+  moveReasonCode: "Error: {reason}",
 };
