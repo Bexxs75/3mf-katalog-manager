@@ -714,7 +714,8 @@ fn a_source_subfolder_swapped_for_a_link_after_the_scan_leaves_the_foreign_file_
     };
     add_source_folder_with_conn(&state.db.lock().unwrap(), &downloads, &[]).unwrap();
     let chosen = vec![downloads.join("sub/b.stl").to_string_lossy().into_owned()];
-    let (paths, roots) = accepted_import_selection(&state, &chosen, 5000).unwrap();
+    let sources::ImportSelection { paths, roots, .. } =
+        accepted_import_selection(&state, &chosen, 5000).unwrap();
 
     std::fs::remove_dir_all(downloads.join("sub")).unwrap();
     std::os::unix::fs::symlink(&foreign, downloads.join("sub")).unwrap();

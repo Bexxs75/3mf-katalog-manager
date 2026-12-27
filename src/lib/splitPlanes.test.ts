@@ -43,6 +43,7 @@ describe('cut plane math', () => {
     const spec = { ...defaultPlane(box), position: 10 }; // 25 % of the height
     expect(changeAxis(spec, 'x', box).position).toBe(5);
     expect(positionRange(box, 'y')).toEqual([0, 10]);
+    expect(positionRange({ min: [0, -2.037, 0], max: [1, 10.079, 1] }, 'y')).toEqual([-2, 10]);
   });
 
   it('lists the parts the preview shows, fixed sides for planes that miss', () => {

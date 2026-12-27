@@ -164,6 +164,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const [settings, setSettings] = useState<PlaneCutSettings | null>(null);
   const history = useRef<{ past: PlaneCutSettings[]; future: PlaneCutSettings[]; at: number }>({ past: [], future: [], at: 0 });
   const [phase, setPhase] = useState<Phase>({ kind: 'setup' });
+  const [colorBusy, setColorBusy] = useState(false);
   const [operationBusy, setOperationBusy] = useState(false);
   const [lastResult, setLastResult] = useState<SplitOutput | null>(null);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
@@ -176,6 +177,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const [saved, setSaved] = useState<SavedParts | null>(null);
   // Results whose save dialog already asked about connectors (asked once per result).
   const connectorHintShown = useRef(new Set<string>());
+  const planeFields = useRef<HTMLFieldSetElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const runningRef = useRef(false);
   // The AI proposal whose approved run is going on (its job belongs to the AI's connection, not to the window).
@@ -368,7 +370,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const canLayerClearance = engine.status === 'ready' && engine.info.commands.includes('color_split.layer_clearance');
   const canColorLayer = engine.status === 'ready' && engine.info.commands.includes('color_split.layer');
   const paintable = /\.3mf$/i.test(modelName);
-  const running = phase.kind === 'running' || operationBusy;
+  // Colour analysis keeps its threshold focused and locks the other controls locally.
+  const otherBusy = phase.kind === 'running' || operationBusy;
+  const running = otherBusy || colorBusy;
   runningRef.current = running;
   // Parts on the bed after fitting can take connectors when the fit plan and printer came along.
   const fitSource = lastResult && 'files' in lastResult ? lastResult.fit : undefined;
@@ -396,6 +400,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
   const startCut = () => {
     if (!settings || !canCut) return;
+    if (planeFields.current?.querySelector<HTMLInputElement>('input:invalid')?.reportValidity() === false) return;
     setSaved(null);
     setSaveError(null);
     setPhase({ kind: 'running', progress: null });
@@ -726,8 +731,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             {/* A painting just applied can go straight on into printable colour parts. */}
             {tool === 'paint' && 'files' in phase.result && phase.result.files.length === 1 && !phase.result.partDetails && canColorLayer && <section className="space-y-2 pt-3 border-t border-[var(--line)]" aria-label={t('splitColorsAfterPaint')}>
               <h3 className="m-0 text-body font-semibold">{t('splitColorsAfterPaint')}</h3>
-              <fieldset disabled={running || !!saving} className="m-0 p-0 border-0 min-w-0">
-                <ColorSplitPanel key={phase.result.sessionId} fileId={fileId} input={`session:${phase.result.sessionId}/${phase.result.files[0]}`} onResult={acceptResult} onBusy={setOperationBusy}
+              <fieldset disabled={otherBusy || !!saving} className="m-0 p-0 border-0 min-w-0">
+                <ColorSplitPanel key={phase.result.sessionId} fileId={fileId} input={`session:${phase.result.sessionId}/${phase.result.files[0]}`} onResult={acceptResult} onBusy={setColorBusy}
                   palette={geometry.status === 'ready' ? geometry.palette : []} canInterlock={canInterlock} canParts={canColorParts} canLayer canLayerClearance={canLayerClearance} canLayerPegs={canLayerPegs} canLayerRebate={canLayerRebate} canLayerRibs={canLayerRibs} printProfile={printProfile} />
               </fieldset>
             </section>}
@@ -744,12 +749,12 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                 <MeshCheckPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} disabled={running || !!saving || toolsBlocked} runSignal={checkSignal} />
               </div>
               {TASKS.filter(x => x.id !== 'check' && visited.has(x.id)).map(x => <div key={x.id} hidden={tool !== x.id}>
-                <fieldset disabled={running || toolsBlocked || phase.kind === 'result'} className="m-0 p-0 border-0 min-w-0">
+                <fieldset ref={x.id === 'plane' ? planeFields : undefined} disabled={(x.id === 'color' ? otherBusy : running) || toolsBlocked || phase.kind === 'result'} className="m-0 p-0 border-0 min-w-0">
                 {x.id === 'plane' && (box && settings
                   ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} canRegion={canRegion} />
                   : loadFailure ? <p className="m-0 text-small text-[var(--ink-2)]">{t('splitRunModelFailed')}</p>
                     : <p role="status" className="m-0 text-small text-[var(--ink-2)]">{loadingText}</p>)}
-                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} canLayer={canColorLayer} canLayerClearance={canLayerClearance} canLayerPegs={canLayerPegs} canLayerRebate={canLayerRebate} canLayerRibs={canLayerRibs} printProfile={printProfile} onConnectors={openConnectors} onHover={setColorHover} />}
+                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setColorBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} canLayer={canColorLayer} canLayerClearance={canLayerClearance} canLayerPegs={canLayerPegs} canLayerRebate={canLayerRebate} canLayerRibs={canLayerRibs} printProfile={printProfile} onConnectors={openConnectors} onHover={setColorHover} />}
                 {x.id === 'paint' && paintStore && geometry.status === 'ready' && <PaintPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} store={paintStore}
                   active={tool === 'paint' && phase.kind !== 'result' && !running} simplified={geometry.simplified} sourceTriangles={geometry.sourceTriangles} />}
                 {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} onPrinter={setFitPrinterId} />}

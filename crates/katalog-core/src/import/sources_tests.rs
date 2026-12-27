@@ -588,7 +588,7 @@ fn accepted_import_paths(
     requested: &[String],
     max_entries: usize,
 ) -> CmdResult<Vec<PathBuf>> {
-    accepted_import_selection(state, requested, max_entries).map(|(paths, _)| paths)
+    accepted_import_selection(state, requested, max_entries).map(|selection| selection.paths)
 }
 
 /// No corresponding files exist: every read must go through the supplied adapter.
@@ -666,7 +666,8 @@ fn virtual_sources_use_the_adapter_for_resolution_listing_metadata_and_hashing()
     assert_eq!(scans[0].files.len(), 1);
     assert!(scans[0].files[0].duplicate_of_id.is_some());
     let requested = vec![root.join("copy.stl").to_string_lossy().into_owned()];
-    let (paths, roots) = accepted_import_selection(&state, &requested, MAX_SCAN_ENTRIES).unwrap();
+    let ImportSelection { paths, roots, .. } =
+        accepted_import_selection(&state, &requested, MAX_SCAN_ENTRIES).unwrap();
     assert_eq!(paths, vec![root.join("copy.stl")]);
     assert_eq!(roots, vec![root.clone(), root.clone()]);
     assert_eq!(
@@ -691,6 +692,44 @@ fn entry_limit_boundary_and_zero_match_desktop_walk() {
     let exact = walk_source_folder(&StdSourceFs, &root, MAX_SCAN_DEPTH, 2);
     assert!(!exact.truncated);
     assert_eq!(exact.files.len(), 2);
+}
+
+#[test]
+fn disconnected_selection_only_submits_freshly_listed_files() {
+    let f = Fixture::new();
+    let local = f.dir("local");
+    let share = f.dir("share");
+    for root in [&local, &share] {
+        f.add(root).unwrap();
+        write(&root.join("part.stl"), b"model");
+    }
+    let chosen: Vec<_> = f
+        .scan()
+        .into_iter()
+        .flat_map(|s| s.files.into_iter().map(|file| file.path))
+        .collect();
+    assert_eq!(chosen.len(), 2);
+    std::fs::remove_dir_all(&share).unwrap();
+    let select = |paths: &[String]| accepted_import_selection(&f.state(), paths, MAX_SCAN_ENTRIES);
+    let result = select(&chosen).unwrap();
+    assert_eq!(result.paths, [local.join("part.stl")]);
+    assert_eq!(result.unreachable, [share.to_string_lossy()]);
+    assert!(!result.roots.contains(&share));
+    let offline = [share.join("part.stl").to_string_lossy().into_owned()];
+    assert!(select(&offline).unwrap().paths.is_empty());
+    assert!(reject_with_state(&f.state(), &offline, MAX_SCAN_ENTRIES).is_err());
+    for bad in [
+        share.join("../outside.stl"),
+        f.base.join("share2/part.stl"),
+        local.join("unknown.stl"),
+    ] {
+        let mut mixed = chosen.clone();
+        mixed.push(bad.to_string_lossy().into_owned());
+        assert_eq!(
+            select(&mixed).unwrap_err().message,
+            ErrorCode::SourceFileNotNew.as_str()
+        );
+    }
 }
 
 #[test]

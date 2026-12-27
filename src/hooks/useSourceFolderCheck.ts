@@ -7,6 +7,7 @@ import type { SourceScan } from '../types';
 export type SourceNotice =
   | { kind: 'found'; count: number; folderCount: number; folderPath: string; truncated: boolean; skipped: number; unreachable: number }
   | { kind: 'none'; truncated: boolean; skipped: number; unreachable: number }
+  | { kind: 'disconnected'; paths: string[] }
   | { kind: 'noFolders' }
   | { kind: 'error'; error: AppError };
 

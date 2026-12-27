@@ -91,35 +91,42 @@ fn scan_candidates_observed<A: ArchiveTypes>(
     }
     out
 }
-/// True if `path` lies below one of `roots` and is reached without passing a link: every
-/// component below the root is looked at without following links, and the resolved
-/// path must still be inside the resolved root. A folder swapped for a link after a scan
-/// would otherwise lead the worker to a same-named file somewhere else, which the
-/// placement then moves out of its folder. The root itself may be reached through a link
-/// (the user registered it that way). No roots means no restriction.
-fn stays_below(path: &Path, roots: &[PathBuf]) -> bool {
+/// Check confinement before reading and again before moving. Only a missing normal
+/// component below an allowed root counts as deleted, never a link or traversal.
+fn check_confinement(path: &Path, roots: &[PathBuf]) -> Result<(), &'static str> {
     if roots.is_empty() {
-        return true;
+        return Ok(());
     }
-    roots.iter().any(|root| {
+    let mut reason = "unsafe";
+    'roots: for root in roots {
         let Ok(relative) = path.strip_prefix(root) else {
-            return false;
+            continue;
         };
+        if !relative
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
         let mut current = root.clone();
         for component in relative.components() {
-            if !matches!(component, std::path::Component::Normal(_)) {
-                return false;
-            }
             current.push(component);
-            if std::fs::symlink_metadata(&current).is_ok_and(|m| m.file_type().is_symlink()) {
-                return false;
+            match std::fs::symlink_metadata(&current) {
+                Ok(meta) if !meta.file_type().is_symlink() => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    reason = "sourceMissing";
+                    continue 'roots;
+                }
+                _ => continue 'roots,
             }
         }
-        match (path.canonicalize(), root.canonicalize()) {
-            (Ok(resolved), Ok(resolved_root)) => resolved.starts_with(resolved_root),
-            _ => false,
+        if let (Ok(resolved), Ok(resolved_root)) = (path.canonicalize(), root.canonicalize()) {
+            if resolved.starts_with(resolved_root) {
+                return Ok(());
+            }
         }
-    })
+    }
+    Err(reason)
 }
 pub(super) fn skip<A: ArchiveTypes>(job: &ImportJob<A>, path: &Path, reason: &str) {
     job.data.lock().unwrap().groups.skipped.push(SkippedEntry {
@@ -309,8 +316,8 @@ pub fn run_models<A: ArchiveTypes>(
             skip(job, path, "notStarted");
             continue;
         }
-        if !stays_below(path, &job.confine_to) {
-            skip(job, path, "unsafe");
+        if let Err(reason) = check_confinement(path, &job.confine_to) {
+            skip(job, path, reason);
             continue;
         }
         job.data.lock().unwrap().current = Some(path_string);
@@ -381,10 +388,14 @@ pub fn run_models<A: ArchiveTypes>(
             }
             let reason = if job.cancel.load(Ordering::Acquire) {
                 Some("cancelled")
-            } else if !stays_below(Path::new(&file.path), &job.confine_to) {
+            } else if let Err(reason) = check_confinement(Path::new(&file.path), &job.confine_to) {
                 // The file may have been swapped since it was read; never move what
                 // is no longer the scanned file.
-                Some("moveFailed")
+                Some(if reason == "sourceMissing" {
+                    reason
+                } else {
+                    "moveFailed"
+                })
             } else {
                 let placed = database.with_conn(|conn| {
                     let target = if job.placement_required {

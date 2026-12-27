@@ -253,6 +253,21 @@ fn caps_are_remeasured_and_paired_after_a_later_cut() {
 }
 
 #[test]
+fn obj_box_cuts_at_preview_height() {
+    let dir = TestDir::new("obj-axes");
+    let input = dir.0.join("box.obj");
+    std::fs::write(&input, include_bytes!("../../test-data/axis-box.obj.txt")).unwrap();
+    let result = execute(&dir, &input, None, plane());
+    assert_eq!(result.parts.len(), 2);
+    for part in result.parts {
+        let z = if part.sides == [1] { 5.0 } else { 0.0 };
+        assert_eq!(part.bbox_min, [0.0, -3.0, z]);
+        assert_eq!(part.bbox_max, [6.0, 0.0, z + 5.0]);
+        assert!(part.watertight && (part.volume_mm3 - 90.0).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn obj_input_and_explicit_output_formats_work() {
     for (label, extension, format) in [
         ("obj-default", "obj", None),

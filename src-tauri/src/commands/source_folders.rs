@@ -136,7 +136,7 @@ pub(super) fn accepted_import_paths(
     requested: &[String],
     max_entries: usize,
 ) -> CmdResult<Vec<PathBuf>> {
-    accepted_import_selection(state, requested, max_entries).map(|(paths, _)| paths)
+    accepted_import_selection(state, requested, max_entries).map(|selection| selection.paths)
 }
 
 /// Like [`accepted_import_paths`], and also the source folders the files were listed
@@ -153,6 +153,13 @@ pub(super) fn accepted_import_selection(
     )?)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceImportStart {
+    job_id: Option<String>,
+    unreachable: Vec<String>,
+}
+
 /// Takes the chosen files into the catalog through the normal import job, which moves
 /// them into the catalog folder. Only files a fresh scan lists for a registered source
 /// folder are accepted. Returns the job to follow, like `start_import`.
@@ -160,13 +167,23 @@ pub(super) fn accepted_import_selection(
 pub async fn import_source_files(
     app: tauri::AppHandle,
     paths: Vec<String>,
-) -> CmdResult<StartedImport> {
+) -> CmdResult<SourceImportStart> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let (paths, roots) = accepted_import_selection(&state, &paths, MAX_SCAN_ENTRIES)?;
-        let job = submit_models_confined(&app, ImportSource::Files, paths, None, false, roots)?;
-        Ok(StartedImport {
-            job_id: Some(job.id.clone()),
+        let sources::ImportSelection {
+            paths,
+            roots,
+            unreachable,
+        } = accepted_import_selection(&state, &paths, MAX_SCAN_ENTRIES)?;
+        let job_id = if paths.is_empty() {
+            None
+        } else {
+            let job = submit_models_confined(&app, ImportSource::Files, paths, None, false, roots)?;
+            Some(job.id.clone())
+        };
+        Ok(SourceImportStart {
+            job_id,
+            unreachable,
         })
     })
     .await

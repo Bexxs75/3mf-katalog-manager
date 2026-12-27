@@ -1262,6 +1262,26 @@ fn connector_stream_cancel_precedes_late_bad_input() {
 }
 
 #[test]
+fn describe_obj_matches_preview_dimensions_and_fit() {
+    let dir = TestDir::new("describe-obj");
+    let path = dir.0.join("box.obj");
+    std::fs::write(&path, include_bytes!("../../test-data/axis-box.obj.txt")).unwrap();
+    let mesh = load(&path);
+    assert!(mesh.mesh(&mesh.objects[0]).unwrap().signed_volume() > 0.0);
+    let wire = call(
+        "describe_model",
+        describe_args(&path, rect_target(100.0, 100.0, 8.0)),
+    )
+    .unwrap();
+    let result: splitter_protocol::DescribeModelResult = serde_json::from_value(wire).unwrap();
+    assert_eq!(result.size_mm, [6.0, 3.0, 10.0]);
+    assert_eq!(
+        result.objects[0].fit.as_ref().unwrap().fits_upright,
+        Some(false)
+    );
+}
+
+#[test]
 fn input_reads_obj_like_the_split_does() {
     let dir = TestDir::new("input-obj");
     let path = dir.0.join("part.OBJ");

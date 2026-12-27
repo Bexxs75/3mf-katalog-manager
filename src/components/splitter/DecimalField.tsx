@@ -12,7 +12,12 @@ export function parseDecimal(text: string): number | null {
 /** How a value is shown once the field is left. */
 const formatDecimal = (value: number, language: string) => Number.isNaN(value) ? '' : language === 'en' ? String(value) : String(value).replace('.', ',');
 
+/** Range mode allows any in-bounds coordinate. Blur mode defers stepped settings until blur or Enter. */
+export type NumberCommit = 'range' | 'blur';
+
 interface Props {
+  /** Keep invalid drafts local. In blur mode also defer valid edits until blur or Enter. */
+  commit?: NumberCommit;
   id: string;
   value: number;
   /** Called for every typed text that is already a complete number; half-typed text ("-", "1.") is left alone until the field is left. */
@@ -29,7 +34,7 @@ interface Props {
  * typed (so a controlled field wiped them) and refuses the point in some locales. Here the draft text is kept while typing and the
  * normalised value is shown after the field was left or Enter was pressed, or when something else changed the value.
  */
-export function DecimalField({ id, value, onValue, className, describedBy, disabled, constraints }: Props) {
+export function DecimalField({ id, value, onValue, className, describedBy, disabled, constraints, commit }: Props) {
   const { language } = useLanguage();
   const [draft, setDraft] = useState(() => formatDecimal(value, language));
 
@@ -53,23 +58,39 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
   useLayoutEffect(() => { if (settled > 0) setDraft(formatDecimal(value, language)); }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const input = useRef<HTMLInputElement>(null);
+  const valid = (n: number | null) => {
+    if (!constraints) return n !== null;
+    const { min, max, step } = constraints;
+    if (n === null || n < min || (max !== undefined && n > max)) return false;
+    // A plane can start at any mesh coordinate. Its arrows step in mm independently of that origin.
+    if (commit === 'range') return true;
+    const steps = (n - min) / step;
+    return Math.abs(steps - Math.round(steps)) <= 1e-8;
+  };
+  const invalid = !!constraints && !valid(parseDecimal(draft));
   useLayoutEffect(() => {
-    if (!constraints) return;
-    const { min, max, step, message } = constraints;
-    const n = parseDecimal(draft);
-    const steps = n === null ? 0 : (n - min) / step;
-    const invalid = n === null || n < min || (max !== undefined && n > max) || Math.abs(steps - Math.round(steps)) > 1e-8;
-    input.current?.setCustomValidity(invalid ? message : '');
-  }, [draft, constraints]);
+    input.current?.setCustomValidity(invalid && constraints ? constraints.message : '');
+  }, [invalid, constraints]);
 
   const settle = () => { setSettled(n => n + 1); };
+  // Only Enter asks for the native bubble: on blur it would pull the focus back and trap the user in the field.
+  const finish = (report: boolean) => {
+    if (commit && invalid) {
+      if (report) input.current?.reportValidity();
+      return;
+    }
+    const parsed = parseDecimal(draft);
+    if (parsed !== null && onValue && (!commit || (commit === 'blur' && parsed !== value))) emit(parsed);
+    settle();
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (!onValue || disabled) return;
-    if (constraints && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      const { min, max = Infinity, step } = constraints;
+      // Fields without limits step by 1; their parent clamps the value.
+      const { min = -Infinity, max = Infinity, step = 1 } = constraints ?? {};
       const current = parseDecimal(draft);
-      const next = current === null ? min : current + (event.key === 'ArrowUp' ? step : -step);
+      const next = current === null ? (constraints ? min : value) : current + (event.key === 'ArrowUp' ? step : -step);
       emit(Math.min(max, Math.max(min, Number(next.toPrecision(15)))));
       settle();
       return;
@@ -77,21 +98,22 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
     if (event.key !== 'Enter') return;
     // Enter only takes the value over; it must not submit the surrounding form (that would start the split).
     event.preventDefault();
-    const parsed = parseDecimal(draft);
-    if (parsed !== null) emit(parsed);
-    settle();
+    finish(true);
   };
 
+  // WebKitGTK never shows the native validity bubble, so the message is also written under the field.
   return (
-    <input ref={input} id={id} required={!!constraints} readOnly={!onValue} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} className={className} value={draft} disabled={disabled}
+    <><input ref={input} id={id} required={!!constraints} readOnly={!onValue} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} className={className} value={draft} disabled={disabled}
       aria-describedby={describedBy}
       onChange={e => {
         setDraft(e.target.value);
         const parsed = parseDecimal(e.target.value);
+        if (commit === 'blur' || (commit && !valid(parsed))) return;
         if (parsed !== null) emit(parsed);
         else if (constraints) emit(NaN);
       }}
-      onBlur={settle}
+      onBlur={commit ? () => finish(false) : settle}
       onKeyDown={onKeyDown} />
+    {invalid && constraints && <span role="alert" className="order-last basis-full w-full text-caption text-[var(--crit)]">{constraints.message}</span>}</>
   );
 }

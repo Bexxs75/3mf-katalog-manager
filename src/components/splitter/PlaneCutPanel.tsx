@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import {
-  MAX_PLANES, MAX_REGION_MM, MAX_TILT, MIN_REGION_MM, centerOf, changeAxis, clamp, cutPlaneOf, crossesBox, defaultPlane, defaultRegion, axisIndex, normalOf, planeBasis, positionRange, roundFine, roundMm,
+  MAX_PLANES, MAX_REGION_MM, MAX_TILT, MIN_REGION_MM, centerOf, changeAxis, clamp, cutPlaneOf, crossesBox, defaultPlane, defaultRegion, axisIndex, normalOf, planeBasis, roundFine, roundMm,
   type Axis, type Box, type PlaneSpec, type RegionShape, type RegionSpec, type Vec3,
 } from '../../lib/splitPlanes';
 import { useNumberFormat } from './useFormat';
@@ -10,7 +10,7 @@ import { catalogActionButton } from '../CatalogActionDialog';
 import { Icon } from '../Icon';
 import { setPlaneEditor, type PlaneEditor } from './planeEditorBridge';
 import { DecimalField } from './DecimalField';
-import { Advanced } from './ToolFields';
+import { Advanced, NumberField } from './ToolFields';
 
 export type KeepParts = 'both' | 'a' | 'b';
 
@@ -56,7 +56,9 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
   const { planes, selectedId } = settings;
   const selected = planes.find(p => p.id === selectedId) ?? planes[0];
   const index = planes.indexOf(selected);
-  const [min, max] = positionRange(box, selected.axis);
+  const axis = axisIndex(selected.axis);
+  const min = box.min[axis];
+  const max = box.max[axis];
   const missesModel = !crossesBox(cutPlaneOf(selected, box), box);
   const rootRef = useRef<HTMLDivElement>(null);
   const [tiltOpen, setTiltOpen] = useState(selected.tilt !== 0);
@@ -108,7 +110,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
     const move = keyMove(event.key, event.shiftKey);
     if (!move) return;
     event.preventDefault();
-    update({ position: applyKeyMove(selected.position, move, [min, max]) });
+    update({ position: clamp(applyKeyMove(selected.position, move, [min, max]), min, max) });
   };
   const [towards0, towards90, towards180] = TILT_TOWARDS[selected.axis];
 
@@ -149,16 +151,15 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
       </fieldset>
 
       <div>
-        <label className={labelClass} htmlFor={`${id}-position`}>{t('splitPosition')}</label>
+        <NumberField key={`${selected.id}-${selected.axis}`} label={t('splitPosition')} value={selected.position}
+          min={min} max={max} step={1} unit="mm" commit="range" onChange={value => update({ position: clamp(roundFine(value), min, max) })} />
         <div className="flex items-center gap-2">
           <input id={`${id}-position-range`} type="range" className="flex-1 min-w-0 accent-[var(--accent)]" min={min} max={max} step={0.1}
             value={clamp(selected.position, min, max)} aria-label={t('splitPositionSlider')} onKeyDown={onSliderKey}
-            onChange={e => update({ position: roundMm(Number(e.target.value)) })} />
-          <DecimalField id={`${id}-position`} className={`${fieldClass} w-24`} value={selected.position} onValue={value => update({ position: roundFine(value) })} />
-          <span className="text-small text-[var(--ink-2)]">mm</span>
+            onChange={e => update({ position: clamp(roundMm(Number(e.target.value)), min, max) })} />
         </div>
         <div className="flex flex-wrap items-center gap-2 mt-2">
-          <button type="button" className={catalogActionButton} onClick={() => update({ position: roundMm(centerOf(box)[axisIndex(selected.axis)]) })}>{t('splitPositionMiddle')}</button>
+          <button type="button" className={catalogActionButton} onClick={() => update({ position: clamp(roundMm(centerOf(box)[axis]), min, max) })}>{t('splitPositionMiddle')}</button>
           <span className="text-caption text-[var(--ink-3)] tabular-nums">{t('splitPositionRange').replace('{0}', num(min, 1)).replace('{1}', num(max, 1))}</span>
         </div>
         <p className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitDragHint')}</p>

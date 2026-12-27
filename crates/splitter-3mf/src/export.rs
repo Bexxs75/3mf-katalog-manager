@@ -140,7 +140,7 @@ pub fn obj(parts: &[ExportPart<'_>], mtl_file: Option<&str>) -> Result<Vec<u8>> 
         }
         let _ = writeln!(out, "o {}", obj_token(p.name));
         for v in &mesh.positions {
-            let _ = writeln!(out, "v {} {} {}", v[0], v[1], v[2]);
+            let _ = writeln!(out, "v {} {} {}", v[0], v[2], -v[1]);
         }
         let mut current: Option<u32> = None;
         for (i, t) in mesh.triangles.iter().enumerate() {
@@ -331,6 +331,7 @@ mod tests {
         let back =
             splitter_mesh::io::obj::read_obj(text.as_bytes(), &ReadOptions::default()).unwrap();
         assert_eq!(back.mesh.triangles.len(), 8);
+        assert_eq!(&back.mesh.positions[..m.positions.len()], &m.positions);
         assert!(
             (back.mesh.signed_volume() - 2.0 * m.signed_volume()).abs() < 1e-9,
             "mirrored part keeps outward orientation"

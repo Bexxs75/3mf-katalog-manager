@@ -66,6 +66,9 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Not in the web version:** OBJ measurements, fitting and cuts now match the preview. Colour thresholds accept complete decimals, and cut positions validate the axis limits and support arrow keys.
+- **Not in the web version:** Source imports continue with reachable files and name disconnected folders. Deleted files are reported as missing.
+
 - **Not in the web version:** **Linux, quitting the app:** the app no longer occasionally crashes while closing (for example with Alt+F4).
 - **Not in the web version:** **Backup of a catalog on a share or drive root (#228).** A backup of a catalog whose folder is the root of a network share or drive can be restored again. If a backup holds models in a network folder that the catalog does not know, the message now says so and what to do.
 - **Not in the web version:** **Slicer reports (#229).** "Also add to the catalog" works again; the report is linked only once its file has arrived and otherwise stays open.
@@ -1213,6 +1216,9 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - **3D-Vorschau zeigt jetzt Modelle bis 6 Mio. Dreiecke** (vorher 3 Mio.), zum Beispiel große Bambu-Studio-Projekte wie „Pocket Knights“ mit 3,4 Mio. Dreiecken. Die Desktop-App zeigt Modelle bis 10 Mio. Dreiecke vereinfacht und mit einem Hinweis; im Web endet die Vorschau bei 6 Mio. Darüber (bei STEP weiterhin 1,5 Mio.) erscheint wie bisher der Hinweis „zu groß für die 3D-Ansicht“; Katalog, Import und Slicer sind davon nicht betroffen. (Forgejo #133)
 
 ### Behoben
+
+- **Nicht in der Webversion:** OBJ-Maße, Druckeranpassung und Schnitte stimmen mit der Vorschau überein. Farbgrenzen lassen sich als Dezimalzahl eingeben. Schnittpositionen prüfen die Achsengrenzen und unterstützen Pfeiltasten.
+- **Nicht in der Webversion:** Der Import übernimmt erreichbare Dateien und nennt getrennte Quellordner. Gelöschte Dateien werden als fehlend gemeldet.
 
 - **Nicht in der Web-Version:** **Sicherung eines Katalogs auf einer Freigabe- oder Laufwerkswurzel (#228).** Die Sicherung eines Katalogs, dessen Ordner die Wurzel einer Netzwerkfreigabe oder eines Laufwerks ist, lässt sich wieder einspielen. Enthält eine Sicherung Modelle in einem Netzwerkordner, den der Katalog nicht kennt, sagt die Meldung das jetzt und was zu tun ist.
 - **Nicht in der Web-Version:** **Slicer-Meldungen (#229).** „Auch in den Katalog aufnehmen“ funktioniert wieder; zugeordnet wird erst, wenn die Datei angekommen ist, sonst bleibt die Meldung offen.

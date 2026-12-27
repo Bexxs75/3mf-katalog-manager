@@ -95,6 +95,32 @@ it('names filaments with the project colours the engine reports', async () => {
   expect(screen.getByText(new RegExp(`Filament 2 · ${de.splitColorUnknown}`))).toBeInTheDocument();
 });
 
+it.each(['Enter', 'blur'])('analyzes a complete comma decimal once on %s', async commit => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
+  show(<ColorSplitPanel {...props()} palette={[]} canParts />);
+  await screen.findByText(de.splitRatingYellow);
+  fireEvent.click(screen.getByLabelText(de.splitMergeSmall));
+  const field = screen.getByLabelText(de.splitMergeBelow);
+  await waitFor(() => expect(field).not.toHaveProperty('readOnly', true));
+  vi.mocked(invoke).mockClear().mockReturnValueOnce(new Promise(() => {}));
+  field.focus();
+  for (const value of ['1', '12', '12,', '12,5']) {
+    fireEvent.change(field, { target: { value } });
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue(value);
+    expect(invoke).not.toHaveBeenCalled();
+  }
+  if (commit === 'Enter') fireEvent.keyDown(field, { key: commit });
+  else fireEvent.blur(field);
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledWith('splitter_run', expect.objectContaining({ op: 'analyze_colors', args: { mergeBelowMm2: 12.5 } }));
+  expect(field).toHaveValue('12,5');
+  if (commit === 'Enter') {
+    expect(field).toBeEnabled();
+    expect(field).toHaveFocus();
+  }
+});
+
 it('offers interlocking, merging small islands and pins only when the engine can', async () => {
   vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
   show(<ColorSplitPanel {...props()} palette={[]} canInterlock canParts />);

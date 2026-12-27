@@ -98,6 +98,12 @@ f 2 7 6
 ";
 
     #[test]
+    fn preview_box_axes_match_the_splitter() {
+        let doc = parse_obj_bytes(include_bytes!("../../../test-data/axis-box.obj.txt")).unwrap();
+        assert_eq!(doc.dimensions_mm, Some([6.0, 3.0, 10.0]));
+    }
+
+    #[test]
     fn parses_a_10mm_cube_dimensions_and_volume() {
         let doc = parse_obj_bytes(CUBE_OBJ.as_bytes()).unwrap();
         assert_eq!(doc.dimensions_mm, Some([10.0, 10.0, 10.0]));

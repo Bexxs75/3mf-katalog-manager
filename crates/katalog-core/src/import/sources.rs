@@ -63,7 +63,12 @@ pub struct SourceState<'a> {
 }
 
 /// Selected paths and the roots that the host must enforce while importing.
-pub type ImportSelection = (Vec<PathBuf>, Vec<PathBuf>);
+#[derive(Debug)]
+pub struct ImportSelection {
+    pub paths: Vec<PathBuf>,
+    pub roots: Vec<PathBuf>,
+    pub unreachable: Vec<String>,
+}
 
 /// Resolves a path through the adapter; one that does not exist yet is resolved through its
 /// nearest existing ancestor, the way a checked path is (see `placement`).
@@ -291,6 +296,7 @@ pub fn remove_source_folder_with_conn(conn: &Connection, id: i64) -> CmdResult<(
 /// Model files found by [`walk_source_folder`], before the catalog is consulted.
 #[derive(Debug, Default)]
 pub struct Walked {
+    pub unreachable: bool,
     pub files: Vec<(PathBuf, u64)>,
     pub skipped: u32,
     pub truncated: bool,
@@ -311,6 +317,7 @@ pub fn walk_source_folder(
         let entries = match fs.list(&dir) {
             Ok(entries) => entries,
             Err(_) => {
+                walked.unreachable |= depth == 0;
                 walked.skipped += 1;
                 continue;
             }
@@ -472,7 +479,7 @@ fn scan_one(
         files,
         skipped: walked.skipped,
         truncated: walked.truncated,
-        unreachable: false,
+        unreachable: walked.unreachable,
     }
 }
 
@@ -591,8 +598,27 @@ pub fn accepted_import_selection(
         }
     }
     let scans = scan_with_state(state, max_entries)?;
-    let accepted = validate_requested(&scans, requested)?;
-    if accepted.is_empty() {
+    // A disconnected root only explains a skipped selection. It never authorizes a path.
+    let mut unreachable = Vec::new();
+    let mut remaining = requested.to_vec();
+    for scan in scans.iter().filter(|scan| scan.unreachable) {
+        let before = remaining.len();
+        remaining.retain(|path| {
+            !Path::new(path)
+                .strip_prefix(&scan.folder_path)
+                .is_ok_and(|relative| {
+                    !relative.as_os_str().is_empty()
+                        && relative
+                            .components()
+                            .all(|c| matches!(c, std::path::Component::Normal(_)))
+                })
+        });
+        if remaining.len() != before {
+            unreachable.push(scan.folder_path.clone());
+        }
+    }
+    let accepted = validate_requested(&scans, &remaining)?;
+    if accepted.is_empty() && unreachable.is_empty() {
         return Err(CmdError::coded(ErrorCode::SourceNoFilesSelected));
     }
     // The scan lists files below the resolved folder, so that is the root that matters;
@@ -603,7 +629,11 @@ pub fn accepted_import_selection(
         roots.extend(state.fs.canonicalize(&registered).ok());
         roots.push(registered);
     }
-    Ok((accepted.into_iter().map(|(path, _)| path).collect(), roots))
+    Ok(ImportSelection {
+        paths: accepted.into_iter().map(|(path, _)| path).collect(),
+        roots,
+        unreachable,
+    })
 }
 
 #[cfg(test)]

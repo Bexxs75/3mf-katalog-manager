@@ -1287,6 +1287,7 @@ export default function App() {
             {!web && <PrintTechnologyPrompt firstRun={firstRunRef.current} wait={setupDialogOpen || !upgradeNoticeSettled || !whatsNew.settled || whatsNew.versions.length > 0}
               onSettled={() => setPrintTechnologySettled(true)} onChoose={() => openSettings('printMethod')} />}
             {!web && <SlicerReportNotice />}
+            {fileImport.unreachableSources?.length > 0 && <SourceFolderNotice notice={{ kind: 'disconnected', paths: fileImport.unreachableSources }} onView={sourceCheck.openDialog} onClose={fileImport.dismissUnreachableSources} />}
             {sourceCheck.notice && <SourceFolderNotice notice={sourceCheck.notice} onView={sourceCheck.openDialog} onClose={sourceCheck.dismissNotice} />}
             {fileImport.importBanner && (
               <ImportSummaryBanner

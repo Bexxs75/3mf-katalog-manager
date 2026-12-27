@@ -30,6 +30,7 @@ export function SourceFolderNotice({ notice, onView, onClose }: { notice: Source
       : count(t('sfFoundMany'), notice.count).replace('{folders}', String(notice.folderCount));
   } else if (notice.kind === 'none') text = t('sfFoundNone');
   else if (notice.kind === 'noFolders') text = t('sfNoFolders');
+  else if (notice.kind === 'disconnected') text = count(t('sfUnreachableFolders'), notice.paths.length) + ' ' + notice.paths.map(path => displayName(path)).join(' · ');
   else text = '';
   const extras = notice.kind === 'found' || notice.kind === 'none' ? [
     ...(notice.truncated ? [t('sfTruncated')] : []),

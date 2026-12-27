@@ -252,7 +252,10 @@ describe('SplitterWorkspace', () => {
     expect(planesOf()[1]).toEqual({ origin: [10, 5, 20], normal: [0, 1, 0] });
     expect(screen.getByTestId('preview').dataset.selected).toBe('1');
     fireEvent.change(screen.getByLabelText(de.splitPosition), { target: { value: '500' } });
-    expect(screen.getByText(de.splitPlaneMisses)).toBeInTheDocument();
+    expect(screen.getByLabelText(de.splitPosition)).toBeInvalid();
+    expect(planesOf()[1].origin).toEqual([10, 5, 20]);
+    fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+    expect(splitter.cutPlane).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: de.splitPlaneRemoveLabel.replace('{0}', '2') }));
     expect(planesOf()).toHaveLength(1);
     expect(screen.getByRole('button', { name: de.splitPlaneRemoveLabel.replace('{0}', '1') })).toBeDisabled();

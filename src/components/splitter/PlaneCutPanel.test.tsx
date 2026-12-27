@@ -47,6 +47,38 @@ describe('PlaneCutPanel with the preview', () => {
     expect(preview).toHaveAttribute('aria-valuenow', '40');
   });
 
+  it('keeps invalid drafts out of the preview and steps within the axis bounds', () => {
+    show(<Both />);
+    const field = screen.getByLabelText<HTMLInputElement>(de.splitPosition);
+    for (const value of ['abc', '99999', '-5']) {
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+      expect(field).toHaveValue(value);
+      expect(field.validationMessage).toBe(de.splitInvalidNumber);
+      expect(getPlaneEditor()?.settings.planes[0].position).toBe(20);
+    }
+    fireEvent.change(field, { target: { value: '39,99' } });
+    expect(field).toBeValid();
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(position()).toBe('40');
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(position()).toBe('39');
+  });
+
+  it('checks the actual axis extent even when its endpoints round to tenths', () => {
+    const bounds: Box = { min: [0, -2.037, 0], max: [20, 10.079, 40] };
+    const plane = defaultPlane(bounds, 'y');
+    const onChange = vi.fn();
+    show(<PlaneCutPanel box={bounds} settings={{ planes: [plane], selectedId: plane.id, cap: true, keep: 'both', spread: 0 }} onChange={onChange} />);
+    const field = screen.getByLabelText(de.splitPosition);
+    fireEvent.change(field, { target: { value: '10,09' } });
+    expect(field).toBeInvalid();
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: '-2,03' } });
+    expect(field).toBeValid();
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ planes: [{ ...plane, position: -2.03 }] }));
+  });
+
   it('gives the position slider the same steps', () => {
     show(<Both />);
     const slider = screen.getByRole('slider', { name: de.splitPositionSlider });

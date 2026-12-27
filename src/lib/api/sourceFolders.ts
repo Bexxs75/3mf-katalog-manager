@@ -32,7 +32,7 @@ export function scanSourceFolders() {
 }
 // Imports the chosen files through the normal import job (they are moved into the catalog folder).
 export function importSourceFiles(paths: string[]) {
-  return invoke<StartedImport>('import_source_files', { paths });
+  return invoke<StartedImport & { unreachable?: string[] }>('import_source_files', { paths });
 }
 // Do not offer these files again (matched by path and size). Returns how many were remembered.
 export function rejectSourceFiles(paths: string[]) {

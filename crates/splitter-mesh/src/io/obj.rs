@@ -64,7 +64,8 @@ pub fn read_obj<R: Read>(reader: R, opts: &ReadOptions) -> Result<ObjData> {
                         limit: opts.max_vertices as u64,
                     });
                 }
-                mesh.positions.push(p);
+                // Match the catalog: Y-up to Z-up by a proper rotation (preserves winding).
+                mesh.positions.push([p[0], -p[2], p[1]]);
             }
             b"f" => {
                 poly.clear();
@@ -174,7 +175,7 @@ pub fn write_obj<W: Write>(mesh: &Mesh, w: W) -> Result<()> {
         mesh.triangles.len()
     )?;
     for p in &mesh.positions {
-        writeln!(w, "v {} {} {}", p[0], p[1], p[2])?;
+        writeln!(w, "v {} {} {}", p[0], p[2], -p[1])?;
     }
     let mut cur: Option<u32> = None;
     for (i, t) in mesh.triangles.iter().enumerate() {

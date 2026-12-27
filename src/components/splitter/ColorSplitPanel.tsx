@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { formatLayerHeightMm, formatNozzleMm } from '../../i18n/format';
 import { useFormatCount, useLanguage, useT } from '../../i18n/LanguageContext';
 import type { AnalyzeColorsResult, ConnectorSourcePart, FileSplitResult, PartDetail, SplitOpArgs, SplitOpResponse, SplitOpResults } from '../../lib/api/splitter';
@@ -134,6 +134,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
       .replace('{1}', delta(minutes, t('splitDeltaMinutes'), 1)).replace('{2}', delta(grams, t('splitDeltaGrams'), 1)).replace('{3}', String(s.plates));
   };
   const id = useId();
+  const form = useRef<HTMLFormElement>(null);
   const operation = useSplitOperation(fileId, onBusy);
   const [analysis, setAnalysis] = useState<AnalyzeColorsResult | null>(null);
   const [own, setOwn] = useState('all');
@@ -197,7 +198,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const filaments = [...new Set(analysis?.objects.flatMap(o => o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)) ?? [])];
   const painted = !!analysis?.objects.some(o => new Set(o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)).size > 1);
   async function split() {
-    if (!validClearance || !validPegs || !validRebate) return;
+    if (!validClearance || !validPegs || !validRebate || !form.current?.reportValidity()) return;
     if (layer) {
       const response = await operation.run('color_split', {
         selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) },
@@ -258,7 +259,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
           const chosen = selection === String(filament);
           // The row picks this colour for splitting (again: all colours); hovering it lights the area up in the preview.
           return <li key={filament}>
-            <button type="button" aria-pressed={chosen} title={t('splitColorPickHint')}
+            <button type="button" disabled={operation.busy} aria-pressed={chosen} title={t('splitColorPickHint')}
               onClick={() => setSelection(chosen ? 'all' : String(filament))}
               onMouseEnter={() => onHover?.(filament)} onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(filament)} onBlur={() => onHover?.(null)}
               className={`w-full flex gap-2 items-center text-left p-1 rounded-[3px] border bg-transparent text-[var(--ink)] cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${chosen ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-transparent'}`}>
@@ -270,7 +271,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
         {object.savings && <p className="text-caption tabular-nums">{savingsText(object.savings)}</p>}
       </section>;
     })}
-    <form onSubmit={e => { e.preventDefault(); if (painted) void split(); }}>
+    <form ref={form} className="space-y-3" onSubmit={e => { e.preventDefault(); if (painted) void split(); }}>
       <fieldset disabled={operation.busy} className="m-0 p-0 border-0 min-w-0 space-y-3">
         <label className="block text-small" htmlFor={`${id}-selection`}>{t('splitColorSelection')}</label>
         <select id={`${id}-selection`} className={`${fieldClass} w-full`} value={selection} onChange={e => setSelection(e.target.value)}>
@@ -332,15 +333,15 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
           <p className="m-0 text-caption tabular-nums">{t('splitIslandPartCount').replace('{0}', String(partEstimate))}</p>
           {partEstimate > MANY_PARTS && <p role="note" className="m-0 text-caption text-[var(--ink-2)]">{t('splitIslandPartCountMany')}</p>}
         </div>}
-        {canParts && !layer && <div className="space-y-2">
-          <label className="flex gap-2 text-small"><input type="checkbox" checked={mergeSmall} onChange={e => setMergeSmall(e.target.checked)} aria-describedby={`${id}-small`} />{t('splitMergeSmall')}</label>
-          {mergeSmall && <div className="pl-6"><NumberField label={t('splitMergeBelow')} value={mergeBelow} onChange={setMergeBelow} min={0.1} max={10000} step={0.1} unit="mm²" describedBy={`${id}-small`} /></div>}
-          <p id={`${id}-small`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitMergeSmallHint')}</p>
-          <label className="flex gap-2 text-small"><input type="checkbox" checked={connect} onChange={e => setConnect(e.target.checked)} aria-describedby={`${id}-pins`} />{t('splitConnectPins')}</label>
-          <p id={`${id}-pins`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitConnectPinsHint')}</p>
-        </div>}
-        {!embedded && <button className={catalogActionButton} type="submit" disabled={!painted || !validClearance || !validPegs || !validRebate}>{t('splitRun')}</button>}
       </fieldset>
+      {canParts && !layer && <div className="space-y-2">
+        <label className="flex gap-2 text-small"><input type="checkbox" disabled={operation.busy} checked={mergeSmall} onChange={e => setMergeSmall(e.target.checked)} aria-describedby={`${id}-small`} />{t('splitMergeSmall')}</label>
+        {mergeSmall && <div className="pl-6"><NumberField label={t('splitMergeBelow')} value={mergeBelow} commit="blur" onChange={operation.busy ? undefined : setMergeBelow} min={0.1} max={10000} step={0.1} unit="mm²" describedBy={`${id}-small`} /></div>}
+        <p id={`${id}-small`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitMergeSmallHint')}</p>
+        <label className="flex gap-2 text-small"><input type="checkbox" disabled={operation.busy} checked={connect} onChange={e => setConnect(e.target.checked)} aria-describedby={`${id}-pins`} />{t('splitConnectPins')}</label>
+        <p id={`${id}-pins`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitConnectPinsHint')}</p>
+      </div>}
+      {!embedded && <button className={catalogActionButton} type="submit" disabled={operation.busy || !painted || !validClearance || !validPegs || !validRebate}>{t('splitRun')}</button>}
     </form>
     {!input && <fieldset disabled={operation.busy || !painted} className="border-0 p-0 m-0 space-y-2">
       <legend className="font-semibold text-small">{t('splitSmooth')}</legend>

@@ -39,6 +39,12 @@ const setup = (props: Parameters<typeof Harness>[0] = {}) => render(<LanguagePro
 const check = () => fireEvent.click(screen.getByRole('button', { name: 'prüfen' }));
 
 describe('check notice', () => {
+  it('names the disconnected share after import', () => {
+    render(<LanguageProvider><SourceFolderNotice notice={{ kind: 'disconnected', paths: ['//server/models'] }} onClose={vi.fn()} onView={vi.fn()} /></LanguageProvider>);
+    expect(screen.getByRole('status')).toHaveTextContent('1 Quellordner ist nicht erreichbar. //server/models');
+  });
+
+
   it('names the single folder and counts the files', async () => {
     vi.mocked(api.scanSourceFolders).mockResolvedValue([scan()]);
     setup(); check();

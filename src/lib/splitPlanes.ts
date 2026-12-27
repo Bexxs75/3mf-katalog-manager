@@ -221,7 +221,9 @@ export function defaultPlane(box: Box, axis: Axis = 'z'): PlaneSpec {
 /** Range of the position slider along the axis. */
 export function positionRange(box: Box, axis: Axis): [number, number] {
   const k = axisIndex(axis);
-  return [roundMm(box.min[k]), roundMm(box.max[k])];
+  // Rounded inwards to tenths: a value outside the model would be rejected by the position field.
+  const low = Math.ceil(box.min[k] * 10 - 1e-6) / 10 + 0, high = Math.floor(box.max[k] * 10 + 1e-6) / 10;
+  return low <= high ? [low, high] : [box.min[k], box.max[k]];
 }
 
 /** A plane of one box moved into another at the same relative place (the middle stays the middle). */

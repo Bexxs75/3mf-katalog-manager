@@ -1411,6 +1411,34 @@ fn dropping_another_folder_of_the_same_name_reuses_the_subfolder() {
     assert_eq!(db::list_files(&conn).unwrap()[0].folder_id, Some(existing));
 }
 
+#[test]
+fn deleted_confined_file_and_unsafe_path_have_distinct_reasons() {
+    let fixture = Fixture::new();
+    let gone = fixture.stl(1);
+    let outside = fixture.0.join("../outside.stl");
+    let paths = vec![gone.clone(), outside];
+    let service = ImportJobs::default();
+    let job = service
+        .enqueue_confined(
+            ImportSource::Files,
+            None,
+            false,
+            None,
+            JobInput::Models(paths.clone()),
+            None,
+            vec![fixture.0.clone()],
+        )
+        .unwrap();
+    service.next().unwrap();
+    std::fs::remove_file(gone).unwrap();
+    let mut conn = db::connect_in_memory().unwrap();
+    finish_models(&service, &job, &mut conn, &paths);
+    let result = job.result().unwrap();
+    assert_partition(&result, 2);
+    assert_eq!(result.groups.skipped[0].reason, "sourceMissing");
+    assert_eq!(result.groups.skipped[1].reason, "unsafe");
+}
+
 /// #198: the file dialog import moves the file into the catalog; importing the same path again
 /// must say that the source is gone, not the generic "could not be imported".
 #[test]
