@@ -10,6 +10,60 @@ export interface ReleaseNote {
   notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups };
 }
 export const releaseNotes: Record<string, ReleaseNote> = {
+  "0.21.1": {
+    "date": "2026-12-28",
+    "desktopOnly": {
+      "fixed": [
+        0
+      ]
+    },
+    "notes": {
+      "en": {
+        "new": [],
+        "improved": [
+          "The Thingiverse search is no longer labelled experimental."
+        ],
+        "fixed": [
+          "Collection counts and the open collection update right after deleting or restoring models.",
+          "Web version: very large 3MF files are now added with their picture, without a 3D preview.",
+          "Web version: attachments can be added to models in the upload folder."
+        ]
+      },
+      "de": {
+        "new": [],
+        "improved": [
+          "Die Thingiverse-Suche ist nicht mehr als experimentell gekennzeichnet."
+        ],
+        "fixed": [
+          "Die Zähler der Sammlungen und die geöffnete Sammlung stimmen direkt nach dem Löschen oder Wiederherstellen von Modellen.",
+          "Web-Version: Sehr große 3MF-Dateien werden jetzt mit Bild aufgenommen, ohne 3D-Vorschau.",
+          "Web-Version: Bei Modellen im Upload-Ordner lassen sich Anhänge hinzufügen."
+        ]
+      },
+      "es": {
+        "new": [],
+        "improved": [
+          "La búsqueda de Thingiverse ya no está marcada como experimental."
+        ],
+        "fixed": [
+          "Los contadores de las colecciones y la colección abierta se actualizan justo después de eliminar o restaurar modelos.",
+          "Versión web: los archivos 3MF muy grandes ahora se añaden con su imagen, sin vista previa 3D.",
+          "Versión web: se pueden adjuntar archivos a los modelos de la carpeta de subidas."
+        ]
+      },
+      "fr": {
+        "new": [],
+        "improved": [
+          "La recherche Thingiverse n'est plus indiquée comme expérimentale."
+        ],
+        "fixed": [
+          "Les compteurs des collections et la collection ouverte se mettent à jour juste après la suppression ou la restauration de modèles.",
+          "Version web : les très gros fichiers 3MF sont désormais ajoutés avec leur image, sans aperçu 3D.",
+          "Version web : on peut joindre des fichiers aux modèles du dossier de téléversement."
+        ]
+      }
+    }
+  },
   "0.21.0": {
     "date": "2026-12-25",
     "desktopOnly": { "new": [0, 1, 2, 3, 4, 6], "improved": [0], "fixed": [1, 2, 3, 4, 5] },
