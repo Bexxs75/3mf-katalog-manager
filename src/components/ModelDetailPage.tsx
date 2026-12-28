@@ -202,7 +202,10 @@ export function ModelDetailPage({
   const images = useModelImages([model.id]);
   const resolvedImage = resolveDisplayImage(model, displayPreference, images.get(model.id));
   const [showCustomImage, setShowCustomImage] = useState(
-    () => displayPreference === 'thumbnail',
+    // A full 3MF parse always counts the build items, even for an empty build.
+    () => displayPreference === 'thumbnail' || (import.meta.env.VITE_TARGET === 'web'
+      && model.objectCount === null && !!model.contentHash
+      && (model.fileType === '3mf' || (!model.fileType && /\.3mf$/i.test(model.path)))),
   );
 
   const rows = buildMetaRows(model, t, language);

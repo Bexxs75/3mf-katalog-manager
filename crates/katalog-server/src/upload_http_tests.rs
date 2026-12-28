@@ -80,6 +80,7 @@ impl Fixture {
         )
         .unwrap()
         .map(|o| Arc::new(fileops::Runtime::new(o)));
+        let geometry = geometry_gate(&config, crate::step_worker::StepWorker::disabled());
         let app = Arc::new(App {
             restore: restore_upload::Runtime::default(),
             events: uploads.as_ref().map(|r| r.hub.clone()).unwrap_or_default(),
@@ -93,7 +94,7 @@ impl Fixture {
             clock: time.clone(),
             data: Mutex::new(data),
             changes: Arc::new(tokio::sync::Mutex::new(())),
-            geometry: Arc::new(GeometryGate::default()),
+            geometry: Arc::new(geometry),
             downloads: Arc::new(tokio::sync::Semaphore::new(4)),
             export: crate::export::Runtime::new(),
             slicer: None,
@@ -2827,4 +2828,118 @@ async fn source_import_http_refuses_a_database_folder_in_the_trash_or_behind_a_l
 
 mod hash_backfill_http_tests {
     include!("hash_backfill_http_tests.rs");
+}
+
+#[tokio::test]
+async fn lowered_import_limits_allow_preview_and_stl_for_a_fully_scanned_3mf() {
+    let f = Fixture::with_env(true, &[("KATALOG_IMPORT_MAX_VERTICES", "1")]);
+    let path = f.dir.join("models/lamp.3mf");
+    let xml = br#"<model><resources><object id="1"><mesh><vertices>
+        <vertex x="0" y="0" z="0"/><vertex x="5" y="0" z="0"/><vertex x="0" y="5" z="0"/>
+        </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>
+        </resources><build><item objectid="1"/></build></model>"#;
+    std::fs::write(&path, zip_bytes(&[("3D/3dmodel.model", xml.to_vec())])).unwrap();
+    let id = {
+        let mut conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        let id = db::test_insert_minimal_file(&conn, path.to_str().unwrap(), None).unwrap();
+        katalog_core::rescan::rescan_file(&mut conn, id).unwrap().id
+    };
+    let preview = f.invoke("get_model_geometry", json!({"fileId":id})).await;
+    let stl = f
+        .send(f.request("GET", &format!("/api/files/{id}/stl"), Body::empty()))
+        .await;
+    assert_eq!(
+        (preview.status().as_u16(), stl.status().as_u16()),
+        (200, 200)
+    );
+}
+
+#[tokio::test]
+async fn source_import_large_3mf_keeps_original_and_refuses_geometry_in_both_modes() {
+    for in_place in [false, true] {
+        let mut f = source_fixture(in_place);
+        let app = Arc::get_mut(&mut f.app).unwrap();
+        app.config
+            .upload
+            .as_mut()
+            .unwrap()
+            .limits
+            .max_unpacked_bytes = 10;
+        let root = &app.config.source_roots[0];
+        let bytes = zip_bytes(&[
+            ("3D/3dmodel.model", b"<model><build/></model>".to_vec()),
+            ("Metadata/thumbnail.png", b"picture".to_vec()),
+        ]);
+        std::fs::write(root.join("lamp.3mf"), &bytes).unwrap();
+        let response = f
+            .invoke("start_source_import", json!({"rootIdx":0,"rel":""}))
+            .await;
+        let job = value(response).await["jobId"].clone();
+        let result = wait_result(&f, &job).await;
+        assert_eq!(result["state"], "completed", "{result}");
+        let conn = db::open_read_only(&f.app.config.db_path).unwrap();
+        let id: i64 = conn
+            .query_row("SELECT id FROM files WHERE name='lamp.3mf'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let file = db::get_file(&conn, id).unwrap().unwrap();
+        assert_eq!(file.thumbnail_png.as_deref(), Some(&b"picture"[..]));
+        assert!(file.metadata_only_3mf());
+        assert_eq!(file.dimensions_mm, None);
+        let get = |kind| f.request("GET", &format!("/api/files/{id}/{kind}"), Body::empty());
+        let original = f.send(get("download")).await;
+        assert_eq!(original.status(), 200);
+        assert_eq!(
+            axum::body::to_bytes(original.into_body(), bytes.len())
+                .await
+                .unwrap(),
+            bytes
+        );
+        for response in [
+            f.invoke("get_model_geometry", json!({"fileId":id.to_string()}))
+                .await,
+            f.send(get("stl")).await,
+        ] {
+            assert_eq!(response.status(), 422);
+            let error = value(response).await;
+            assert_eq!(error["message"], ErrorCode::PreviewTooLarge.as_str());
+            assert_eq!(error["code"], "tooLarge");
+        }
+    }
+}
+
+#[tokio::test]
+async fn large_3mf_upload_direct_and_in_archive() {
+    for archive in [false, true] {
+        let mut f = Fixture::new(true);
+        Arc::get_mut(&mut f.app)
+            .unwrap()
+            .config
+            .upload
+            .as_mut()
+            .unwrap()
+            .limits
+            .max_unpacked_bytes = 10;
+        let bytes = zip_bytes(&[
+            ("3D/3dmodel.model", b"<model><build/></model>".to_vec()),
+            ("Metadata/thumbnail.png", b"picture".to_vec()),
+        ]);
+        if archive {
+            let (_, result) =
+                run_archive(&f, "models.zip", &zip_bytes(&[("lamp.3mf", bytes)])).await;
+            assert_eq!(states(&result, "imported"), 1, "{result}");
+        } else {
+            import_upload(&f, "lamp.3mf", &bytes).await;
+        }
+        let conn = db::open_read_only(&f.app.config.db_path).unwrap();
+        let id = conn
+            .query_row("SELECT id FROM files WHERE name='lamp.3mf'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let file = db::get_file(&conn, id).unwrap().unwrap();
+        assert!(file.metadata_only_3mf());
+        assert_eq!(file.thumbnail_png.as_deref(), Some(&b"picture"[..]));
+    }
 }

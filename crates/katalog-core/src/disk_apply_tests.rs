@@ -775,3 +775,21 @@ fn an_unusable_root_stays_root_unavailable_even_if_its_subfolder_is_gone() {
         Some(SkipReason::RootUnavailable)
     );
 }
+
+#[test]
+fn disk_sync_stores_large_3mf_without_geometry() {
+    let root = dir("da-large-3mf");
+    put(&root.join("lamp.3mf"), &three_mf(30));
+    let mut conn = catalog();
+    let a = anchored(&[&root]);
+    let row = plan_new(&a, &conn, "lamp.3mf");
+    let limits = WebImportLimits {
+        max_triangles: 0,
+        ..Default::default()
+    };
+    let prepared = read_new_file(&row, &a, limits, None).unwrap();
+    let id = store_new_file(&mut conn, &a, prepared).unwrap();
+    let stored = db::get_file(&conn, id).unwrap().unwrap();
+    assert!(stored.metadata_only_3mf());
+    assert_eq!(stored.dimensions_mm, None);
+}

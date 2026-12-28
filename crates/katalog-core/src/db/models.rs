@@ -309,7 +309,7 @@ pub struct NewFile {
     pub print_info: Option<PrintInfoRecord>,
 }
 
-/// Fields `rescan_file` always overwrites when re-reading (full refresh, no merge).
+/// Scanned fields. A partial 3MF refresh preserves geometry for an identical hash.
 pub struct ScannedMetadataUpdate {
     pub file_modified_at: Option<String>,
     pub dimensions_mm: Option<[f64; 3]>,
@@ -379,6 +379,15 @@ pub struct FileRecord {
 }
 
 impl FileRecord {
+    /// A complete 3MF import always stores a count, even for an empty build.
+    /// Require the import hash and print row to avoid classifying legacy rows.
+    pub fn metadata_only_3mf(&self) -> bool {
+        self.file_type == FileType::ThreeMf
+            && self.object_count.is_none()
+            && self.content_hash.is_some()
+            && self.print_info.is_some()
+    }
+
     /// Where the file is right now: the trash copy for a trashed file, otherwise
     /// the catalog path. `trash_path` is only a path while `deleted_at` is set.
     pub fn current_path(&self) -> &str {

@@ -276,6 +276,7 @@ pub async fn stl(
         Ok(p) => p,
         Err(e) => return *e,
     };
+    let limits = gate.limits;
     let result =
         tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, String), Box<Response>> {
             // The permits and the barrier guard belong to this closure: cancelling the request does not
@@ -287,6 +288,11 @@ pub async fn stl(
                 .map_err(|e| Box::new(download_failure(ReadError::from(e))))?
                 .ok_or_else(|| Box::new(error_coded(404, ErrorCode::FileNotFound, &[])))?;
             drop(conn);
+            if file.metadata_only_3mf() {
+                return Err(Box::new(download_failure(
+                    crate::invoke::preview_too_large(),
+                )));
+            }
             match file.file_type {
                 FileType::ThreeMf | FileType::Obj => {}
                 FileType::Stl => {
@@ -315,7 +321,7 @@ pub async fn stl(
             let meshes = read::load_render_meshes_with_limits(
                 &source,
                 Some(&roots),
-                Some(katalog_core::import::files::WebImportLimits::default()),
+                Some(limits),
             )
             .map_err(|e| Box::new(download_failure(e)))?;
             stamp

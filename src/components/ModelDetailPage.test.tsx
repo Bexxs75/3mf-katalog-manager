@@ -473,3 +473,19 @@ it('hides the collections row when the model is in no collection', async () => {
   expect(screen.queryByTestId('detail-collections')).toBeNull();
   expect(screen.queryByText('Sammlungen')).toBeNull();
 });
+
+it('opens a web 3MF without a computed count on its embedded image even with render preferred', () => {
+  vi.stubEnv('VITE_TARGET', 'web');
+  try {
+    const thumbnailImage = 'data:image/png;base64,AA==';
+    const model = makeModelFile({ path: '/lamp.3mf', name: 'lamp.3mf', fileType: '3mf',
+      contentHash: 'abc', objectCount: null, dimensionsMm: null, thumbnailImage });
+    render(<LanguageProvider><ModelDetailPage {...props} model={model} displayPreference="render"
+      hasPrevious={false} hasNext={false} /></LanguageProvider>);
+    expect(screen.getByRole('img', { name: /lamp/ })).toHaveAttribute('src', thumbnailImage);
+    fireEvent.click(screen.getByText(de.detailViewer3d));
+    expect(screen.getByText('Viewer control')).toBeVisible();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

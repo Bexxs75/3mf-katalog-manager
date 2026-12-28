@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 /// Loaded while holding the database lock. `path` honors the trash location.
 #[derive(Debug)]
 pub struct GeometrySource {
+    pub metadata_only_3mf: bool,
     pub path: PathBuf,
     pub file_type: db::models::FileType,
 }
@@ -15,6 +16,7 @@ pub fn load_geometry_source(conn: &Connection, file_id: &str) -> ReadResult<Geom
             ReadError::coded(ErrorCode::FileNotFound).with_code(GeometryErrorCode::NotFound)
         })?;
     Ok(GeometrySource {
+        metadata_only_3mf: file.metadata_only_3mf(),
         path: PathBuf::from(file.current_path()),
         file_type: file.file_type,
     })
@@ -303,6 +305,9 @@ fn geometry_3mf_error(e: threemf::ThreeMfError) -> ReadError {
     use super::GeometryErrorCode as Code;
     let code = match &e {
         threemf::ThreeMfError::EntryTooLarge { .. }
+        | threemf::ThreeMfError::UnpackedLimit(_)
+        | threemf::ThreeMfError::VertexLimit(_)
+        | threemf::ThreeMfError::TriangleLimit(_)
         | threemf::ThreeMfError::ResourceLimitExceeded(_)
         | threemf::ThreeMfError::MaxDepthExceeded => Code::TooLarge,
         threemf::ThreeMfError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => Code::NotFound,

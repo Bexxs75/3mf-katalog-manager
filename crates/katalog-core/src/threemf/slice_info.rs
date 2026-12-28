@@ -178,6 +178,14 @@ fn scan_slice_info<R: Read + Seek>(
         "Metadata/slice_info.config",
         super::container::MAX_CONFIG_XML_BYTES,
     );
+    parse_detection(xml, print_time_keys, strict)
+}
+
+pub(super) fn parse_detection(
+    xml: Result<String, super::ThreeMfError>,
+    print_time_keys: &[&str],
+    strict: bool,
+) -> (SliceDetection, u64) {
     let bytes_read = xml.as_ref().map(|s| s.len() as u64).unwrap_or(0);
     let xml = match xml {
         Ok(xml) => xml,

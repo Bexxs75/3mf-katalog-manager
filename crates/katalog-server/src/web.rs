@@ -480,6 +480,12 @@ pub async fn try_build_app(mut config: AppConfig) -> Result<Router, String> {
         crate::step_worker::StepWorker::disabled(),
     )
 }
+
+fn geometry_gate(config: &Config, step: crate::step_worker::StepWorker) -> GeometryGate {
+    let upload_excluded = config.upload.iter().map(|u| u.dir.clone()).collect();
+    GeometryGate::with_step(step).with_report_excluded(upload_excluded)
+}
+
 fn build_app_with_writer(
     config: AppConfig,
     writer: Option<WriteGate>,
@@ -511,8 +517,7 @@ fn build_app_with_writer(
         .slicer_links
         .map(|ttl| crate::slicer::Slicer::new(ttl).map(Arc::new))
         .transpose()?;
-    let upload_excluded: Vec<std::path::PathBuf> =
-        config.config.upload.iter().map(|u| u.dir.clone()).collect();
+    let geometry = geometry_gate(&config.config, step);
     let app = Arc::new(App {
         restore: restore_upload::Runtime::default(),
         events: uploads.as_ref().map(|r| r.hub.clone()).unwrap_or_default(),
@@ -532,7 +537,7 @@ fn build_app_with_writer(
             revision: 0,
         }),
         changes: Arc::new(tokio::sync::Mutex::new(())),
-        geometry: Arc::new(GeometryGate::with_step(step).with_report_excluded(upload_excluded)),
+        geometry: Arc::new(geometry),
         downloads: Arc::new(tokio::sync::Semaphore::new(4)),
         export: crate::export::Runtime::new(),
     });

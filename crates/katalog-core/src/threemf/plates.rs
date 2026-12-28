@@ -13,6 +13,12 @@ pub fn read_plate_metadata<R: Read + Seek>(
         "Metadata/model_settings.config",
         super::container::MAX_CONFIG_XML_BYTES,
     );
+    parse_plate_metadata(xml)
+}
+
+pub(super) fn parse_plate_metadata(
+    xml: Result<String, super::ThreeMfError>,
+) -> (Option<u32>, u64, PlateAssignments) {
     let bytes_read = xml.as_ref().map(|s| s.len() as u64).unwrap_or(0);
     let Ok(xml) = xml else {
         return (None, bytes_read, PlateAssignments::default());

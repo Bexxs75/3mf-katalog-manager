@@ -286,6 +286,15 @@ braucht dort sowie bei DB und Auth-Datei Schreibrechte. Upload-Dateien erhalten
 mit DB-, Auth-, Trash- oder Static-Verzeichnissen verhindern den Start. Andere
 Modellfreigaben können lesend bleiben.
 
+**Große 3MF-Dateien im Web.** Überschreitet eine 3MF beim Entpacken das Limit
+(`KATALOG_IMPORT_MAX_UNPACKED_MB`, maximal 1024 MiB) oder enthält sie zu viele
+Punkte oder Dreiecke, speichert der Katalog Größe, Hash und, soweit vorhanden,
+Vorschaubild, Plattenzahl und Druckdaten aus kleinen Einträgen. Maße, Volumen
+und Objektzahl bleiben unbekannt. Das Original kann heruntergeladen werden.
+3D-Vorschau und STL-Konvertierung sind für diese Einträge nicht verfügbar.
+Die Dateigrenze für die komprimierte 3MF und die Grenze von 10.000 ZIP-Einträgen
+gelten weiterhin. Für STL/OBJ bleiben es höchstens 512 MiB.
+
 `KATALOG_UPLOAD_MAX_MB` ist die Dateigrenze in MiB (Standard 1024, 1–4096),
 `KATALOG_UPLOAD_MAX_FILES` begrenzt gleichzeitig laufende Uploads (Standard 2,
 1–32). STL/OBJ sind zusätzlich auf 512 MiB begrenzt. Parsergrenzen:
@@ -330,6 +339,15 @@ Create the upload directory first (0755) and mount it writable. It must be under
 access there and to DB/auth storage. Uploaded files use 0644. Startup rejects an
 upload directory symlink or any ancestor/descendant overlap with DB, auth, trash
 or static directories. Other model shares can remain read-only.
+
+**Large 3MF files on the web.** If the unpacked package exceeds
+`KATALOG_IMPORT_MAX_UNPACKED_MB` (maximum 1024 MiB) or the mesh exceeds the
+vertex or triangle budget, the catalog keeps the file size, hash and any
+thumbnail, plate count and print data available from small entries. Dimensions,
+volume and object count remain unknown. The original is available for download.
+3D preview and STL conversion are unavailable for these entries. The compressed
+file limit and the 10,000 ZIP entry limit still apply. STL/OBJ retain their
+512 MiB ceiling.
 
 `KATALOG_UPLOAD_MAX_MB` sets the per-file MiB limit (default 1024, range 1–4096);
 `KATALOG_UPLOAD_MAX_FILES` limits concurrent uploads (default 2, range 1–32).

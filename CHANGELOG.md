@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), versio
 
 Versioned retroactively on 2026-09-12: the project ran entirely under the scaffold version number `0.1.0` until then, without marked milestones. The following version boundaries were drawn afterward based on development days and natural feature completions (each at a documentation commit); none of them was actually tagged or released live at the time.
 
+## [Unreleased]
+
+- Web imports now keep oversized 3MF files with their embedded picture and available print data when unpacking would exceed 1024 MiB (or a lower configured limit) or the mesh exceeds the vertex or triangle budget. The original remains downloadable. Rescans keep prior measurements only for a matching, known content hash. STL/OBJ limits are unchanged.
+
 ## [0.21.0] - 2026-12-25
 
 > **Web version (browser and slim Docker image):** the following is **not** part of the web version in 0.21.0: the model splitter (including its AI access), AI access (MCP), opening models and bundle parts in the slicer, and optional picture packs. Entries that do not exist in the web version start with **Not in the web version:**.
@@ -1174,6 +1178,10 @@ Alle nennenswerten Änderungen an diesem Projekt werden hier dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
+
+## [Unveröffentlicht]
+
+- Der Webimport übernimmt große 3MF-Dateien mit eingebettetem Bild und verfügbaren Druckdaten, wenn sie entpackt 1024 MiB (oder die niedrigere eingestellte Grenze) überschreiten oder zu viele Punkte oder Dreiecke enthalten. Das Original bleibt herunterladbar. Beim erneuten Einlesen bleiben frühere Maße nur bei bekanntem, identischem Inhaltshash erhalten. Die Grenzen für STL/OBJ bleiben unverändert.
 
 ## [0.21.0] - 2026-12-25
 

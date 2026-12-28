@@ -910,6 +910,39 @@ pub fn update_scanned_metadata(
 ) -> Result<(), DbError> {
     let tx = conn.transaction()?;
 
+    // A full 3MF parse always counts build items (even zero). Scope both updates
+    // to 3MF because G-code also supplies print info without an object count.
+    // Compare inside the transaction. SQL equality never matches a NULL hash.
+    if let (Some(info), None) = (&update.print_info, update.object_count) {
+        let unchanged = tx.execute(
+            "UPDATE files SET file_size_bytes = ?1, file_modified_at = ?2,
+                 thumbnail_png = COALESCE(?3, thumbnail_png),
+                 plate_count = COALESCE(?4, plate_count),
+                 slice_info_json = COALESCE(?5, slice_info_json)
+             WHERE id = ?6 AND file_type = '3mf' AND content_hash = ?7",
+            params![
+                update.file_size_bytes,
+                update.file_modified_at,
+                update.thumbnail_png,
+                update.plate_count,
+                update.slice_info_json,
+                file_id,
+                update.content_hash
+            ],
+        )?;
+        if unchanged == 1 {
+            write_print_info_guarded(&tx, file_id, info, true)?;
+            tx.commit()?;
+            return Ok(());
+        }
+        // A render of the previous model would hide the new embedded picture
+        // in render-first grids. Leave user-supplied images alone.
+        tx.execute(
+            "UPDATE files SET render_snapshot_png = NULL WHERE id = ?1 AND file_type = '3mf'",
+            [file_id],
+        )?;
+    }
+
     let [dim_x, dim_y, dim_z] = match update.dimensions_mm {
         Some(d) => [Some(d[0]), Some(d[1]), Some(d[2])],
         None => [None, None, None],

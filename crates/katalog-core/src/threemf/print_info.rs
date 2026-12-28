@@ -15,7 +15,7 @@ use serde_json::Value;
 use zip::result::ZipError;
 use zip::ZipArchive;
 
-use super::container::MAX_CONFIG_XML_BYTES;
+use super::container::{EntryBudget, MAX_CONFIG_XML_BYTES};
 use super::plates::PlateAssignments;
 pub use super::slice_info::SliceState;
 use super::slice_info::{PlateSliceExtra, SliceDetection};
@@ -196,10 +196,26 @@ pub fn read_print_info_with<R: Read + Seek>(
     assignments: &PlateAssignments,
     sources: &Sources,
 ) -> (PrintInfo, u64) {
+    read_budgeted(
+        archive,
+        slice,
+        assignments,
+        sources,
+        &mut EntryBudget::unrestricted_total(),
+    )
+}
+
+pub(super) fn read_budgeted<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    slice: &SliceDetection,
+    assignments: &PlateAssignments,
+    sources: &Sources,
+    budget: &mut EntryBudget,
+) -> (PrintInfo, u64) {
     // A PrusaSlicer project has no `slice_info.config`; its own settings entry proves what it
     // is. A file that has a `slice_info.config` (any state but "missing") is judged by that.
     if slice.state == SliceState::NotRecognized {
-        if let Some(result) = read_prusa_project(archive) {
+        if let Some(result) = read_prusa_project(archive, budget) {
             return result;
         }
     }
@@ -217,7 +233,7 @@ pub fn read_print_info_with<R: Read + Seek>(
     let mut info = PrintInfo::empty(slice.state, SettingsState::Missing);
 
     let (settings_text, settings_bytes) =
-        read_entry_counted(archive, SETTINGS_PATH, MAX_CONFIG_XML_BYTES);
+        read_entry_counted(budget, archive, SETTINGS_PATH, MAX_CONFIG_XML_BYTES);
     bytes_read += settings_bytes;
     let settings = match settings_text {
         Ok(text) => match serde_json::from_str::<Value>(&text) {
@@ -269,7 +285,7 @@ pub fn read_print_info_with<R: Read + Seek>(
         }
     }
 
-    let (plates, plate_bytes) = read_plates(archive, slice, assignments);
+    let (plates, plate_bytes) = read_plates(archive, slice, assignments, budget);
     bytes_read += plate_bytes;
     info.plates = plates;
 
@@ -352,8 +368,12 @@ fn extruder_colors(settings: &serde_json::Map<String, Value>, used: &BTreeSet<u3
 /// (`NoSliceData`), the settings are `Read`, or `Unreadable` when the entry is too large,
 /// cut off, not text or has no `; key = value` line at all. No plate rows, no
 /// temperatures, no print time.
-fn read_prusa_project<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Option<(PrintInfo, u64)> {
-    let (text, bytes) = read_entry_counted(archive, PRUSA_SETTINGS_PATH, MAX_CONFIG_XML_BYTES);
+fn read_prusa_project<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    budget: &mut EntryBudget,
+) -> Option<(PrintInfo, u64)> {
+    let (text, bytes) =
+        read_entry_counted(budget, archive, PRUSA_SETTINGS_PATH, MAX_CONFIG_XML_BYTES);
     let mut info = PrintInfo::empty(SliceState::NoSliceData, SettingsState::Unreadable);
     let text = match text {
         Ok(text) => text,
@@ -482,34 +502,19 @@ enum EntryFailure {
 /// decompressed ALSO when the result is a failure, so the caller can count them
 /// against the budget (an entry that is not valid UTF-8 costs as much as a good one).
 fn read_entry_counted<R: Read + Seek>(
+    budget: &mut EntryBudget,
     archive: &mut ZipArchive<R>,
     path: &str,
     max_bytes: u64,
 ) -> (Result<String, EntryFailure>, u64) {
-    let file = match archive.by_name(path) {
-        Ok(file) => file,
-        Err(ZipError::FileNotFound) => return (Err(EntryFailure::Missing), 0),
-        Err(_) => return (Err(EntryFailure::Unreadable), 0),
+    let before = budget.remaining;
+    let text = match budget.bytes(archive, path, max_bytes) {
+        Ok(data) => String::from_utf8(data).map_err(|_| EntryFailure::Unreadable),
+        Err(super::ThreeMfError::Zip(ZipError::FileNotFound)) => Err(EntryFailure::Missing),
+        Err(super::ThreeMfError::EntryTooLarge { .. }) => Err(EntryFailure::TooLarge),
+        Err(_) => Err(EntryFailure::Unreadable),
     };
-    if file.size() > max_bytes {
-        return (Err(EntryFailure::TooLarge), 0);
-    }
-    let mut data = Vec::new();
-    // One byte more than allowed, so a size field that lies is noticed.
-    let read = file
-        .take(max_bytes.saturating_add(1))
-        .read_to_end(&mut data);
-    let consumed = data.len() as u64;
-    if read.is_err() {
-        return (Err(EntryFailure::Unreadable), consumed);
-    }
-    if consumed > max_bytes {
-        return (Err(EntryFailure::TooLarge), max_bytes);
-    }
-    (
-        String::from_utf8(data).map_err(|_| EntryFailure::Unreadable),
-        consumed,
-    )
+    (text, before - budget.remaining)
 }
 
 fn round3(value: f64) -> f64 {
@@ -615,6 +620,7 @@ fn read_plates<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     slice: &SliceDetection,
     assignments: &PlateAssignments,
+    budget: &mut EntryBudget,
 ) -> (Vec<PlatePrintInfo>, u64) {
     let json_indexes = plate_json_indexes(archive);
 
@@ -647,7 +653,7 @@ fn read_plates<R: Read + Seek>(
             // Each entry is limited by what is left of the total, not only by its own limit,
             // and what was decompressed counts even when the entry turns out unusable.
             let (text, consumed) =
-                read_entry_counted(archive, &path, MAX_PLATE_JSON_BYTES.min(remaining));
+                read_entry_counted(budget, archive, &path, MAX_PLATE_JSON_BYTES.min(remaining));
             json_total += consumed;
             bytes_read += consumed;
             if let Ok(text) = text {

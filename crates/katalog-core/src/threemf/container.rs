@@ -200,11 +200,20 @@ fn read_package_inner<R: Read + Seek>(
     // Validate actual decompression, including unused entries and lying ZIP size fields,
     // before parsing. This streams to a sink and never retains the unpacked archive.
     if let Some(limits) = web {
+        // Reject obviously oversized previews before inflating even the first
+        // entry. Smaller declared sizes still require the counted preflight.
+        if geometry
+            && archive
+                .decompressed_size()
+                .is_some_and(|size| size > u128::from(limits.max_unpacked_bytes))
+        {
+            return Err(ThreeMfError::UnpackedLimit(limits.max_unpacked_bytes));
+        }
         let mut remaining = limits.max_unpacked_bytes;
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index)?;
             if entry.size() > remaining {
-                return Err(ThreeMfError::ResourceLimitExceeded("unpacked limit".into()));
+                return Err(ThreeMfError::UnpackedLimit(limits.max_unpacked_bytes));
             }
             let count = std::io::copy(
                 &mut (&mut entry).take(remaining.saturating_add(1)),
@@ -212,7 +221,7 @@ fn read_package_inner<R: Read + Seek>(
             )?;
             remaining = remaining
                 .checked_sub(count)
-                .ok_or_else(|| ThreeMfError::ResourceLimitExceeded("unpacked limit".into()))?;
+                .ok_or(ThreeMfError::UnpackedLimit(limits.max_unpacked_bytes))?;
         }
     }
     let mut mesh_remaining = web.map(|limits| (limits.max_vertices, limits.max_triangles));
@@ -267,6 +276,8 @@ fn read_package_inner<R: Read + Seek>(
             err @ (ThreeMfError::Xml(_)
             | ThreeMfError::InvalidGeometry(_)
             | ThreeMfError::InvalidTransform(_)
+            | ThreeMfError::VertexLimit(_)
+            | ThreeMfError::TriangleLimit(_)
             | ThreeMfError::ResourceLimitExceeded(_)),
         ) => return Err(err),
         Err(err @ ThreeMfError::EntryTooLarge { .. }) if geometry => return Err(err),
@@ -284,6 +295,8 @@ fn read_package_inner<R: Read + Seek>(
                 err @ (ThreeMfError::Xml(_)
                 | ThreeMfError::InvalidGeometry(_)
                 | ThreeMfError::InvalidTransform(_)
+                | ThreeMfError::VertexLimit(_)
+                | ThreeMfError::TriangleLimit(_)
                 | ThreeMfError::ResourceLimitExceeded(_)),
             ) => return Err(err),
             Err(err @ ThreeMfError::EntryTooLarge { .. }) if geometry => return Err(err),
@@ -325,7 +338,10 @@ fn read_package_inner<R: Read + Seek>(
         ) {
             Ok(model) => model,
             Err(
-                err @ (ThreeMfError::EntryTooLarge { .. } | ThreeMfError::ResourceLimitExceeded(_)),
+                err @ (ThreeMfError::EntryTooLarge { .. }
+                | ThreeMfError::VertexLimit(_)
+                | ThreeMfError::TriangleLimit(_)
+                | ThreeMfError::ResourceLimitExceeded(_)),
             ) => return Err(err),
             Err(_) => {
                 if web.is_none() {
@@ -388,18 +404,150 @@ fn referenced_paths(model: &ParsedModel) -> Vec<String> {
     paths
 }
 
+/// Independent of the full-package limit, so even a very low configured limit
+/// can still yield a thumbnail. All optional reads, including failures, share it.
+const MAX_WEB_METADATA_BYTES: u64 = 64 * 1024 * 1024;
+
+pub(super) struct EntryBudget {
+    pub remaining: u64,
+    root: Option<String>,
+}
+
+impl EntryBudget {
+    pub fn unrestricted_total() -> Self {
+        Self {
+            remaining: u64::MAX,
+            root: None,
+        }
+    }
+
+    pub fn bytes<R: Read + Seek>(
+        &mut self,
+        archive: &mut ZipArchive<R>,
+        path: &str,
+        cap: u64,
+    ) -> Result<Vec<u8>, ThreeMfError> {
+        if self.root.as_deref() == Some(path) || path.to_ascii_lowercase().ends_with(".model") {
+            return Err(ThreeMfError::MissingRootModel);
+        }
+        if self.remaining == 0 {
+            return Err(ThreeMfError::ResourceLimitExceeded(
+                "metadata budget exhausted".into(),
+            ));
+        }
+        let file = archive.by_name(path)?;
+        let max = cap.min(self.remaining);
+        reject_oversized_entry(path, file.size(), max)?;
+        self.read(path, file, max)
+    }
+
+    fn read(&mut self, path: &str, file: impl Read, max: u64) -> Result<Vec<u8>, ThreeMfError> {
+        let mut bytes = Vec::new();
+        let result = file.take(max.saturating_add(1)).read_to_end(&mut bytes);
+        let consumed = bytes.len() as u64;
+        self.remaining = self.remaining.saturating_sub(consumed);
+        result?;
+        reject_oversized_entry(path, consumed, max)?;
+        Ok(bytes)
+    }
+
+    fn text<R: Read + Seek>(
+        &mut self,
+        archive: &mut ZipArchive<R>,
+        path: &str,
+        cap: u64,
+    ) -> Result<String, ThreeMfError> {
+        String::from_utf8(self.bytes(archive, path, cap)?)
+            .map_err(|e| ThreeMfError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+    }
+}
+
+pub(crate) struct WebMetadata {
+    pub thumbnail: Option<Vec<u8>>,
+    pub plate_count: Option<u32>,
+    pub slice_info: Option<super::slice_info::SliceInfo>,
+    pub print_info: super::print_info::PrintInfo,
+}
+
+pub(crate) fn read_web_metadata<R: Read + Seek>(
+    mut reader: R,
+) -> Result<WebMetadata, ThreeMfError> {
+    check_zip_entry_count(&mut reader)?;
+    let mut archive = ZipArchive::new(reader)?;
+    if archive.len() as u64 > MAX_ZIP_ENTRIES {
+        return Err(ThreeMfError::ResourceLimitExceeded(
+            "ZIP entry limit exceeded".into(),
+        ));
+    }
+    let mut budget = EntryBudget {
+        remaining: MAX_WEB_METADATA_BYTES,
+        root: None,
+    };
+    let (model, thumbnail, _) = budget
+        .text(&mut archive, RELS_PATH, MAX_RELS_XML_BYTES)
+        .map(|xml| parse_relationships(&xml))
+        .unwrap_or_default();
+    // Only the central directory and root presence are required. Skipped entries
+    // (including the model XML) are deliberately not decompressed or validated.
+    let root = model
+        .as_deref()
+        .filter(|path| archive.index_for_name(path).is_some())
+        .unwrap_or(DEFAULT_MODEL_PATH);
+    if root.ends_with('/') || root == RELS_PATH || archive.index_for_name(root).is_none() {
+        return Err(ThreeMfError::MissingRootModel);
+    }
+    budget.root = Some(root.to_owned());
+    let thumbnail = thumbnail
+        .as_deref()
+        .into_iter()
+        .chain(FALLBACK_THUMBNAIL_PATHS)
+        .chain(["Metadata/plate_1.png"])
+        .find_map(|path| budget.bytes(&mut archive, path, MAX_THUMBNAIL_BYTES).ok());
+    let (plate_count, _, assignments) = super::plates::parse_plate_metadata(budget.text(
+        &mut archive,
+        "Metadata/model_settings.config",
+        MAX_CONFIG_XML_BYTES,
+    ));
+    let (slice, _) = super::slice_info::parse_detection(
+        budget.text(
+            &mut archive,
+            "Metadata/slice_info.config",
+            MAX_CONFIG_XML_BYTES,
+        ),
+        super::print_info::PRINT_TIME_SOURCES,
+        true,
+    );
+    let (print_info, _) = super::print_info::read_budgeted(
+        &mut archive,
+        &slice,
+        &assignments,
+        &super::print_info::Sources::SHIPPED,
+        &mut budget,
+    );
+    Ok(WebMetadata {
+        thumbnail,
+        plate_count,
+        slice_info: slice.info,
+        print_info,
+    })
+}
+
 fn resolve_relationships<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
 ) -> (Option<String>, Option<String>, u64) {
     let Ok(rels_xml) = read_entry_to_string(archive, RELS_PATH, MAX_RELS_XML_BYTES) else {
         return (None, None, 0);
     };
+    parse_relationships(&rels_xml)
+}
+
+fn parse_relationships(rels_xml: &str) -> (Option<String>, Option<String>, u64) {
     let rels_bytes = rels_xml.len() as u64;
 
     let mut model_path = None;
     let mut thumbnail_path = None;
 
-    let mut reader = Reader::from_str(&rels_xml);
+    let mut reader = Reader::from_str(rels_xml);
     while let Ok(event) = reader.read_event() {
         match event {
             Event::Eof => break,
@@ -870,6 +1018,53 @@ mod tests {
         TEST_MAX_TOTAL_UNPACKED_BYTES.with(|c| c.set(None));
         assert!(root.is_ok());
         assert!(matches!(child, Err(ThreeMfError::ResourceLimitExceeded(_))));
+    }
+
+    #[test]
+    fn metadata_budget_charges_lookahead_and_failed_reads() {
+        let mut budget = EntryBudget {
+            remaining: 12,
+            root: None,
+        };
+        let mut input = &b"123456789"[..];
+        assert!(matches!(
+            budget.read("image", &mut input, 4),
+            Err(ThreeMfError::EntryTooLarge { .. })
+        ));
+        assert_eq!(input, b"6789");
+        assert_eq!(budget.remaining, 7);
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("CRC"))
+            }
+        }
+        assert!(budget.read("config", input.chain(Broken), 7).is_err());
+        assert_eq!(budget.remaining, 3);
+        let mut archive =
+            ZipArchive::new(std::io::Cursor::new(build_zip_with_one_entry("image", 4))).unwrap();
+        assert!(budget.bytes(&mut archive, "image", 16).is_err());
+    }
+
+    #[test]
+    fn metadata_uses_default_model_when_relationship_target_is_missing() {
+        let rels = format!(
+            r#"<Relationships><Relationship Type="{MODEL_RELATIONSHIP_TYPE}" Target="/missing.model"/></Relationships>"#
+        );
+        let bytes = build_minimal_3mf_with_entries(&rels, &[("Metadata/thumbnail.png", "pic")]);
+        read_package(std::io::Cursor::new(&bytes)).unwrap();
+        let metadata = read_web_metadata(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(metadata.thumbnail.as_deref(), Some(&b"pic"[..]));
+    }
+
+    #[test]
+    fn metadata_skips_model_even_when_aliased_as_thumbnail() {
+        let rels = format!(
+            r#"<Relationships><Relationship Type="{MODEL_RELATIONSHIP_TYPE}" Target="/custom.xml"/><Relationship Type="{THUMBNAIL_RELATIONSHIP_TYPE}" Target="/custom.xml"/></Relationships>"#
+        );
+        let bytes = build_minimal_3mf_with_entries(&rels, &[("custom.xml", "unvalidated model")]);
+        let result = read_web_metadata(std::io::Cursor::new(bytes)).unwrap();
+        assert!(result.thumbnail.is_none());
     }
 
     #[test]

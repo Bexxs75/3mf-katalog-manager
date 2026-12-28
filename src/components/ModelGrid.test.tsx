@@ -293,3 +293,12 @@ it.each(['compact', 'comfort'])('opens context menus at the focused card for bot
   fireEvent.keyDown(card.querySelector('button')!, {key: 'ContextMenu'});
   expect(onContextMenu).not.toHaveBeenCalled();
 });
+
+it('shows the embedded picture of a 3MF without geometry in render mode', () => {
+  const thumbnailImage = 'data:image/png;base64,AA==';
+  const model = makeModelFile({ fileType: '3mf', objectCount: null, dimensionsMm: null, thumbnailImage });
+  const { container } = render(<LanguageProvider><UiDensityProvider>
+    <ModelGrid {...props} models={[model]} displayPreference="render" />
+  </UiDensityProvider></LanguageProvider>);
+  expect(container.querySelector('img')).toHaveAttribute('src', thumbnailImage);
+});

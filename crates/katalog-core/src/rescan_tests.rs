@@ -54,6 +54,39 @@ fn web_rescan_refreshes_3mf_stl_and_obj_below_the_root() {
 }
 
 #[test]
+fn unchanged_gcode_rescan_replaces_stale_scan_data() {
+    let root = unique_test_dir("unchanged_gcode");
+    let path = root.join("a.gcode");
+    std::fs::write(&path, b"G28\n").unwrap();
+    let (mut c, id) = catalog(&path);
+    c.execute("UPDATE files SET file_type='gcode' WHERE id=?1", [id])
+        .unwrap();
+    rescan_file(&mut c, id).unwrap();
+    for web in [false, true] {
+        c.execute(
+            "UPDATE files SET thumbnail_png=X'AB', plate_count=2, slice_info_json='{}' WHERE id=?1",
+            [id],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO file_metadata(file_id,label,value) VALUES (?1,'Application','old')",
+            [id],
+        )
+        .unwrap();
+        if web {
+            rescan_file_in_roots(&mut c, id, std::slice::from_ref(&root), limits()).unwrap();
+        } else {
+            rescan_file(&mut c, id).unwrap();
+        }
+        let file = db::get_file(&c, id).unwrap().unwrap();
+        assert!(file.metadata.is_empty());
+        assert_eq!(file.thumbnail_png, None);
+        assert_eq!(file.plate_count, None);
+        assert_eq!(file.slice_info_json, None);
+    }
+}
+
+#[test]
 fn a_gcode_entry_is_rescanned_without_a_reader_and_a_renamed_file_is_unsupported() {
     let root = unique_test_dir("rescan_gcode");
     for name in ["a.gcode", "b.bgcode"] {
@@ -699,4 +732,56 @@ fn a_rescan_keeps_a_hand_set_or_cleared_creator() {
     assert_eq!(dto.creator.as_deref(), Some("By Hand"));
     // The file's own value stays visible with the other metadata.
     assert!(db::get_file(&c, id).unwrap().unwrap().metadata.get("Designer").map(String::as_str) == Some("Changed In File"));
+}
+
+#[test]
+fn web_rescan_partial_3mf_preserves_only_verified_facts() {
+    let root = unique_test_dir("partial_3mf");
+    let path = root.join("lamp.3mf");
+    let roots = std::slice::from_ref(&root);
+    let tight = WebImportLimits {
+        max_triangles: 0,
+        ..limits()
+    };
+    for null_hash in [false, true] {
+        std::fs::write(&path, three_mf(10)).unwrap();
+        let (mut c, id) = catalog(&path);
+        let full = rescan_file_in_roots(&mut c, id, roots, limits()).unwrap();
+        c.execute(
+            "UPDATE files SET plate_dimensions_json='[]', render_snapshot_png=X'AB' WHERE id=?1",
+            [id],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO file_metadata(file_id,label,value) VALUES (?1,'Designer','A')",
+            [id],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO file_materials(file_id,name) VALUES (?1,'PLA')",
+            [id],
+        )
+        .unwrap();
+        rescan_file_in_roots(&mut c, id, roots, tight).unwrap();
+        let kept = db::get_file(&c, id).unwrap().unwrap();
+        assert_eq!(kept.dimensions_mm, full.dimensions_mm);
+        assert_eq!(kept.object_count, Some(1));
+        assert_eq!(kept.plate_dimensions_json.as_deref(), Some("[]"));
+        assert_eq!(kept.render_snapshot_png, Some(vec![0xab]));
+        assert_eq!(kept.metadata["Designer"], "A");
+        assert_eq!(kept.materials[0].name, "PLA");
+        if null_hash {
+            c.execute("UPDATE files SET content_hash=NULL WHERE id=?1", [id])
+                .unwrap();
+        } else {
+            std::fs::write(&path, three_mf(20)).unwrap();
+        }
+        rescan_file_in_roots(&mut c, id, roots, tight).unwrap();
+        let cleared = db::get_file(&c, id).unwrap().unwrap();
+        assert_eq!(cleared.dimensions_mm, None);
+        assert_eq!(cleared.render_snapshot_png, None);
+        assert_eq!(cleared.plate_dimensions_json, None);
+        assert_eq!(cleared.object_count, None);
+        assert!(cleared.materials.is_empty() && cleared.metadata.is_empty());
+    }
 }

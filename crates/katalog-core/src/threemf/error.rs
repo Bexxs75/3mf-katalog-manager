@@ -20,6 +20,9 @@ pub enum ThreeMfError {
     /// The sum of all unpacked resources exceeds the total budget, or too many
     /// referenced model files were loaded.
     ResourceLimitExceeded(String),
+    UnpackedLimit(u64),
+    VertexLimit(usize),
+    TriangleLimit(usize),
     /// A mesh references a vertex that doesn't exist or has a non-finite
     /// coordinate; using it would index out of bounds.
     InvalidGeometry(String),
@@ -44,6 +47,9 @@ impl fmt::Display for ThreeMfError {
             ThreeMfError::MaxDepthExceeded => {
                 write!(f, "3mf component graph exceeds maximum nesting depth")
             }
+            Self::UnpackedLimit(max) => write!(f, "unpacked package exceeds {max} bytes"),
+            Self::VertexLimit(max) => write!(f, "more than {max} vertices in model file"),
+            Self::TriangleLimit(max) => write!(f, "more than {max} triangles in model file"),
             ThreeMfError::ResourceLimitExceeded(msg) => write!(f, "{msg}"),
         }
     }

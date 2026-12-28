@@ -289,10 +289,7 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
             if ctx.in_vertices {
                 if let Some(mesh) = ctx.current_mesh.as_mut() {
                     if ctx.vertices >= ctx.limits.0 {
-                        return Err(ThreeMfError::ResourceLimitExceeded(format!(
-                            "more than {} vertices in model file",
-                            ctx.limits.0
-                        )));
+                        return Err(ThreeMfError::VertexLimit(ctx.limits.0));
                     }
                     ctx.vertices += 1;
                     let x = get_attr(e, "x").and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -307,10 +304,7 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
             if ctx.in_triangles {
                 if let Some(mesh) = ctx.current_mesh.as_mut() {
                     if ctx.triangles >= ctx.limits.1 {
-                        return Err(ThreeMfError::ResourceLimitExceeded(format!(
-                            "more than {} triangles in model file",
-                            ctx.limits.1
-                        )));
+                        return Err(ThreeMfError::TriangleLimit(ctx.limits.1));
                     }
                     ctx.triangles += 1;
                     // A missing or unreadable index must not silently become vertex 0.
@@ -764,7 +758,7 @@ mod streaming_tests {
         TEST_MESH_LIMITS.with(|c| c.set(None));
         assert!(matches!(
             result,
-            Err(ThreeMfError::ResourceLimitExceeded(_))
+            Err(ThreeMfError::VertexLimit(_))
         ));
     }
 
@@ -776,7 +770,7 @@ mod streaming_tests {
         TEST_MESH_LIMITS.with(|c| c.set(None));
         assert!(matches!(
             result,
-            Err(ThreeMfError::ResourceLimitExceeded(_))
+            Err(ThreeMfError::TriangleLimit(_))
         ));
     }
 

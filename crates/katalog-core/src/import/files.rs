@@ -463,45 +463,66 @@ pub fn read_web_model(
         slice_info_json,
     ) = match extension.as_deref() {
         Some("3mf") => {
-            let doc = threemf::parse_web_reader(
+            use threemf::ThreeMfError as E;
+            let classify = |e: E| {
+                log_web_parse_failure(name, &e);
+                match e {
+                    E::ResourceLimitExceeded(_) | E::EntryTooLarge { .. } | E::MaxDepthExceeded => {
+                        "resource_limit"
+                    }
+                    _ => "invalid",
+                }
+            };
+            match threemf::parse_web_reader(
                 &mut file,
                 WebImportLimits {
                     max_unpacked_bytes: limits.max_unpacked_bytes.min(1024 * 1024 * 1024),
                     ..limits
                 },
-            )
-            .map_err(|e| {
-                log_web_parse_failure(name, &e);
-                match e {
-                    threemf::error::ThreeMfError::ResourceLimitExceeded(_)
-                    | threemf::error::ThreeMfError::EntryTooLarge { .. }
-                    | threemf::error::ThreeMfError::MaxDepthExceeded => "resource_limit",
-                    _ => "invalid",
+            ) {
+                Err(E::UnpackedLimit(_) | E::VertexLimit(_) | E::TriangleLimit(_)) => {
+                    let info =
+                        threemf::container::read_web_metadata(&mut file).map_err(classify)?;
+                    print_info = print_info_record(Some(&info.print_info));
+                    (
+                        FileType::ThreeMf,
+                        None,
+                        None,
+                        None,
+                        Vec::new(),
+                        BTreeMap::new(),
+                        info.thumbnail,
+                        info.plate_count.map(i64::from),
+                        info.slice_info.and_then(|s| serde_json::to_string(&s).ok()),
+                    )
                 }
-            })?;
-            plate_dimensions_json = doc
-                .plate_dimensions
-                .as_ref()
-                .and_then(|p| serde_json::to_string(p).ok());
-            tagging_extent_mm = doc.tagging_extent_mm;
-            print_info = print_info_record(doc.print_info.as_ref());
-            (
-                FileType::ThreeMf,
-                doc.dimensions_mm,
-                doc.volume_cm3,
-                Some(doc.object_count as i64),
-                doc.materials
-                    .into_iter()
-                    .map(|m| MaterialRecord {
-                        name: m.name,
-                        display_color: m.display_color,
-                    })
-                    .collect::<Vec<_>>(),
-                doc.metadata,
-                doc.thumbnail_png,
-                doc.plate_count.map(|c| c as i64),
-                doc.slice_info.and_then(|s| serde_json::to_string(&s).ok()),
-            )
+                Err(e) => return Err(classify(e).into()),
+                Ok(doc) => {
+                    plate_dimensions_json = doc
+                        .plate_dimensions
+                        .as_ref()
+                        .and_then(|p| serde_json::to_string(p).ok());
+                    tagging_extent_mm = doc.tagging_extent_mm;
+                    print_info = print_info_record(doc.print_info.as_ref());
+                    (
+                        FileType::ThreeMf,
+                        doc.dimensions_mm,
+                        doc.volume_cm3,
+                        Some(doc.object_count as i64),
+                        doc.materials
+                            .into_iter()
+                            .map(|m| MaterialRecord {
+                                name: m.name,
+                                display_color: m.display_color,
+                            })
+                            .collect::<Vec<_>>(),
+                        doc.metadata,
+                        doc.thumbnail_png,
+                        doc.plate_count.map(|c| c as i64),
+                        doc.slice_info.and_then(|s| serde_json::to_string(&s).ok()),
+                    )
+                }
+            }
         }
         Some("stl") => {
             let doc =
@@ -1220,6 +1241,18 @@ mod web_reader_tests {
         zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default())
             .unwrap();
         zip.write_all(xml).unwrap();
+        zip.start_file(
+            "Metadata/thumbnail.png",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"picture").unwrap();
+        zip.start_file(
+            "Metadata/model_settings.config",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"<config><plate></plate></config>").unwrap();
         let bytes = zip.finish().unwrap().into_inner();
         assert!(read_web_model(
             fixture(&bytes),
@@ -1242,7 +1275,15 @@ mod web_reader_tests {
                 ..WebImportLimits::default()
             },
         ] {
-            assert!(read_web_model(fixture(&bytes), Path::new("x.3mf"), "x.3mf", limits).is_err());
+            let file =
+                read_web_model(fixture(&bytes), Path::new("x.3mf"), "x.3mf", limits).unwrap();
+            assert_eq!(file.thumbnail_png.as_deref(), Some(&b"picture"[..]));
+            assert_eq!(file.plate_count, Some(1));
+            assert_eq!(file.file_size_bytes, bytes.len() as i64);
+            assert!(file.content_hash.is_some());
+            assert_eq!(file.dimensions_mm, None);
+            assert_eq!(file.volume_cm3, None);
+            assert_eq!(file.object_count, None);
         }
     }
     #[test]
@@ -1262,8 +1303,35 @@ mod web_reader_tests {
             max_triangles: 0,
             ..WebImportLimits::default()
         };
+        let file = read_web_model(fixture(&good), Path::new("x.3mf"), "x.3mf", limited).unwrap();
+        assert_eq!(file.thumbnail_png, None);
+        assert_eq!(file.object_count, None);
+        let tiny = WebImportLimits {
+            max_unpacked_bytes: 10,
+            ..limited
+        };
+        let missing = package(&[("other.model", xml)]);
         assert_eq!(
-            read_web_model(fixture(&good), Path::new("x.3mf"), "x.3mf", limited)
+            read_web_model(fixture(&missing), Path::new("x.3mf"), "x.3mf", tiny)
+                .err()
+                .as_deref(),
+            Some("invalid")
+        );
+        let small = WebImportLimits {
+            max_file_bytes: 10,
+            ..tiny
+        };
+        assert_eq!(
+            read_web_model(fixture(&good), Path::new("x.3mf"), "x.3mf", small)
+                .err()
+                .as_deref(),
+            Some("resource_limit")
+        );
+        let mut too_many = good.clone();
+        let end = too_many.len() - 22;
+        too_many[end + 10..end + 12].copy_from_slice(&10_001u16.to_le_bytes());
+        assert_eq!(
+            read_web_model(fixture(&too_many), Path::new("x.3mf"), "x.3mf", tiny)
                 .err()
                 .as_deref(),
             Some("resource_limit")
@@ -1293,13 +1361,13 @@ mod web_reader_tests {
         fixture(&zip.finish().unwrap().into_inner())
     }
     /// 0.20.0: a model with 3.5 million triangles passes the web defaults (they were 3 million);
-    /// the old limit still rejects it, and a file above the new default is still named a limit.
+    /// the old limit yields metadata only. An oversized STL is still rejected.
     #[test]
     fn web_defaults_accept_3_5_million_triangles_and_still_reject_above_the_limit() {
         let old = WebImportLimits { max_vertices: 2_000_000, max_triangles: 3_000_000, ..WebImportLimits::default() };
-        assert_eq!(read_web_model(many_triangle_3mf(3_500_000), Path::new("x.3mf"), "x.3mf", old).err().as_deref(), Some("resource_limit"), "Gegenprobe: die alte Grenze lehnt ab");
+        assert_eq!(read_web_model(many_triangle_3mf(3_500_000), Path::new("x.3mf"), "x.3mf", old).unwrap().object_count, None);
         let accepted = read_web_model(many_triangle_3mf(3_500_000), Path::new("x.3mf"), "x.3mf", WebImportLimits::default());
-        assert!(accepted.is_ok(), "{:?}", accepted.err());
+        assert_eq!(accepted.unwrap().object_count, Some(1));
         // Above the new default: a binary STL header with 8 000 001 triangles (sparse file, no memory).
         let mut stl = fixture(&[0u8; 80]);
         let over = WEB_DEFAULT_MAX_TRIANGLES as u32 + 1;

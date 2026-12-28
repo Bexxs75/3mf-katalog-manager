@@ -84,6 +84,7 @@ const ISSUE_MAX_GROUPS: usize = 200;
 const ISSUE_MAX_DURATION: std::time::Duration = std::time::Duration::from_secs(20);
 
 pub struct GeometryGate {
+    pub(crate) limits: katalog_core::import::files::WebImportLimits,
     /// The application shares this admission barrier with every catalog route and job.
     pub barrier: crate::barrier::CatalogBarrier,
     workers: Arc<Semaphore>,
@@ -112,6 +113,7 @@ pub struct GeometryGate {
 impl Default for GeometryGate {
     fn default() -> Self {
         Self {
+            limits: Default::default(),
             barrier: crate::barrier::CatalogBarrier::default(),
             workers: Arc::new(Semaphore::new(2)),
             manager_reads: Arc::new(Semaphore::new(4)),
@@ -195,6 +197,10 @@ fn error(status: StatusCode, code: ErrorCode, params: &[String]) -> Box<Response
 fn is_wire_code(message: &str) -> bool {
     ErrorCode::ALL.iter().any(|code| code.as_str() == message) || LEGACY_CODES.contains(&message)
 }
+pub(crate) fn preview_too_large() -> ReadError {
+    ReadError::coded(ErrorCode::PreviewTooLarge).with_code(GeometryErrorCode::TooLarge)
+}
+
 pub(crate) fn read_error(e: ReadError) -> Response {
     // A busy database is a condition of the server, not of the request: the answer is
     // a fixed code and never the database's own text.
@@ -952,13 +958,13 @@ pub async fn invoke(
             "get_model_geometry" => {
                 let source = read::load_geometry_source(&conn, &file_id.unwrap())?;
                 drop(conn);
-                // STEP with a working worker was answered above; without one it takes the common
-                // path, which answers "unsupported". The read-only web has no configured budgets;
-                // the defaults are the largest values the configuration can set.
+                if source.metadata_only_3mf {
+                    return Err(preview_too_large());
+                }
                 let bytes = read::get_model_geometry_with_limits(
                     &source.path,
                     Some(&roots),
-                    Some(katalog_core::import::files::WebImportLimits::default()),
+                    Some(gate.limits),
                 )?;
                 Ok(([("content-type", "application/octet-stream")], bytes).into_response())
             }

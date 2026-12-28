@@ -107,6 +107,20 @@ fn the_web_reader_delivers_the_same_print_data() {
         .unwrap()
         .print_info
         .unwrap();
+    let partial = read_web_model(
+        std::fs::File::open(&path).unwrap(),
+        &path,
+        "project.3mf",
+        WebImportLimits {
+            max_unpacked_bytes: 10,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(partial.object_count, None);
+    let print = partial.print_info.unwrap();
+    assert_eq!(print.plates, desktop.plates);
+    assert_eq!(print.printer_model, desktop.printer_model);
     assert_eq!(web.plates, desktop.plates);
     assert_eq!(
         (web.slice_state, web.printer_model.clone()),
