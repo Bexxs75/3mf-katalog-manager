@@ -32,7 +32,7 @@ export const fr: Translations = {
   settingsHelpHandover: "Glissez les fichiers dans d’autres applications.",
   settingsHelpSlicers: "Gérez les trancheurs et celui utilisé par défaut.",
   settingsHelpSlicerReports: "Recevez les données d’impression de votre trancheur.",
-  settingsHelpThingiverse: "Connectez l’espace expérimental Thingiverse.",
+  settingsHelpThingiverse: "Connectez l’espace Thingiverse.",
   settingsHelpCheck: "Recherchez les fichiers manquants et les doublons.",
   settingsHelpBackup: "Sauvegardez ou restaurez votre catalogue.",
   settingsHelpWebBackup: "Téléchargez une sauvegarde du catalogue.",
