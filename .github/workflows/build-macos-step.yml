@@ -143,7 +143,8 @@ jobs:
   # architecture-independent tools).
   merge-and-package:
     needs: build-single-arch
-    runs-on: macos-15
+    # Intel runner: merging, signing and packing work on both, and arm64 runners are often not acquired.
+    runs-on: macos-15-intel
     env:
       APP_NAME: ${{ inputs.preview && '3MF Katalog Manager Preview' || '3MF Katalog Manager' }}
       PREVIEW_CONFIG: ${{ inputs.preview && '--config src-tauri/tauri.preview.conf.json' || '' }}
