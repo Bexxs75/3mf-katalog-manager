@@ -61,8 +61,7 @@ mod tests {
 
     #[test]
     fn read_shape_reports_a_read_failure_for_a_non_step_file() {
-        let dir = std::env::temp_dir().join("mf_kat_step_reader_muell");
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::unique_test_dir("mf_kat_step_reader_muell");
         let path = dir.join("kein-step.stp");
         std::fs::write(&path, b"das ist keine STEP-Datei").expect("write");
 

@@ -39,6 +39,7 @@ libc = "0.2"
 seccompiler = "0.5"
 
 [dev-dependencies]
+tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
 katalog-core = { path = "../katalog-core", default-features = false, features = ["test-support"] }
 http-body-util = "0.1"

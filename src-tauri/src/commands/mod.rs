@@ -199,17 +199,10 @@ fn validate_source_url(url: Option<String>) -> CmdResult<Option<String>> {
 
 // Von Tests in mehreren Untermodulen gebraucht.
 #[cfg(test)]
-pub(crate) fn unique_test_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "{name}_{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).expect("create test dir");
-    dir
-}
+#[path = "../../../crates/katalog-core/src/test_dirs.rs"]
+mod test_dirs;
+#[cfg(test)]
+pub(crate) use test_dirs::unique_test_dir;
 
 /// A made-up absolute path in the spelling of the system the tests run on. Tests write
 /// such paths the Unix way; on Windows a path without a drive is not absolute, and code

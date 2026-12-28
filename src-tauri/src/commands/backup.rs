@@ -1210,13 +1210,7 @@ mod tests {
         assert!(err.is(ErrorCode::BackupInvalidDatabase, &[]), "{err:?}");
     }
     fn unique_test_db_path(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!(
-            "{name}_{}.db",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ))
+        unique_test_dir(name).join("catalog.db")
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_corrupted_sqlite_file() {

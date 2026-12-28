@@ -241,9 +241,15 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         let extras = extras_dir_for(Path::new(&s.model.path)).ok_or(Error::PathUnresolvable)?;
         let extras = extras.to_str().ok_or(Error::PathUnresolvable)?.to_owned();
         let root_dev = self.context.roots[s.root].identity.dev;
-        let probe: Probe = self.probe_dir(&extras, None)?;
+        let probe: Probe = self.probe_dir(&s.model.path, &extras, None)?;
         let mut unsafe_files = 0;
-        let present = self.locate_present(&[&s.row], &probe, root_dev, &mut unsafe_files)?;
+        let present = self.locate_present(
+            &s.model.path,
+            &[&s.row],
+            &probe,
+            root_dev,
+            &mut unsafe_files,
+        )?;
         companion_block(CompanionFacts {
             op: CompanionOp::Trash,
             rows_total: s.rows.len(),
@@ -287,7 +293,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
         #[cfg(test)]
         super::tests::at_point("remove_missing_before_db_only", 0);
-        self.ensure_source_missing(&s.row.path)?;
+        self.ensure_source_missing(&s.row.path, Access::companion(&s.model.path))?;
         let step = CompanionStep {
             before: s.row.clone(),
             after: Some(CompanionState {
@@ -341,7 +347,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         };
         let new_dir = extras_dir_for(Path::new(&s.model.path)).ok_or(Error::PathUnresolvable)?;
         let new_str = new_dir.to_str().ok_or(Error::PathUnresolvable)?.to_owned();
-        let new = self.probe_dir(&new_str, None)?;
+        let new = self.probe_dir(&s.model.path, &new_str, None)?;
         companion_block(CompanionFacts {
             op: CompanionOp::Restore,
             rows_total: s.rows.len(),

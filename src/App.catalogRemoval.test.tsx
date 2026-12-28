@@ -235,6 +235,7 @@ it.each([
     return fallback(cmd, args);
   });
   await act(async () => { render(<LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics>); });
+  const countsBefore = vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'list_collections').length;
   for (const id of ['a', 'b']) fireEvent.click(document.querySelector(`[data-model-id="${id}"] input[type="checkbox"]`)!);
   fireEvent.contextMenu(document.querySelector('[data-model-id="b"]')!);
   fireEvent.click(screen.getByRole('button', { name: `${label} (2 Modelle)` }));
@@ -242,6 +243,9 @@ it.each([
   if (command === 'remove_files_from_catalog') fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
   await waitFor(() => {
     const calls = vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === command).map(([, args]) => args);
+    if (command === 'delete_file') {
+      expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'list_collections').length).toBeGreaterThan(countsBefore);
+    }
     if (command === 'remove_files_from_catalog') expect(calls).toEqual([{ fileIds: ['a', 'b'] }]);
     else expect(calls.map(args => (args as { fileId: string }).fileId).sort()).toEqual(['a', 'b']);
   });

@@ -151,7 +151,14 @@ export default function App() {
   const printers = usePrinters();
 
   const [detailModelId, setDetailModelId] = useState<string | null>(null);
-  const store = useCatalogStore({ detailModelId, preselectFirst: detailPanel === 'pinned' });
+  // Start sync, companions, date rename, move history and the Linux menu have no web server command.
+  const web = import.meta.env.VITE_TARGET === 'web';
+  const collections = useCollections();
+  const store = useCatalogStore({
+    detailModelId, preselectFirst: detailPanel === 'pinned',
+    // Web mutations and batch restore/undo already use fileOpsRefresh below.
+    onTrashChange: web ? undefined : collections.refreshMembership,
+  });
   useRegisterCatalogBaseDirOnStartup(catalogBaseDir, store.refreshFolders);
   const { language } = useLanguage();
   const t = useT();
@@ -169,7 +176,6 @@ export default function App() {
   useEffect(() => {
     refreshBundles().catch(error => console.error('[bundles] refresh failed:', error));
   }, [refreshBundles, trashedCount, store.models.length]);
-  const collections = useCollections();
   const collapsedFolders = useCollapsedFolders();
   const expansion = useFolderExpansion();
   const sidebarWidth = useSidebarWidth();
@@ -258,8 +264,6 @@ export default function App() {
   const [webImportOpen, setWebImportOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
   const [singleKeyShortcuts, setSingleKeyShortcuts] = useSingleKeyShortcuts();
-  // Start sync, companions, date rename, move history and the Linux menu have no web server command.
-  const web = import.meta.env.VITE_TARGET === 'web';
   // In the browser the address (#einstellungen/<section>) decides whether the settings are open.
   const [settingsOpen, setSettingsOpen] = useState(() => web && parseSettingsHash(window.location.hash).open);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);

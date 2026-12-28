@@ -1190,12 +1190,14 @@ fn a_row_with_a_harmful_name_stays_in_the_trash_on_restore() {
 }
 
 #[test]
-fn the_upload_area_keeps_trash_with_companions_blocked() {
+fn uploaded_models_roundtrip_through_trash_with_companions() {
     let mut f = Fx::with_protected(&[("up", Protection::Upload)]);
     f.model(1, "up/Foo.3mf");
     f.companion(1, "up/Foo_extras/pic.png");
     let before = view(&f);
-    assert_eq!(f.ops.delete_file(1), Err(Error::HasCompanions));
+    f.ops.delete_file(1).unwrap();
+    assert!(!f.p("up/Foo_extras").exists());
+    f.ops.restore_file(1).unwrap();
     assert_eq!(view(&f), before);
     assert!(f.ops.journal.is_empty());
 }

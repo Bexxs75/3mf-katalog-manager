@@ -5,17 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-fn unique_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "archive_{name}_{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use crate::unique_test_dir as unique_dir;
 
 fn allow_all(_: &Path) -> bool {
     true

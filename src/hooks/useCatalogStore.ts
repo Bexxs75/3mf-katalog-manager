@@ -42,10 +42,11 @@ interface CatalogStoreOptions {
   /** Select the first model after loading. Off when the details panel opens only on demand,
    *  otherwise it would appear at every start without anyone having clicked a model. */
   preselectFirst?: boolean;
+  onTrashChange?: () => void;
   detailModelId?: string | null;
 }
 
-export function useCatalogStore({ preselectFirst = true, detailModelId = null }: CatalogStoreOptions = {}) {
+export function useCatalogStore({ preselectFirst = true, detailModelId = null, onTrashChange }: CatalogStoreOptions = {}) {
   const loadGeneration = useRef(0);
   const pendingFullLoads = useRef(new Map<string, number>());
   const [refreshGeneration, setRefreshGeneration] = useState(0);
@@ -355,8 +356,9 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
       refreshFolders();
       refreshTags();
       refreshTrash();
+      onTrashChange?.();
     },
-    [refreshFolders, refreshTags, refreshTrash],
+    [refreshFolders, refreshTags, refreshTrash, onTrashChange],
   );
 
   // For callers where delete_files may have silently skipped IDs:
@@ -369,9 +371,10 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
       refreshFolders();
       refreshTags();
       refreshTrash();
+      onTrashChange?.();
       return refreshed;
     },
-    [loadFiles, refreshFolders, refreshTags, refreshTrash],
+    [loadFiles, refreshFolders, refreshTags, refreshTrash, onTrashChange],
   );
 
   const restoreModel = useCallback(
@@ -382,8 +385,9 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
         refreshFiles();
         refreshFolders();
         refreshTags();
+        onTrashChange?.();
       }),
-    [refreshFiles, refreshFolders, refreshTags, refetchAfterPartialDelete],
+    [refreshFiles, refreshFolders, refreshTags, refetchAfterPartialDelete, onTrashChange],
   );
 
   const deleteModelPermanently = useCallback(

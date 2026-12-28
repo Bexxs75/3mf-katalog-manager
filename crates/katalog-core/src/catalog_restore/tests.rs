@@ -19,9 +19,14 @@ fn unique_test_dir(name: &str) -> PathBuf {
 }
 
 fn test_temp_dir() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.target/restore-tests");
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    thread_local! {
+        static ROOT: tempfile::TempDir = {
+            let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.target/restore-tests");
+            std::fs::create_dir_all(&base).unwrap();
+            tempfile::tempdir_in(base.canonicalize().unwrap()).unwrap()
+        };
+    }
+    ROOT.with(|dir| dir.path().to_owned())
 }
 
 fn validate_catalog_db_bytes(

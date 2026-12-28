@@ -50,6 +50,7 @@ xattr = "1"
 libc = "0.2"
 
 [dev-dependencies]
+tempfile = "3"
 # progress_handler counts SQLite work in tests (db/tag_fragments.rs)
 rusqlite = { version = "0.41.1", features = ["hooks"] }
 lzma-rust2 = { version = "0.21", default-features = false, features = ["std", "xz", "optimization", "encoder"] }

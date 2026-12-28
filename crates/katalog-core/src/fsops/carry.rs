@@ -121,13 +121,19 @@ pub(super) struct Probe {
 
 /// Where each side of a companion step lives: renames and moves stay in the
 /// catalog, the trash takes files from it, a restore brings them back.
-pub(super) fn step_access(op: Operation) -> (Access, Access) {
-    match op {
-        Operation::Trash | Operation::CompanionTrash => (Access::Source, Access::Trash),
-        Operation::Restore | Operation::CompanionRestore => (Access::Trash, Access::MoveTarget),
+fn step_access(i: &Intent) -> (Access<'_>, Access<'_>) {
+    let source = Access::companion(&i.before.path);
+    let target = Access::companion(target_model(i));
+    match i.operation {
+        Operation::Trash | Operation::CompanionTrash => (source, Access::Trash),
+        Operation::Restore | Operation::CompanionRestore => (Access::Trash, target),
         Operation::Unlink | Operation::CompanionPurge => (Access::Trash, Access::Trash),
-        _ => (Access::Source, Access::MoveTarget),
+        _ => (source, target),
     }
+}
+
+fn target_model(i: &Intent) -> &str {
+    &i.after.as_ref().unwrap_or(&i.before).path
 }
 
 /// The absolute source and target a step must have for this operation, so a
@@ -160,13 +166,18 @@ fn step_places(op: Operation, step: &CompanionStep) -> Result<(&str, Option<&str
 impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     /// Looks at a companion folder through the pinned handles. A protected place is
     /// reported as `Protected`; links, files and other devices as `Unsafe`.
-    pub(super) fn probe_dir(&self, path: &str, source: Option<Identity>) -> Result<Probe> {
+    pub(super) fn probe_dir(
+        &self,
+        model: &str,
+        path: &str,
+        source: Option<Identity>,
+    ) -> Result<Probe> {
         let unsafe_dir = Probe {
             state: DirState::Unsafe,
             identity: None,
             handle: None,
         };
-        let r = match self.context.resolve(path, Access::Directory) {
+        let r = match self.context.resolve(path, Access::extras(model)) {
             Ok(r) => r,
             Err(e @ (Error::Internal | Error::Protected)) => return Err(e),
             Err(_) => return Ok(unsafe_dir),
@@ -182,7 +193,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             Err(_) => return Ok(unsafe_dir),
             Ok(_) => (),
         }
-        let id = match self.context.directory_identity(&r) {
+        let id = match self.context.extras_identity(&r) {
             Ok(id) => id,
             Err(Error::Internal) => return Err(Error::Internal),
             Err(_) => return Ok(unsafe_dir),
@@ -205,6 +216,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     /// `None` when it is gone, and a count of the ones that cannot be trusted.
     pub(super) fn locate_present(
         &self,
+        model: &str,
         rows: &[&CompanionState],
         dir: &Probe,
         root_dev: u64,
@@ -214,7 +226,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         for row in rows {
             let mut found = None;
             if dir.state == DirState::Plain {
-                match self.context.resolve(&row.path, Access::Source) {
+                match self.context.resolve(&row.path, Access::companion(model)) {
                     Ok(r) => {
                         if Some(Identity::of(&r.parent)?) != dir.identity
                             || Path::new(&row.path).file_name().and_then(|n| n.to_str())
@@ -294,7 +306,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         let root_dev = self.context.roots[root].identity.dev;
         let old_str = old_dir.to_str().ok_or(Error::PathUnresolvable)?;
         let new_str = new_dir.to_str().ok_or(Error::PathUnresolvable)?;
-        let old = match self.probe_dir(old_str, None) {
+        let old = match self.probe_dir(&before.path, old_str, None) {
             Err(Error::Protected) => Probe {
                 state: DirState::Unsafe,
                 identity: None,
@@ -308,11 +320,17 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         let _ = super::tests::at_point("plan_files", 0);
 
         // Where each file is: present (identity known), gone from disk, or untrustworthy.
-        let present = self.locate_present(&travelling, &old, root_dev, &mut facts.unsafe_files)?;
+        let present = self.locate_present(
+            &before.path,
+            &travelling,
+            &old,
+            root_dev,
+            &mut facts.unsafe_files,
+        )?;
         let any_present = present.iter().any(Option::is_some);
         let new_state;
         {
-            let new = match self.probe_dir(new_str, old.identity) {
+            let new = match self.probe_dir(new_model_path, new_str, old.identity) {
                 // A protected destination is a place we never write companions to.
                 Err(Error::Protected) => return Err(Error::HasCompanions),
                 other => other?,
@@ -386,7 +404,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         if let Some(d) = i.extras_dir.clone() {
             let made = self
                 .context
-                .resolve_relative(root, &d.relative, Access::Directory)
+                .resolve_relative(root, &d.relative, Access::extras(target_model(i)))
                 .and_then(|r| {
                     r.parent.mkdir(&r.name, 0o755)?;
                     Ok(r)
@@ -396,7 +414,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 Err(e) => return Err(self.abort_carry(i, root, e)),
             };
             // A crash before the inode is recorded is ambiguous: recovery never removes an unknown inode.
-            let identity = match self.context.directory_identity(&r) {
+            let identity = match self.context.extras_identity(&r) {
                 Ok(id) => id,
                 Err(_) => return Err(self.journal.block(&i.op_id)),
             };
@@ -433,7 +451,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         if i.extras_dir.is_some() {
             self.make_extras(i, root)?;
         }
-        let (from, to) = step_access(i.operation);
+        let (from, to) = step_access(i);
         for (k, step) in i.companions.iter().enumerate() {
             let (Some(s), Some(t), Some(identity)) = (&step.source, &step.target, step.identity)
             else {
@@ -493,7 +511,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     /// removes the folder this operation created. A file is only moved when its
     /// identity matches the journal; anything else is left for manual review.
     pub(super) fn rollback_carry(&mut self, i: &Intent, root: usize) -> Result<()> {
-        let (from, to) = step_access(i.operation);
+        let (from, to) = step_access(i);
         for (step_index, step) in i.companions.iter().enumerate().rev() {
             let (Some(s), Some(t), Some(identity)) = (&step.source, &step.target, step.identity)
             else {
@@ -538,11 +556,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         };
         let Ok(r) = self
             .context
-            .resolve_relative(root, relative, Access::Directory)
+            .resolve_relative(root, relative, Access::extras(target_model(i)))
         else {
             return;
         };
-        if self.context.directory_identity(&r) == Ok(*identity) {
+        if self.context.extras_identity(&r) == Ok(*identity) {
             let _ = r.parent.rmdir(&r.name);
             let _ = r.parent.sync();
         }
@@ -563,10 +581,10 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             return;
         };
         let Some(old) = old.to_str() else { return };
-        let Ok(r) = self.context.resolve(old, Access::Directory) else {
+        let Ok(r) = self.context.resolve(old, Access::extras(&i.before.path)) else {
             return;
         };
-        if self.context.directory_identity(&r).is_ok() {
+        if self.context.extras_identity(&r).is_ok() {
             let _ = r.parent.rmdir(&r.name);
             let _ = r.parent.sync();
         }
@@ -604,7 +622,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             .get(root)
             .map(|r| r.native.as_str().to_owned());
         let unlink = matches!(i.operation, Operation::Unlink | Operation::CompanionPurge);
-        let (from, to) = step_access(i.operation);
+        let (from, to) = step_access(i);
         let (mut at_source, mut at_target, mut invalid) = (0usize, 0usize, false);
         let mut seen = std::collections::HashSet::new();
         for step in &i.companions {

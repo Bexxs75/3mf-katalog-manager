@@ -276,8 +276,7 @@ mod tests {
 
     #[test]
     fn parse_step_file_degrades_instead_of_panicking_on_a_non_step_file() {
-        let dir = std::env::temp_dir().join("mf_kat_step_api_muell");
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::unique_test_dir("mf_kat_step_api_muell");
         let path = dir.join("kein-step.stp");
         std::fs::write(&path, b"das ist keine STEP-Datei").expect("write");
 

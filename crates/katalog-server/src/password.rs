@@ -594,12 +594,7 @@ mod tests {
     use super::*;
     use std::io::Cursor;
     fn path() -> PathBuf {
-        let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).unwrap();
-        let dir =
-            std::env::temp_dir().join(format!("katalog-auth-{:x}", u128::from_ne_bytes(bytes)));
-        fs::create_dir(&dir).unwrap();
-        dir.join("auth.json")
+        crate::test_dirs::unique_test_dir("katalog-auth").join("auth.json")
     }
     const PASSWORD: &str = "Sicheres Testpasswort 42!";
     #[test]
@@ -705,7 +700,6 @@ mod tests {
         invalid.version = 2;
         fs::write(&p, serde_json::to_vec(&invalid).unwrap()).unwrap();
         assert!(read_auth(&p).is_err());
-        fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
     #[tokio::test]
     async fn short_supplied_password_requires_change_on_first_login() {
@@ -716,13 +710,11 @@ mod tests {
         assert!(verify_password(short.password_hash.clone(), "kurz".into())
             .await
             .unwrap());
-        fs::remove_dir_all(p.parent().unwrap()).unwrap();
         let p = path();
         let exactly_twelve = bootstrap(&p, Some("123456789012".into()), None)
             .await
             .unwrap();
         assert!(!exactly_twelve.must_change);
-        fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
     #[tokio::test]
     async fn a_supplied_password_makes_no_start_password_file_and_a_stale_one_is_replaced() {
@@ -744,7 +736,6 @@ mod tests {
         auth.must_change = false;
         write_auth(&p, &auth).unwrap();
         assert!(!initial_password_path(&p).exists());
-        fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
     #[tokio::test]
     async fn setup_fails_closed_when_the_start_password_file_cannot_be_written() {
@@ -755,7 +746,6 @@ mod tests {
         fs::create_dir(initial_password_path(&p)).unwrap();
         assert!(bootstrap(&p, None, None).await.is_err());
         assert!(!p.exists());
-        fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
     #[tokio::test]
     async fn bootstrap_file_random_and_set_password() {
@@ -817,7 +807,6 @@ mod tests {
         assert!(verify_password(changed.password_hash, PASSWORD.into())
             .await
             .unwrap());
-        fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
     #[tokio::test]
     async fn set_password_never_replaces_invalid_existing_file() {
@@ -829,7 +818,6 @@ mod tests {
                 .is_err()
         );
         assert_eq!(fs::read(&p).unwrap(), b"not an auth file");
-        fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
     #[cfg(unix)]
     #[test]

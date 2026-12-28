@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
+import { useCatalogStore } from './useCatalogStore';
 import { useCollections } from './useCollections';
 
 const language = vi.hoisted(() => ({ current: 'de' }));
@@ -10,6 +11,45 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 beforeEach(() => { vi.mocked(invoke).mockReset(); language.current = 'de'; });
 
 describe('useCollections', () => {
+  it('updates sidebar counts and open members after single delete, restore and partial bulk delete', async () => {
+    let ids = ['m1', 'm2'];
+    vi.mocked(invoke).mockImplementation(command => {
+      if (command === 'list_collections') return Promise.resolve([{ id: 'c', name: 'C', modelCount: ids.length }]);
+      if (command === 'list_collection_files') return Promise.resolve(ids.map(id => ({ id })));
+      if (command === 'delete_file') ids = ['m2'];
+      if (command === 'restore_file') ids = ['m1', 'm2'];
+      return Promise.resolve([]);
+    });
+    const { result } = renderHook(() => {
+      const collections = useCollections();
+      const store = useCatalogStore({ onTrashChange: collections.refreshMembership });
+      return { collections, store };
+    });
+    act(() => result.current.collections.setActiveCollection('c'));
+    const check = () => waitFor(() => {
+      expect(result.current.collections.collections[0]?.modelCount).toBe(ids.length);
+      expect(result.current.collections.collectionModels.map(m => m.id)).toEqual(ids);
+    });
+    await check();
+    await act(async () => { await result.current.store.deleteModel('m1'); });
+    await check();
+    await act(async () => { await result.current.store.restoreModel('m1'); });
+    await check();
+    ids = ['m1'];
+    await act(async () => { await result.current.store.refetchAfterPartialDelete(['m1', 'm2']); });
+    await check();
+  });
+
+  it('ignores a stale count arriving after a newer deletion refresh', async () => {
+    let finish!: (records: unknown[]) => void;
+    vi.mocked(invoke).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue([{ id: 'c', name: 'C', modelCount: 0 }]);
+    const { result } = renderHook(() => useCollections());
+    await act(async () => { result.current.refreshMembership(); });
+    await act(async () => { finish([{ id: 'c', name: 'C', modelCount: 1 }]); });
+    expect(result.current.collections[0].modelCount).toBe(0);
+  });
+
   it('loads collections on mount', async () => {
     vi.mocked(invoke).mockResolvedValue([{ id: 'c1', name: 'A', modelCount: 2 }]);
     const { result } = renderHook(() => useCollections());

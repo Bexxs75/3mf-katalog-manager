@@ -2631,6 +2631,7 @@ dependencies = [
  "sevenz-rust2",
  "sha2 0.10.9",
  "tar",
+ "tempfile",
  "unicode-normalization",
  "unrar",
  "xattr",
@@ -2659,6 +2660,7 @@ dependencies = [
  "sevenz-rust2",
  "sha2 0.10.9",
  "subtle",
+ "tempfile",
  "tokio",
  "tower",
  "tower-http",
@@ -2897,6 +2899,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tempfile",
  "unicode-normalization",
  "zip 9.0.5",
 ]
@@ -2911,6 +2914,7 @@ dependencies = [
  "splitter-plan",
  "splitter-protocol",
  "splitter-session",
+ "tempfile",
 ]
 
 [[package]]

@@ -41,3 +41,7 @@ mod folder_missing;
 mod restore_journal;
 
 mod catalog_start;
+
+#[cfg(test)]
+#[path = "../../katalog-core/src/test_dirs.rs"]
+mod test_dirs;

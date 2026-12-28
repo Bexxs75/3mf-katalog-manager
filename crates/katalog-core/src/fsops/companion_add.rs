@@ -392,7 +392,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             return Err(Error::CompanionLimit);
         }
         // A folder that is a link, a file, or on another device is never written to.
-        let probe = self.probe_dir(&extras_str, None)?;
+        let probe = self.probe_dir(&model.path, &extras_str, None)?;
         if !matches!(probe.state, DirState::Absent | DirState::Plain) {
             return Err(Error::CompanionsConflict);
         }
@@ -590,14 +590,14 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         let folder_rel = temporary.parent().ok_or(Halt::Early(Error::Internal))?;
         let folder = self
             .context
-            .resolve_relative(root, folder_rel.as_str(), Access::Directory)
+            .resolve_relative(root, folder_rel.as_str(), Access::extras(&i.before.path))
             .map_err(early)?;
-        if Some(self.context.directory_identity(&folder).map_err(early)?) != expected_dir {
+        if Some(self.context.extras_identity(&folder).map_err(early)?) != expected_dir {
             return Err(Halt::Early(Error::CompanionsConflict));
         }
         let temp = self
             .context
-            .resolve_relative(root, &add.temporary, Access::MoveTarget)
+            .resolve_relative(root, &add.temporary, Access::companion(&i.before.path))
             .map_err(early)?;
         let mut file = temp
             .parent
@@ -639,10 +639,12 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         // The upload may have run for a long time: the folder must still be the one it began in.
         let temporary = RelPath::parse(&add.temporary).map_err(|_| Halt::Fail(Error::Internal))?;
         let folder_rel = temporary.parent().ok_or(Halt::Fail(Error::Internal))?;
-        let folder = self
-            .context
-            .resolve_relative(root, folder_rel.as_str(), Access::Directory)?;
-        if Some(self.context.directory_identity(&folder)?) != p.folder_identity {
+        let folder = self.context.resolve_relative(
+            root,
+            folder_rel.as_str(),
+            Access::extras(&i.before.path),
+        )?;
+        if Some(self.context.extras_identity(&folder)?) != p.folder_identity {
             return Err(Error::CompanionsConflict.into());
         }
         self.note_add(i, |a| a.identity = Some(identity))
@@ -652,12 +654,14 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             return Err(Halt::Crash(self.journal.simulate_crash()));
         }
         p.temp.parent.sync()?;
-        let temp = self
-            .context
-            .resolve_relative(root, &add.temporary, Access::MoveTarget)?;
-        let target = self
-            .context
-            .resolve_relative(root, &add.target, Access::MoveTarget)?;
+        let temp = self.context.resolve_relative(
+            root,
+            &add.temporary,
+            Access::companion(&i.before.path),
+        )?;
+        let target =
+            self.context
+                .resolve_relative(root, &add.target, Access::companion(&i.before.path))?;
         // Without replacing: a name taken meanwhile (the desktop) ends in a conflict.
         super::operations::rename_checked(&temp, &target, identity)?;
         #[cfg(test)]
@@ -715,11 +719,12 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     }
 
     /// What sits under the entry's temporary name.
-    fn temp_seen(&self, root: usize, add: &CompanionAdd) -> Result<TempSeen> {
-        let r = match self
-            .context
-            .resolve_relative(root, &add.temporary, Access::MoveTarget)
-        {
+    fn temp_seen(&self, i: &Intent, root: usize, add: &CompanionAdd) -> Result<TempSeen> {
+        let r = match self.context.resolve_relative(
+            root,
+            &add.temporary,
+            Access::companion(&i.before.path),
+        ) {
             Ok(r) => r,
             // A recorded inode means the file existed in a folder that is no longer there.
             Err(Error::NotFound) if add.temp_inode.is_some() => return Ok(TempSeen::Unreachable),
@@ -750,15 +755,16 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
     }
 
-    fn target_seen(&self, root: usize, add: &CompanionAdd) -> Result<TargetSeen> {
+    fn target_seen(&self, i: &Intent, root: usize, add: &CompanionAdd) -> Result<TargetSeen> {
         let Some(identity) = add.identity else {
             return Ok(TargetSeen::Gone);
         };
         Ok(
-            match self
-                .context
-                .resolve_relative(root, &add.target, Access::MoveTarget)
-            {
+            match self.context.resolve_relative(
+                root,
+                &add.target,
+                Access::companion(&i.before.path),
+            ) {
                 Ok(r) => match observe(&r, identity)? {
                     Observed::Absent => TargetSeen::Gone,
                     Observed::Matches => TargetSeen::Mine,
@@ -816,11 +822,13 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             self.remove_created_extras(i, root);
             return Ok(());
         }
-        match self.target_seen(root, add)? {
+        match self.target_seen(i, root, add)? {
             TargetSeen::Mine => {
-                let r = self
-                    .context
-                    .resolve_relative(root, &add.target, Access::MoveTarget)?;
+                let r = self.context.resolve_relative(
+                    root,
+                    &add.target,
+                    Access::companion(&i.before.path),
+                )?;
                 if Some(FileIdentity::read(&r)?) != add.identity {
                     return Err(Error::Changed);
                 }
@@ -830,12 +838,14 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             TargetSeen::Unreachable => return Err(Error::Changed),
             TargetSeen::Gone | TargetSeen::Foreign => (),
         }
-        match self.temp_seen(root, add)? {
+        match self.temp_seen(i, root, add)? {
             TempSeen::Gone => (),
             TempSeen::Mine | TempSeen::UnrecordedEmpty => {
-                let r = self
-                    .context
-                    .resolve_relative(root, &add.temporary, Access::MoveTarget)?;
+                let r = self.context.resolve_relative(
+                    root,
+                    &add.temporary,
+                    Access::companion(&i.before.path),
+                )?;
                 r.parent.unlink(&r.name)?;
                 r.parent.sync()?;
             }
@@ -896,8 +906,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         })?;
         let facts = CompanionAddFacts {
             row_exists,
-            temp: self.temp_seen(root, add)?,
-            target: self.target_seen(root, add)?,
+            temp: self.temp_seen(i, root, add)?,
+            target: self.target_seen(i, root, add)?,
         };
         match companion_add_decision(facts) {
             CompanionAddDecision::Committed => self.finish_add(i),

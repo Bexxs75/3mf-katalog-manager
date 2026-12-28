@@ -147,11 +147,8 @@ fn session() -> Vec<Value> {
 
 #[test]
 fn an_mcp_session_reaches_the_app_side_over_the_real_channel() {
-    let root = std::env::temp_dir().join(format!(
-        "mcp-e2e-{}",
-        splitter_session::random_token().unwrap()
-    ));
-    let bridge_dir = root.join("mcp");
+    let root = tempfile::tempdir().unwrap();
+    let bridge_dir = root.path().join("mcp");
     let engine = std::env::var_os("MFK_SPLITTER_ENGINE").map(PathBuf::from);
     let model = std::env::var_os("MCP_E2E_MODEL").map(PathBuf::from);
     let (engine, model) = match (engine, model) {
@@ -226,16 +223,12 @@ fn an_mcp_session_reaches_the_app_side_over_the_real_channel() {
         .as_str()
         .unwrap()
         .contains("not_running"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn a_chain_of_two_steps_reaches_the_app() {
-    let root = std::env::temp_dir().join(format!(
-        "mcp-e2e-chain-{}",
-        splitter_session::random_token().unwrap()
-    ));
-    let bridge_dir = root.join("mcp");
+    let root = tempfile::tempdir().unwrap();
+    let bridge_dir = root.path().join("mcp");
     let gate = AccessGate::default();
     let harness = Arc::new(Harness {
         chains: Default::default(),
@@ -299,5 +292,4 @@ fn a_chain_of_two_steps_reaches_the_app() {
     let bad = answers[3]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(bad.contains("bad_arguments"));
     bridge.stop();
-    let _ = std::fs::remove_dir_all(&root);
 }

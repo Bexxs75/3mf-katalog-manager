@@ -181,11 +181,13 @@ fn what_cannot_be_trusted_is_refused_and_leaves_everything_as_it_was() {
 }
 
 #[test]
-fn a_model_in_a_protected_place_and_a_row_in_a_foreign_folder_are_refused() {
+fn upload_companions_can_be_trashed_and_restored_but_foreign_rows_are_refused() {
     let mut f = Fx::with_protected(&[("up", Protection::Upload)]);
     f.model(1, "up/Up.3mf");
     let row = f.companion(1, "up/Up_extras/a.png");
-    assert_eq!(f.ops.trash_companion(row), Err(Error::Protected));
+    f.ops.trash_companion(row).unwrap();
+    assert!(!f.p("up/Up_extras/a.png").exists());
+    f.ops.restore_companion(row).unwrap();
     assert!(f.p("up/Up_extras/a.png").is_file() && f.ops.journal.is_empty());
     // A row that claims another model's folder.
     let mut g = standard();

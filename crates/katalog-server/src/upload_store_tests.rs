@@ -926,6 +926,12 @@ fn age(path: &Path, seconds: u64) {
 fn leftover_staging_folders_are_removed_at_startup_but_nothing_else() {
     let f = Fixture::new();
     let uploads = f.root.join("uploads");
+    // Even names resembling leftovers belong to the companion folder.
+    let extras = uploads.join(format!("{}_extras", staging_name()));
+    std::fs::create_dir(&extras).unwrap();
+    let companion = extras.join(".upload-0123456789abcdef0123456789abcdef.part");
+    std::fs::write(&companion, b"keep").unwrap();
+    age(&companion, 7200);
     // A crash in the middle of unpacking: real folder, pattern name, nested content.
     let stale = uploads.join(staging_name());
     std::fs::create_dir_all(stale.join("a/b")).unwrap();
@@ -946,6 +952,7 @@ fn leftover_staging_folders_are_removed_at_startup_but_nothing_else() {
     let link = uploads.join(staging_name());
     std::os::unix::fs::symlink(&target, &link).unwrap();
     let _store = Fixture::open(&f.root, &HashSet::new());
+    assert_eq!(std::fs::read(companion).unwrap(), b"keep");
     assert!(!stale.exists());
     assert!(!fresh.exists());
     assert!(short.exists() && file.exists());

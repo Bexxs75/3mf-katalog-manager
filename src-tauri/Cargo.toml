@@ -72,6 +72,7 @@ gethostname = "1"
 drag = "2.1.1"
 
 [dev-dependencies]
+tempfile = "3"
 katalog-core = { path = "../crates/katalog-core", default-features = false, features = ["test-support"] }
 # Exercise command boundaries without a native window or global environment changes.
 tauri = { version = "2", features = ["test"] }

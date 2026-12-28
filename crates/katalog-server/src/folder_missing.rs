@@ -88,11 +88,9 @@ mod tests {
         }
     }
     fn tmp(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("folder-missing-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        crate::test_dirs::unique_test_dir(&format!("folder-missing-{name}"))
+            .canonicalize()
+            .unwrap()
     }
 
     #[test]
@@ -107,7 +105,6 @@ mod tests {
             folders.iter().map(|f| f.missing).collect::<Vec<_>>(),
             vec![false, true]
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -120,7 +117,6 @@ mod tests {
         annotate(&mut folders, std::slice::from_ref(&root));
         RUNNING.store(false, Ordering::Release);
         assert!(!folders[0].missing);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

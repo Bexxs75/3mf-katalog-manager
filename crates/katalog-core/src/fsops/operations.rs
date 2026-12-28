@@ -545,8 +545,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     }
     /// Fails with `Changed` unless nothing is at `path` any more. Only `NotFound` counts as
     /// missing; a file, link, special file or any other resolution error stops the caller.
-    pub(super) fn ensure_source_missing(&self, path: &str) -> Result<()> {
-        match self.context.resolve(path, Access::Source) {
+    pub(super) fn ensure_source_missing(&self, path: &str, access: Access) -> Result<()> {
+        match self.context.resolve(path, access) {
             Err(Error::NotFound) => Ok(()),
             Err(e) => Err(e),
             Ok(r) => match FileIdentity::read(&r) {
@@ -576,7 +576,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         };
         #[cfg(test)]
         super::tests::at_point("remove_missing_before_db_only", 0);
-        self.ensure_source_missing(&before.path)?;
+        self.ensure_source_missing(&before.path, Access::Source)?;
         self.db_only(before, after, carry)
     }
     pub(super) fn trash_source(&self, s: &FileState) -> Result<Resolved> {

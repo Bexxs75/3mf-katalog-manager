@@ -459,9 +459,59 @@ fn a_model_that_is_gone_trashed_unknown_or_in_a_protected_place_is_refused() {
     );
     assert!(!f.p("Foo_extras").exists());
     let mut g = Fx::with_protected(&[("up", Protection::Upload)]);
-    g.model(1, "up/Up.3mf");
+    g.model(1, "up/nested/Up.3mf");
     assert_eq!(up(&mut g, 1, "a.png", &png(1)), Err(Error::Protected));
-    assert!(!g.p("up/Up_extras").exists() && g.ops.journal.is_empty());
+    assert!(!g.p("up/nested/Up_extras").exists() && g.ops.journal.is_empty());
+}
+
+#[test]
+fn upload_companions_are_scoped_to_the_models_folder_even_during_recovery() {
+    for upload in ["up", ""] {
+        let mut f = Fx::with_protected(&[(upload, Protection::Upload)]);
+        let prefix = if upload.is_empty() { "" } else { "up/" };
+        let model = format!("{prefix}Up.3mf");
+        f.model(1, &model);
+        let dir = format!("{prefix}Up_extras");
+        up(&mut f, 1, "a.png", &png(1)).unwrap();
+        run_at("after_rename", PointAction::Crash);
+        assert!(up(&mut f, 1, "b.png", &png(2)).is_err());
+        assert!(f.reopen_and_recover().manual.is_empty());
+        assert_eq!(fs::read(f.p(&dir).join("a.png")).unwrap(), png(1));
+        assert!(!f.p(&dir).join("b.png").exists());
+        let model_path = f.mpath(1);
+        for bad in [
+            "Other_extras/a.png",
+            "Up_extras/sub/a.png",
+            "Up_extras/../a.png",
+            ".archive-staging-0123456789abcdef0123456789abcdef/a.png",
+        ] {
+            assert!(f
+                .ops
+                .context
+                .resolve_relative(0, &format!("{prefix}{bad}"), Access::companion(&model_path))
+                .is_err());
+        }
+        assert!(f
+            .ops
+            .context
+            .resolve_relative(0, &format!("{dir}/a.png"), Access::Source)
+            .is_err());
+    }
+}
+
+#[test]
+fn upload_companions_cannot_follow_links_or_enter_staging() {
+    let mut f = Fx::with_protected(&[("up", Protection::Upload)]);
+    f.model(1, "up/Up.3mf");
+    symlink(f.dir.join("journal"), f.p("up/Up_extras")).unwrap();
+    assert!(up(&mut f, 1, "a.png", &png(1)).is_err());
+    assert!(!f.dir.join("journal/a.png").exists());
+    f.model(
+        2,
+        "up/.archive-staging-0123456789abcdef0123456789abcdef/Up.3mf",
+    );
+    assert_eq!(up(&mut f, 2, "a.png", &png(1)), Err(Error::Protected));
+    assert!(f.ops.journal.is_empty());
 }
 
 #[test]

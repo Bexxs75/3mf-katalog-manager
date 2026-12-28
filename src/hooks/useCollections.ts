@@ -26,7 +26,13 @@ export function useCollections() {
   const collectionModels = members.id === activeCollection ? members.models : [];
   const collectionLoading = activeCollection !== null && members.id !== activeCollection;
 
-  const refreshCollections = useCallback(() => collectionsApi.listCollections().then(setCollections), []);
+  // A multi-selection can finish several individual deletes before the first count reload returns.
+  const countsRequest = useRef(0);
+  const refreshCollections = useCallback(async () => {
+    const ticket = ++countsRequest.current;
+    const records = await collectionsApi.listCollections();
+    if (ticket === countsRequest.current) setCollections(records);
+  }, []);
 
   const refreshCollectionModels = useCallback(
     async (collectionId: string) => {
@@ -44,6 +50,12 @@ export function useCollections() {
     },
     [],
   );
+
+  const refreshMembership = useCallback(() => {
+    const active = activeRef.current;
+    void Promise.all([refreshCollections(), active && refreshCollectionModels(active)])
+      .catch(error => console.error('[collections] refresh failed:', error));
+  }, [refreshCollections, refreshCollectionModels]);
 
   useEffect(() => {
     refreshCollections();
@@ -155,6 +167,7 @@ export function useCollections() {
     collectionLoading,
     refreshCollections,
     refreshCollectionModels,
+    refreshMembership,
     reorderCollection,
     createCollection,
     renameCollection,

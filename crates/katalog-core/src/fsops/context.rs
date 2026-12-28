@@ -25,13 +25,37 @@ pub enum Protection {
     Forbidden,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Access {
+pub enum Access<'a> {
     Source,
     MoveTarget,
     RenameTarget,
     RestoreTarget,
     Trash,
     Directory,
+    Companion(CompanionPath<'a>),
+}
+
+// Only file operations holding a catalog model or its journal snapshot can
+// request this access. Never infer permission from an "_extras" suffix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompanionPath<'a> {
+    model: &'a str,
+    directory: bool,
+}
+
+impl<'a> Access<'a> {
+    pub(super) fn extras(model: &'a str) -> Self {
+        Self::Companion(CompanionPath {
+            model,
+            directory: true,
+        })
+    }
+    pub(super) fn companion(model: &'a str) -> Self {
+        Self::Companion(CompanionPath {
+            model,
+            directory: false,
+        })
+    }
 }
 pub struct Root {
     pub path: PathBuf,
@@ -264,15 +288,44 @@ impl FsContext {
         let r = self.roots.get(root).ok_or(Error::PathUnresolvable)?;
         let parts: Vec<_> = relative.split('/').collect();
         let mut parent = r.handle.try_clone()?;
+        let directory = matches!(
+            access,
+            Access::Directory
+                | Access::Companion(CompanionPath {
+                    directory: true,
+                    ..
+                })
+        );
+        let companion_depth = match access {
+            Access::Companion(c) => {
+                let extras = crate::companions::extras_dir_for(Path::new(c.model))
+                    .ok_or(Error::PathUnresolvable)?;
+                let path = r.path.join(relative);
+                let folder = if c.directory {
+                    Some(path.as_path())
+                } else {
+                    path.parent()
+                };
+                if folder != Some(extras.as_path()) {
+                    return Err(Error::Protected);
+                }
+                Some(if c.directory { 1 } else { 2 })
+            }
+            _ => None,
+        };
         let mut in_upload = self
             .protected
             .iter()
             .any(|p| p.kind == Protection::Upload && p.identity == r.identity);
-        if in_upload && matches!(access, Access::MoveTarget | Access::Directory) {
+        let upload_allowed = |remaining| match companion_depth {
+            Some(depth) => remaining == depth,
+            None => !matches!(access, Access::MoveTarget | Access::Directory),
+        };
+        if in_upload && !upload_allowed(parts.len()) {
             return Err(Error::Protected);
         }
-        for part in &parts[..parts.len() - 1] {
-            if in_upload && access != Access::Trash {
+        for (index, part) in parts[..parts.len() - 1].iter().enumerate() {
+            if in_upload && access != Access::Trash && companion_depth.is_none() {
                 return Err(Error::Protected);
             }
             parent = parent.open_dir(part)?;
@@ -291,7 +344,7 @@ impl FsContext {
                     match p.kind {
                         Protection::Forbidden => return Err(Error::Protected),
                         Protection::Upload => {
-                            if matches!(access, Access::MoveTarget | Access::Directory) {
+                            if in_upload || !upload_allowed(parts.len() - index - 1) {
                                 return Err(Error::Protected);
                             }
                             in_upload = true;
@@ -316,9 +369,10 @@ impl FsContext {
             let id = Identity { dev, ino };
             if self.roots.iter().any(|r| r.identity == id)
                 || id == Identity::of(&r.trash)?
-                || self.protected.iter().any(|p| {
-                    p.identity == id || (access == Access::Directory && p.ancestors.contains(&id))
-                })
+                || self
+                    .protected
+                    .iter()
+                    .any(|p| p.identity == id || (directory && p.ancestors.contains(&id)))
             {
                 return Err(Error::Protected);
             }
@@ -627,9 +681,18 @@ impl FsContext {
         dir: &Directory,
         cycle: Option<Identity>,
     ) -> Result<()> {
+        self.check_chain(root, dir, cycle, None)
+    }
+    fn check_chain(
+        &self,
+        root: usize,
+        dir: &Directory,
+        cycle: Option<Identity>,
+        extras_parent: Option<Identity>,
+    ) -> Result<()> {
         let r = &self.roots[root];
         let mut current = dir.try_clone()?;
-        for _ in 0..1024 {
+        for depth in 0..1024 {
             let id = Identity::of(&current)?;
             if cycle == Some(id) {
                 return Err(Error::Cycle);
@@ -638,10 +701,13 @@ impl FsContext {
                 return Err(Error::CrossDevice);
             }
             if id == Identity::of(&r.trash)?
-                || self
-                    .protected
-                    .iter()
-                    .any(|p| p.identity == id && p.kind != Protection::CatalogBase)
+                || self.protected.iter().any(|p| {
+                    p.identity == id
+                        && p.kind != Protection::CatalogBase
+                        && !(p.kind == Protection::Upload
+                            && depth == 1
+                            && extras_parent == Some(id))
+                })
             {
                 return Err(Error::Protected);
             }
@@ -657,9 +723,15 @@ impl FsContext {
         Err(Error::PathUnresolvable)
     }
     pub(super) fn directory_identity(&self, r: &Resolved) -> Result<Identity> {
+        self.checked_identity(r, None)
+    }
+    pub(super) fn extras_identity(&self, r: &Resolved) -> Result<Identity> {
+        self.checked_identity(r, Some(Identity::of(&r.parent)?))
+    }
+    fn checked_identity(&self, r: &Resolved, extras_parent: Option<Identity>) -> Result<Identity> {
         let dir = r.parent.open_dir(&r.name)?;
         let id = Identity::of(&dir)?;
-        self.directory_chain(r.root, &dir, None)?;
+        self.check_chain(r.root, &dir, None, extras_parent)?;
         if r.parent.entry_identity(&r.name)? != (id.dev, id.ino) {
             return Err(Error::Changed);
         }

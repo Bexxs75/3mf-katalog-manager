@@ -109,7 +109,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         let (root, _) = self.context.locate(&before.path)?;
         let root_dev = self.context.roots[root].identity.dev;
         let old_str = old_dir.to_str().ok_or(Error::PathUnresolvable)?;
-        let old = match self.probe_dir(old_str, None) {
+        let old = match self.probe_dir(&before.path, old_str, None) {
             Err(Error::Protected) => Probe {
                 state: DirState::Unsafe,
                 identity: None,
@@ -118,7 +118,13 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             other => other?,
         };
         facts.old_dir = old.state;
-        let present = self.locate_present(&travelling, &old, root_dev, &mut facts.unsafe_files)?;
+        let present = self.locate_present(
+            &before.path,
+            &travelling,
+            &old,
+            root_dev,
+            &mut facts.unsafe_files,
+        )?;
         companion_block(facts).into_result()?;
         let mut steps = Vec::new();
         for (row, found) in travelling.iter().zip(&present) {
@@ -224,8 +230,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 ..CarryPlan::default()
             });
         }
-        let new = match self.probe_dir(new_str, None) {
-            // The upload area is never written to.
+        let new = match self.probe_dir(&before.path, new_str, None) {
             Err(Error::Protected) => return Err(Error::HasCompanions),
             other => other?,
         };

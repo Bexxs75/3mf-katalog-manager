@@ -509,13 +509,14 @@ fn a_symlinked_or_hardlinked_companion_stays_blocked() {
 }
 
 #[test]
-fn the_upload_area_keeps_companions_blocked() {
+fn renaming_an_uploaded_model_carries_only_its_companions() {
     let mut f = Fx::with_protected(&[("up", Protection::Upload)]);
     f.model(1, "up/Foo.3mf");
     f.companion(1, "up/Foo_extras/pic.png");
-    let before = f.snapshot();
-    assert_eq!(f.ops.rename_file(1, "Bar"), Err(Error::HasCompanions));
-    assert_eq!(f.snapshot(), before);
+    f.ops.rename_file(1, "Bar").unwrap();
+    assert!(f.p("up/Bar_extras/pic.png").is_file());
+    assert!(!f.p("up/Foo_extras").exists());
+    f.assert_rows_match_disk();
 }
 
 // ---- Rennen zwischen Pruefung und Commit ----

@@ -80,11 +80,15 @@ it('refreshes catalog, folders, tags, trash, collections and printers after a co
   for (const command of ['list_file_summaries','list_all_file_tags','list_folders','list_tag_counts','list_trash','list_collections','list_printers']) expect(commands).toContain(command);
 });
 it('offers undo after a confirmed trash action and restores exactly that model, one request per model', async () => {
-  await start(); await click(modelItem());
+  await start();
+  await click(screen.getByRole('button', { name: 'Web collection' }));
+  await click(modelItem());
+  commands = [];
   // The detail panel's own action row (rename, move, trash), not the selection bar.
   await click(within(screen.getAllByRole('button', { name: de.renameLabel })[0].parentElement!).getByRole('button', { name: de.webFileTrashLabel }));
   await click(within(screen.getByRole('dialog')).getByRole('button', { name: de.webFileTrashLabel }));
   expect(attempted).toHaveBeenCalledWith('delete_files', { fileIds: ['1'] });
+  expect(commands).toEqual(expect.arrayContaining(['list_collections', 'list_collection_files']));
   expect(await screen.findByText('1 Modell in den Papierkorb gelegt.')).toBeVisible();
   commands = [];
   await click(screen.getByRole('button', { name: de.undoButton }));
@@ -92,5 +96,5 @@ it('offers undo after a confirmed trash action and restores exactly that model, 
   expect(commands.filter(command => command === 'restore_file')).toHaveLength(1);
   expect(await screen.findByText('1 Modell aus dem Papierkorb zurückgeholt.')).toBeVisible();
   // The views reload after the restore, as after any file action.
-  for (const command of ['list_file_summaries', 'list_trash']) expect(commands).toContain(command);
+  for (const command of ['list_file_summaries', 'list_trash', 'list_collections', 'list_collection_files']) expect(commands).toContain(command);
 });
