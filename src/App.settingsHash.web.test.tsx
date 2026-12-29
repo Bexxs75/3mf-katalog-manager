@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => vi.stubEnv('VITE_TARGET', 'web'));
+import { authenticationFailed, login } from './lib/webSession';
 import App from './App';
 import { de } from './i18n/de';
 import { RuntimeEnvironmentProvider } from './hooks/useRuntimeEnvironment';
@@ -19,12 +20,14 @@ beforeEach(() => {
   localStorage.setItem('3mf-katalog-base-dir', '/old');
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const command = url.split('/').slice(-1)[0];
-    const value = command === 'list_file_summaries' ? [makeModelFileSummary({ id: 'a', name: 'Alpha.stl' })]
+    const value = command === 'login' ? { authenticated: true, writable: true, fileOps: true, csrfToken: 'csrf' }
+      : command === 'scan_catalog_issues' ? { orphaned: [], duplicateGroups: [] }
+      : command === 'list_file_summaries' ? [makeModelFileSummary({ id: 'a', name: 'Alpha.stl' })]
       : command === 'get_app_version' ? '0.1.0' : ['has_step_preview', 'is_preview_build'].includes(command) ? false : [];
     return Response.json(value);
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
+afterEach(() => { cleanup(); authenticationFailed(401); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
 
 const start = () => act(async () => { render(<RuntimeEnvironmentProvider><LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics></RuntimeEnvironmentProvider>); });
 const page = () => screen.queryByRole('region', { name: de.settingsTitle });
@@ -34,6 +37,21 @@ const openByGear = () => fireEvent.click(screen.getByRole('button', { name: de.s
 const settle = (ms = 30) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
 
 describe('the settings page in the browser', () => {
+  it.each([
+    ['controls', de.keyboardTipsTitle],
+    ['version', de.whatsNew],
+    ['check', de.catalogCleanupScanButton],
+  ])('leaves settings when opening a dialog from %s', async (section, label) => {
+    await login('test');
+    await start();
+    openByGear();
+    fireEvent.click(item(section));
+    fireEvent.click(within(page()!).getByRole('button', { name: label }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    await waitFor(() => expect(page()).toBeNull());
+    await waitFor(() => expect(window.location.hash).toBe(''));
+  });
+
   it('opens as a page (not a dialog) and puts the section into the address', async () => {
     await start();
     expect(page()).toBeNull();

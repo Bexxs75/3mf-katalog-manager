@@ -374,7 +374,8 @@ function PrinterPhotoControls({ printer, state }: { printer: Printer; state: Pri
   };
   return <div className="mt-2 flex flex-col items-start gap-1.5">
     <div className="flex flex-wrap gap-2">
-      <input ref={input} id={inputId} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true"
+      {/* Let WebKit pass through the original format for signature validation instead of converting GIF to PNG. */}
+      <input ref={input} id={inputId} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void choose(file); }} />
       <button type="button" className={pmButton} disabled={!canEdit || busy} aria-describedby={`${inputId}-hint`} onClick={() => input.current?.click()}>{t(printer.image ? 'pmImageChange' : 'pmImageChoose')}</button>
       {printer.image && <button type="button" className={`${pmButton} !border-transparent hover:bg-[var(--panel-2)]`} disabled={!canEdit || busy} onClick={() => setRemoving(true)}>{t('pmImageRemove')}</button>}

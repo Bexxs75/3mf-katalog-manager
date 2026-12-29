@@ -264,11 +264,7 @@ pub fn run() {
             tauri_plugin_window_state::Builder::default()
                 // The other windows keep their size in the catalog settings, not in this file.
                 .with_denylist(&[settings_window::SETTINGS_LABEL, model_picker_window::PICKER_LABEL])
-                .with_state_flags(
-                    tauri_plugin_window_state::StateFlags::SIZE
-                        | tauri_plugin_window_state::StateFlags::MAXIMIZED
-                        | tauri_plugin_window_state::StateFlags::FULLSCREEN,
-                )
+                .with_state_flags(startup::AUTO_STATE)
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -389,6 +385,9 @@ pub fn run() {
         // the following IPC call `import_dropped` is therefore always processed after it.
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    startup::save_main_window_state(window.app_handle().clone());
+                }
                 let container = window.state::<commands::RuntimeEnvironment>().container;
                 if let Some(behavior) = window.try_state::<tray::CloseBehavior>() {
                     if behavior.decide(container, window.label()) == tray::CloseDecision::Hide {
@@ -421,6 +420,7 @@ pub fn run() {
             commands::set_ui_setting,
             commands::migrate_ui_settings,
             startup::frontend_ready,
+            startup::save_main_window_state,
             settings_window::open_settings_window,
             settings_window::settings_window_ready,
             settings_window::set_settings_window_title,

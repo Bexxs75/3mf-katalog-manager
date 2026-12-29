@@ -267,6 +267,8 @@ export default function App() {
   // In the browser the address (#einstellungen/<section>) decides whether the settings are open.
   const [settingsOpen, setSettingsOpen] = useState(() => web && parseSettingsHash(window.location.hash).open);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  // Keep scan failures visible in settings until a results dialog actually opens.
+  useEffect(() => { if (cleanup.cleanupDialogOpen) closeSettings(); }, [cleanup.cleanupDialogOpen, closeSettings]);
   // The last section used stays for the session; a request names the section the settings should show.
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(() => (web ? parseSettingsHash(window.location.hash).section : null));
   // The section the address itself named when the settings opened (a bookmark, a typed address): on a narrow screen that
@@ -822,7 +824,7 @@ export default function App() {
   // The overview beside the content needs room, so the desktop panel always lies over the main area.
   const renderSettingsPanel = () => (
     <SettingsPanel
-      onOpenWhatsNew={whatsNew.reopen}
+      onOpenWhatsNew={() => { closeSettings(); whatsNew.reopen(); }}
       onCheckSourceFolders={() => void sourceCheck.check()}
       onSourceFoldersImported={reloadAfterSourceImport}
       overlay
@@ -836,7 +838,7 @@ export default function App() {
       onSectionChange={setSettingsSection}
       singleKeyShortcuts={singleKeyShortcuts}
       onSingleKeyShortcutsChange={setSingleKeyShortcuts}
-      onOpenTips={() => setTipsOpen(true)}
+      onOpenTips={() => { closeSettings(); setTipsOpen(true); }}
       themeSetting={setting}
       onThemeChange={setTheme}
       detailPanel={defaultDetailPanel}

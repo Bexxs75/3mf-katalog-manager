@@ -225,9 +225,12 @@ export function useBulkSelection({
     [models, selectedForBulk],
   );
 
-  // Changes whenever other models would lose their tags, even if their number stays.
+  // Invalidate the question on any selection change or a change to which models have tags.
   const taggedSelectedKey = useMemo(
-    () => models.filter(m => selectedForBulk.has(m.id) && m.tags.length > 0).map(m => m.id).sort().join('\n'),
+    () => JSON.stringify([
+      [...selectedForBulk].sort(),
+      models.filter(m => selectedForBulk.has(m.id) && m.tags.length > 0).map(m => m.id).sort(),
+    ]),
     [models, selectedForBulk],
   );
 

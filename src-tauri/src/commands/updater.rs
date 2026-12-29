@@ -395,6 +395,16 @@ pub fn install_app_update<R: tauri::Runtime>(
     );
     log::info!(target: "update", "Katalog gesichert: {}", path.display());
     log::info!(target: "update", "Installation von {} gestartet", update.version);
+    // Windows can exit inside install(). Use the UI thread so the plugin does
+    // not hold its cache lock while waiting for window events on that thread.
+    let handle = app.clone();
+    let (done, saved) = std::sync::mpsc::channel();
+    if app.run_on_main_thread(move || {
+        crate::startup::save_main_window_state(handle);
+        let _ = done.send(());
+    }).is_ok() {
+        let _ = saved.recv_timeout(Duration::from_secs(2));
+    }
     update
         .install(bytes)
         .map_err(|e| format!("Installation fehlgeschlagen: {e}"))?;

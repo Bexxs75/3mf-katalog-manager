@@ -355,7 +355,10 @@ function attachLifecycle() {
       const destroy = () => { void win.destroy().catch(cause => console.error('Could not close main window', cause)); };
       if (isMacPlatform()) {
         void installMacQuit(() => {
-          const quit = () => { void flushBeforeClose().then(destroy); };
+          // Cmd+Q destroys directly, bypassing the native CloseRequested snapshot.
+          const quit = () => {
+            void Promise.all([flushBeforeClose(), withDeadline(invoke('save_main_window_state')).catch(failed)]).then(destroy);
+          };
           if (!deferSplitterClose(quit)) quit();
         }).catch(cause => console.warn('Could not install macOS Quit handler', cause));
       }

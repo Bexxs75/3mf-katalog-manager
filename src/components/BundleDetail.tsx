@@ -121,7 +121,7 @@ export function BundleBar({ bundle, members, currentId, onOpenMember, onOpenInSl
                       <button type="button" {...(current ? { 'aria-current': 'true' as const, 'data-bundle-current': '' } : {})}
                         title={displayName(member.model.name)}
                         {...selection.keyboard(member.model.id)}
-                        className="border-0 bg-transparent p-0 text-left text-[var(--accent)] font-semibold cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
+                        className="border-0 bg-transparent p-0 text-left text-[var(--accent)] font-semibold cursor-pointer hover:underline focus:outline focus:outline-2 focus:outline-[var(--accent)]">
                         {described.grouped ? name(fact) : `${index + 1}. ${name(fact)}`}
                       </button>
                     </span>

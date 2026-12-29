@@ -1,3 +1,7 @@
+; Tauri includes custom language files after defining MAINBINARYNAME and adding
+; the NSIS plugin directory. The GUI callback applies to all languages.
+!insertmacro DefineCatalogCheck
+
 LangString addOrReinstall ${LANG_GERMAN} "Komponenten hinzufügen/neu installieren"
 LangString alreadyInstalled ${LANG_GERMAN} "Bereits installiert"
 LangString alreadyInstalledLong ${LANG_GERMAN} "${PRODUCTNAME} ${VERSION} ist bereits installiert. Wählen Sie den gewünschten Vorgang aus und klicken Sie auf Weiter, um fortzufahren."

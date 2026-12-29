@@ -12,7 +12,7 @@ import { useBundleSelection } from './BundleSelection';
 import { Icon } from './Icon';
 
 const HEADING = 'm-0 text-caption font-semibold uppercase tracking-[0.07em] text-[var(--ink-3)]';
-const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]';
+const FOCUS = 'focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-[var(--accent)]';
 
 interface Props {
   bundle: Bundle;

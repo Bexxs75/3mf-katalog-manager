@@ -599,6 +599,9 @@ it.each(['create', 'insert'])('retries macOS Settings after %s fails, updates it
     expect(destroy).not.toHaveBeenCalled();
     guard.mock.calls[0][0]();
     await vi.waitFor(() => expect(destroy).toHaveBeenCalledOnce());
+    expect(backend.invoke).toHaveBeenCalledWith('save_main_window_state', undefined);
+    const save = backend.invoke.mock.calls.findIndex(([command]) => command === 'save_main_window_state');
+    expect(backend.invoke.mock.invocationCallOrder[save]).toBeLessThan(destroy.mock.invocationCallOrder[0]);
   } finally {
     warning.mockRestore();
     detach();

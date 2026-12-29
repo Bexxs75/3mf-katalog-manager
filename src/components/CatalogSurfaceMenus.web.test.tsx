@@ -41,7 +41,7 @@ it('offers upload, folder creation and tag deletion only with the respective cap
   fireEvent.click(screen.getByRole('menuitem', {name: de.emptyMenuImport})); expect(onImport).toHaveBeenCalledOnce();
   open(); fireEvent.click(screen.getByRole('menuitem', {name: de.emptyMenuNewFolder}));
   const input = screen.getByPlaceholderText(de.newFolderPlaceholder); expect(input).toHaveFocus();
-  fireEvent.change(input, {target: {value: 'New'}}); fireEvent.keyDown(input, {key: 'Enter'});
+  fireEvent.change(input, {target: {value: 'New'}}); fireEvent.keyDown(input, {key: 'Enter'}); fireEvent.keyUp(input, {key: 'Enter'});
   expect(onCreateFolder).toHaveBeenCalledWith('a', 'New');
   fireEvent.click(screen.getByRole('button', {name: de.tagsHeading}));
   fireEvent.contextMenu(screen.getByTitle('#custom')); expect(screen.getByRole('menuitem', {name: de.tagMenuDelete})).toBeVisible();

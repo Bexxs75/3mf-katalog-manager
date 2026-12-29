@@ -1,6 +1,31 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::window::Color;
 use tauri::{Manager, Theme, WebviewWindow};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+
+// GTK can clear maximization when a window is unmapped. Keep the last visible
+// value in the plugin cache rather than sampling it again on a hidden Exit.
+// create_window and show_once already restore it from the same file.
+pub(crate) const AUTO_STATE: StateFlags = StateFlags::SIZE.union(StateFlags::FULLSCREEN);
+
+fn snapshot_flags(visible: bool) -> StateFlags {
+    if visible {
+        AUTO_STATE | StateFlags::MAXIMIZED
+    } else {
+        StateFlags::empty()
+    }
+}
+
+#[tauri::command]
+pub fn save_main_window_state<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    let Some(main) = app.get_webview_window("main") else { return };
+    let flags = snapshot_flags(main.is_visible().unwrap_or(false));
+    if !flags.is_empty() {
+        if let Err(error) = app.save_window_state(flags) {
+            log::warn!(target: "startup", "saving window state failed: {error}");
+        }
+    }
+}
 
 #[derive(Default)]
 struct StartupShown(AtomicBool);
@@ -199,6 +224,28 @@ mod tests {
         assert_eq!(background("slate", None), slate);
         assert_eq!(background("invalid", Some(Theme::Dark)), dark);
         assert_eq!(background("", None), light);
+    }
+
+    #[test]
+    fn only_a_visible_snapshot_updates_maximization() {
+        let visible = snapshot_flags(true);
+        assert!(visible.contains(StateFlags::SIZE | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN));
+        assert!(snapshot_flags(false).is_empty());
+        assert!(!AUTO_STATE.contains(StateFlags::MAXIMIZED));
+    }
+
+    // These native calls hide the window or terminate the process. Check their
+    // ordering without actually exiting the test runner or installing an update.
+    #[test]
+    fn snapshot_precedes_hide_tray_quit_and_update_install() {
+        for (source, start, end) in [
+            (include_str!("lib.rs"), "WindowEvent::CloseRequested", "window.hide()"),
+            (include_str!("tray.rs"), "MENU_QUIT =>", "app.exit(0)"),
+            (include_str!("commands/updater.rs"), "pub fn install_app_update", ".install(bytes)"),
+        ] {
+            let path = source.split_once(start).unwrap().1.split_once(end).unwrap().0;
+            assert!(path.contains("save_main_window_state("), "missing snapshot before {end}");
+        }
     }
 
     #[test]

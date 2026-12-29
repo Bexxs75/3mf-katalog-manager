@@ -329,6 +329,15 @@ it('shows what was removed when a removal fails halfway, and keeps the failed mo
   expect(result.current.tagRemoveFailures).toEqual([]);
 });
 
+it('invalidates the tag confirmation even when only an untagged model leaves the selection', () => {
+  const { result } = setup([makeModelFile({ id: 'm1', tags: ['a'] }), makeModelFile({ id: 'm2', tags: [] })]);
+  act(() => result.current.selectAllVisible(['m1', 'm2']));
+  const first = result.current.taggedSelectedKey;
+  act(() => result.current.selectAllVisible(['m1']));
+  expect(result.current.taggedSelectedCount).toBe(1);
+  expect(result.current.taggedSelectedKey).not.toBe(first);
+});
+
 it('gives other tagged models another key, although their number stays', () => {
   const { result } = setup([makeModelFile({ id: 'm1', tags: ['a'] }), makeModelFile({ id: 'm2', tags: ['a'] })]);
   act(() => result.current.selectAllVisible(['m1']));

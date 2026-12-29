@@ -258,6 +258,7 @@ describe('BundlePanel member menu', () => {
     const [a, b, c] = within(screen.getByRole('list', { name: de.bundleMembers })).getAllByRole('button');
     fireEvent.click(a, { ctrlKey: true });
     expect(a).toHaveFocus();
+    expect(a).toHaveClass('focus:outline', 'focus:outline-2', 'focus:outline-[var(--accent)]');
     fireEvent.click(b, { ctrlKey: true });
     expect(b).toHaveFocus();
     expect(onOpenMember).not.toHaveBeenCalled();

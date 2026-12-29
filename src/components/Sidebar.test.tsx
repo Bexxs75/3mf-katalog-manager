@@ -344,7 +344,9 @@ it.each([
   expect(screen.queryByRole('alert')).toBeNull();
   expect(input).not.toHaveAttribute('aria-describedby');
   expect(input).not.toHaveAttribute('aria-invalid', 'true');
-  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+  expect(baseProps.onCreateFolder).not.toHaveBeenCalled();
+  fireEvent.keyUp(input, { key: 'Enter' });
   expect(baseProps.onCreateFolder).toHaveBeenCalledExactlyOnceWith('a', 'Projekt 2026');
 });
 
@@ -356,7 +358,9 @@ it('trims a trailing space instead of treating it as an invalid folder name', ()
   fireEvent.change(input, { target: { value: 'Neu ' } });
   expectLiteralInput(input);
   expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+  expect(baseProps.onCreateFolder).not.toHaveBeenCalled();
+  fireEvent.keyUp(input, { key: 'Enter' });
   expect(baseProps.onCreateFolder).toHaveBeenCalledExactlyOnceWith('a', 'Neu');
 });
 
@@ -367,7 +371,9 @@ it.each(['', '   '])('cancels an empty folder draft %j without a hint', (name) =
   const input = screen.getByPlaceholderText('Ordnername');
   fireEvent.change(input, { target: { value: name } });
   expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+  expect(baseProps.onCreateFolder).not.toHaveBeenCalled();
+  fireEvent.keyUp(input, { key: 'Enter' });
   expect(screen.queryByPlaceholderText('Ordnername')).toBeNull();
   expect(baseProps.onCreateFolder).not.toHaveBeenCalled();
 });

@@ -678,6 +678,16 @@ describe('printer photo', () => {
     expect(screen.getByRole('button', { name: 'Foto wählen…' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Bild entfernen' })).toBeNull();
   });
+  it('lets WebKit pass GIF through unchanged and explains why it cannot be saved', async () => {
+    const real = await vi.importActual<typeof import('../lib/printerImage')>('../lib/printerImage');
+    vi.mocked(preparePrinterImage).mockImplementationOnce(real.preparePrinterImage);
+    setup(); await screen.findByTitle('1 · PLA · Rot');
+    const input = document.querySelector('input[type="file"]')!;
+    expect(input).toHaveAttribute('accept', 'image/*');
+    fireEvent.change(input, { target: { files: [new File(['GIF89a'], 'photo.gif', { type: 'image/gif' })] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nur PNG-, JPG- oder WebP-Bilder');
+    expect(invoke).not.toHaveBeenCalledWith('set_printer_image', expect.anything());
+  });
   it('stores the shrunken photo of the chosen file and shows it in the list and the header', async () => {
     setup(); await screen.findByTitle('1 · PLA · Rot');
     fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [photo] } });
