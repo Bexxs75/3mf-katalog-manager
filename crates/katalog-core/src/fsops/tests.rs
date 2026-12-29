@@ -890,7 +890,7 @@ fn unreadable_owned_trash_is_not_misclassified_as_foreign() {
         f.ops.delete_file(1).unwrap();
         let trash = f.ops.state(1).unwrap().trash_path.unwrap();
         crate::upload_fs::FSOPS_READ_ERROR.with(|h| h.set(Some(errno)));
-        assert_eq!(f.ops.restore_file(1), Err(expected.clone()));
+        assert_eq!(f.ops.restore_file(1), Err(expected));
         crate::upload_fs::FSOPS_READ_ERROR.with(|h| h.set(Some(errno)));
         assert_eq!(f.ops.delete_file_permanently(1), Err(expected));
         assert!(f.ops.state(1).is_ok());

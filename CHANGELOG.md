@@ -7,6 +7,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), versio
 
 Versioned retroactively on 2026-09-12: the project ran entirely under the scaffold version number `0.1.0` until then, without marked milestones. The following version boundaries were drawn afterward based on development days and natural feature completions (each at a documentation commit); none of them was actually tagged or released live at the time.
 
+## [Unreleased]
+
+- Disconnected or full network shares are now named as the cause, and your files and entries stay where they are.
+- Deleting entries whose whole folder cannot be reached now asks before removing them from the catalog; no file is touched.
+- Saving, backups and disk checks on slow drives are no longer reported as failed after a time limit.
+- Empty source folders are pointed out instead of being treated as errors; file names of up to 255 bytes can be deleted and copied.
+- Model splitter: connector preview and placing now agree, also on hollow parts and rims.
+- Model splitter: invalid numbers are shown instead of silently changed, and the split button no longer moves while you click it.
+- Web version: uploading to an upload folder on a network share (SMB) now works.
+- Web version: attachments removed after a backup come back when you restore it.
+- The window keeps its maximised or resized state after quitting and after an update.
+- Windows installer: a running older version is detected before it is removed.
+
 ## [0.21.1] - 2026-12-29
 
 - Collection counts and the open collection now update after deleting or restoring models on the desktop.
@@ -1182,6 +1195,19 @@ Alle nennenswerten Änderungen an diesem Projekt werden hier dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
+
+## [Unveröffentlicht]
+
+- Getrennte oder volle Netzwerkfreigaben werden jetzt als Ursache genannt, Dateien und Einträge bleiben erhalten.
+- Ist der ganze Ordner eines Eintrags nicht erreichbar, fragt das Löschen jetzt nach, bevor der Eintrag aus dem Katalog entfernt wird; Dateien werden nicht angefasst.
+- Speichern, Sicherung und Abgleich auf langsamen Laufwerken gelten nicht mehr nach einer Zeitgrenze als gescheitert.
+- Auf leere Quellordner wird hingewiesen, statt sie als Fehler zu behandeln; Dateinamen bis 255 Byte lassen sich löschen und kopieren.
+- Modell-Splitter: Vorschau und Setzen der Verbinder stimmen jetzt überein, auch bei Hohlteilen und Rändern.
+- Modell-Splitter: Ungültige Zahlen werden angezeigt statt still geändert, und der Teilen-Knopf springt beim Klicken nicht mehr weg.
+- Web-Version: Das Hochladen in einen Upload-Ordner auf einer Netzwerkfreigabe (SMB) funktioniert jetzt.
+- Web-Version: Nach einer Sicherung entfernte Anhänge kommen beim Einspielen zurück.
+- Das Fenster behält nach dem Beenden und nach einem Update seine maximierte oder geänderte Größe.
+- Windows-Installation: Eine laufende ältere Version wird erkannt, bevor sie entfernt wird.
 
 ## [0.21.1] - 2026-12-29
 

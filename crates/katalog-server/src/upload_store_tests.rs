@@ -1316,7 +1316,7 @@ fn cifs_publication_uses_one_name_and_keeps_identity_for_archives_and_uploads() 
     );
     std::fs::remove_file(alias).unwrap();
     let archive = archive_upload(&f);
-    f.store.begin_import(&[archive.id.clone()], "job").unwrap();
+    f.store.begin_import(std::slice::from_ref(&archive.id), "job").unwrap();
     let staged = stage(&f, &[("m.stl", b"solid m")]);
     let children = f
         .store
@@ -1359,7 +1359,7 @@ fn interrupted_cifs_publication_only_removes_its_own_files() {
     let mut f = Fixture::new();
     Arc::get_mut(&mut f.store).unwrap().cifs = true;
     let archive = archive_upload(&f);
-    f.store.begin_import(&[archive.id.clone()], "job").unwrap();
+    f.store.begin_import(std::slice::from_ref(&archive.id), "job").unwrap();
     let staged = stage(&f, &[("a.stl", b"solid a"), ("b.stl", b"solid b")]);
     f.store.crash_after_link.store(true, Ordering::SeqCst);
     assert!(f
@@ -1400,7 +1400,7 @@ fn a_file_appearing_during_a_cifs_publication_is_never_replaced() {
     assert_eq!(entry.name, "test (2).3mf");
     assert_eq!(std::fs::read(uploads.join("test.3mf")).unwrap(), b"foreign");
     let archive = archive_upload(&f);
-    f.store.begin_import(&[archive.id.clone()], "job").unwrap();
+    f.store.begin_import(std::slice::from_ref(&archive.id), "job").unwrap();
     let staged = stage(&f, &[("m.stl", b"solid m")]);
     let children = f
         .store

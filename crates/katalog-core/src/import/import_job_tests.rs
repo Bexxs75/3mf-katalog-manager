@@ -1500,7 +1500,7 @@ fn in_place_folder_import_discards_an_unlinked_model_and_its_duplicate_link() {
         .unwrap();
     service.next().unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    finish_models(&service, &job, &mut conn, &[fixture.0.clone()]);
+    finish_models(&service, &job, &mut conn, std::slice::from_ref(&fixture.0));
     let result = job.result().unwrap();
     assert_partition(&result, 2);
     assert_eq!(result.groups.skipped[0].reason, "sourceMissing");
