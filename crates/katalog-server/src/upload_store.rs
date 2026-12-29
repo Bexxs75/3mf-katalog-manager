@@ -72,6 +72,11 @@ pub struct Entry {
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
 struct Journal {
+    // CIFS publication drops the temporary name before the final journal write.
+    // Retain the expected identity until that write replaces this intent,
+    // including archive batches.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    publishing: BTreeMap<String, (u64, u64)>,
     entries: BTreeMap<String, Entry>,
     jobs: BTreeMap<String, Value>,
     #[serde(default)]
@@ -128,6 +133,7 @@ struct Inner {
     extracting_models: u64,
 }
 pub struct UploadStore {
+    cifs: bool,
     dir: Directory,
     db_dir: Directory,
     journal_dir: Directory,
@@ -142,6 +148,10 @@ pub struct UploadStore {
     pub sync_hook: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     #[cfg(test)]
     pub persist_count: std::sync::atomic::AtomicUsize,
+    /// Runs right before (false) and right after (true) a CIFS publication links the name.
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    pub publish_hook: Mutex<Option<Box<dyn Fn(bool, &str) + Send + Sync>>>,
     /// Simulates the process dying after the models were linked and before the journal write.
     #[cfg(test)]
     pub crash_after_link: AtomicBool,
@@ -288,6 +298,7 @@ impl UploadStore {
             Err(e) => return Err(e.into()),
         };
         let store = Arc::new(Self {
+            cifs: dir.is_cifs()?,
             dir,
             db_dir,
             journal_dir,
@@ -299,6 +310,8 @@ impl UploadStore {
             restart_required: AtomicBool::new(false),
             #[cfg(test)]
             sync_hook: Mutex::new(None),
+            #[cfg(test)]
+            publish_hook: Mutex::new(None),
             #[cfg(test)]
             persist_count: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
@@ -338,8 +351,17 @@ impl UploadStore {
         let mut inner = self.lock()?;
         let mut journal = inner.journal.clone();
         let (dir, journal_dir, path) = (&self.dir, &self.journal_dir, &self.path);
-        // First: files hard-linked out of a staging folder have two names until it is
-        // gone, and the check below insists on a single one.
+        // Roll back unfinished publications before requiring single-link files. A crash
+        // between link and unlink leaves two names, so only the identity counts here.
+        for (name, (dev, ino)) in std::mem::take(&mut journal.publishing) {
+            if !catalogued.contains_key(&path.join(&name))
+                && !journal.entries.values().any(|e| e.name == name)
+                && dir.entry_identity(&name).ok() == Some((dev, ino))
+            {
+                dir.unlink(&name)?;
+                dir.sync()?;
+            }
+        }
         self.remove_stale_staging(&journal)?;
         journal.entries.retain(|_, e| {
             if dir.checked(&e.name, e.dev, e.ino).is_err() {
@@ -598,12 +620,14 @@ impl UploadStore {
         let id = random_id()?;
         let temporary = format!(".upload-{id}.part");
         let file = self.dir.create(&temporary)?;
+        let created = file.metadata()?;
         inner.active += 1;
         inner.reserved += length;
         inner.active_bytes += length;
         Ok(PendingUpload {
             store: Arc::clone(self),
-            file,
+            file: Some(file),
+            owned: (created.dev(), created.ino()),
             temporary,
             id,
             name,
@@ -719,12 +743,115 @@ impl UploadStore {
             models: model_count,
         })
     }
-    /// Turns the models unpacked into a staging folder into ordinary uploads and
-    /// marks the archive as handled, in ONE journal write: a crash leaves either the
-    /// untouched archive (retry possible) or the finished state, never a mixture.
-    /// The files are hard-linked out of staging, so no data is copied and every
-    /// name the journal knows already exists when it is written. The staging names
-    /// disappear when the caller removes the staging folder afterwards.
+    /// Local file systems still hold both names here, CIFS only the final one.
+    fn verify_published(&self, name: &str, owned: (u64, u64)) -> Result<(), StoreError> {
+        let changed = || StoreError::new(409, "upload_changed");
+        if self.cifs {
+            return match self.dir.checked_synced(name, owned.0, owned.1) {
+                Ok(_) => Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(changed()),
+                Err(e) => Err(e.into()),
+            };
+        }
+        let linked = self.dir.read(name)?.metadata()?;
+        if (linked.dev(), linked.ino()) != owned || linked.nlink() != 2 {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
+    /// Gives an owned file its final name; false if that name is taken. Always a hard
+    /// link: the server itself refuses an existing target, whereas the CIFS client
+    /// sends even RENAME_NOREPLACE as a replacing rename.
+    ///
+    /// On CIFS the caller must have closed every descriptor of the file: a leased one
+    /// makes opening the second name fail, and an open one delays the unlink. The
+    /// temporary name goes at once, so the journalled intent is what recovery uses.
+    fn publish(
+        &self,
+        journal: &Journal,
+        published: &BTreeMap<String, (u64, u64)>,
+        source: &Directory,
+        temporary: &str,
+        name: &str,
+        owned: (u64, u64),
+    ) -> Result<bool, StoreError> {
+        if !self.cifs {
+            return match self.dir.link_from(source, temporary, name) {
+                Ok(()) => Ok(true),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+                Err(e) => Err(e.into()),
+            };
+        }
+        let changed = || StoreError::new(409, "upload_changed");
+        if source.entry_identity(temporary)? != owned {
+            return Err(changed());
+        }
+        // Spares the journal writes for names that are visibly taken.
+        match self.dir.entry_identity(name) {
+            Ok(_) => return Ok(false),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        let mut intent = journal.clone();
+        intent.publishing = published.clone();
+        intent.publishing.insert(name.into(), owned);
+        self.persist(&intent)?;
+        #[cfg(test)]
+        self.publish_step(false, name);
+        let result = match self.dir.link_from(source, temporary, name) {
+            Ok(()) => (|| {
+                #[cfg(test)]
+                self.publish_step(true, name);
+                if source.entry_identity(temporary)? != owned {
+                    return Err(changed());
+                }
+                source.unlink(temporary)?;
+                Ok(true)
+            })(),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e) => Err(e.into()),
+        };
+        if !matches!(result, Ok(true)) && self.unpublish(name, owned) {
+            intent.publishing.remove(name);
+            self.persist(&intent)?;
+        }
+        result
+    }
+
+    /// Removes a published name if it is still ours. True once it certainly is not.
+    fn unpublish(&self, name: &str, owned: (u64, u64)) -> bool {
+        match self.dir.entry_identity(name) {
+            Ok(found) if found == owned => self.dir.unlink(name).is_ok(),
+            Ok(_) => true,
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        }
+    }
+
+    /// Takes published names back after a failure. The intents may only go once the
+    /// names are gone, and must go then: the inode number can be reused by a new file.
+    fn roll_back(&self, journal: &Journal, published: BTreeMap<String, (u64, u64)>) {
+        let left: BTreeMap<_, _> = published
+            .into_iter()
+            .filter(|(name, owned)| !self.unpublish(name, *owned))
+            .collect();
+        let _ = self.dir.sync();
+        if self.cifs {
+            let mut next = journal.clone();
+            next.publishing = left;
+            let _ = self.persist(&next);
+        }
+    }
+
+    #[cfg(test)]
+    fn publish_step(&self, linked: bool, name: &str) {
+        if let Some(hook) = self.publish_hook.lock().unwrap().as_ref() {
+            hook(linked, name);
+        }
+    }
+
+    /// One final journal update marks the archive handled and all children
+    /// importable. Until then local hard links or CIFS intents allow rollback.
     pub fn adopt_extracted(
         &self,
         parent_id: &str,
@@ -742,7 +869,7 @@ impl UploadStore {
         if parent.state != UploadState::Importing || parent.job_id.as_deref() != Some(job_id) {
             return Err(StoreError::new(409, "upload_state"));
         }
-        let mut linked: Vec<String> = Vec::new();
+        let mut linked = BTreeMap::new();
         let mut entries: Vec<Entry> = Vec::new();
         let result = (|| {
             let mut taken: HashSet<String> = HashSet::new();
@@ -754,6 +881,10 @@ impl UploadStore {
                     return Err(StoreError::new(409, "upload_changed"));
                 }
                 source.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+                let owned = (meta.dev(), meta.ino());
+                if self.cifs {
+                    drop(source);
+                }
                 let (stem, ext) = model
                     .name
                     .rsplit_once('.')
@@ -777,28 +908,22 @@ impl UploadStore {
                     {
                         continue;
                     }
-                    match self.dir.link_from(&source_dir, &model.file, &name) {
-                        Ok(()) => {
-                            final_name = Some(name);
-                            break;
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                        Err(e) => return Err(e.into()),
+                    if self.publish(
+                        &inner.journal,
+                        &linked,
+                        &source_dir,
+                        &model.file,
+                        &name,
+                        owned,
+                    )? {
+                        final_name = Some(name);
+                        break;
                     }
                 }
                 let name = final_name.ok_or(StoreError::new(409, "name_conflict"))?;
                 taken.insert(name.to_lowercase());
-                linked.push(name.clone());
-                // Two names now (staging and upload folder). The staging name is only
-                // removed AFTER the journal knows the upload name: a crash in between
-                // must leave the staged file recognisable (see `remove_stale_staging`).
-                let linked_meta = self.dir.read(&name)?.metadata()?;
-                if linked_meta.dev() != meta.dev()
-                    || linked_meta.ino() != meta.ino()
-                    || linked_meta.nlink() != 2
-                {
-                    return Err(StoreError::new(409, "upload_changed"));
-                }
+                linked.insert(name.clone(), owned);
+                self.verify_published(&name, owned)?;
                 entries.push(Entry {
                     id: random_id()?,
                     name,
@@ -837,10 +962,7 @@ impl UploadStore {
                 if self.crash_after_link.load(Ordering::SeqCst) {
                     return Err(e);
                 }
-                for name in &linked {
-                    let _ = self.dir.unlink(name);
-                }
-                let _ = self.dir.sync();
+                self.roll_back(&inner.journal, linked);
                 Err(e)
             }
         }
@@ -1270,7 +1392,9 @@ fn text_like(head: &[u8]) -> bool {
 }
 pub struct PendingUpload {
     store: Arc<UploadStore>,
-    file: File,
+    /// Closed early only by a CIFS publication, see `UploadStore::publish`.
+    file: Option<File>,
+    owned: (u64, u64),
     temporary: String,
     id: String,
     name: String,
@@ -1281,16 +1405,17 @@ pub struct PendingUpload {
     released: bool,
 }
 impl PendingUpload {
-    // The still-open temporary descriptor is the ownership authority. Never clean
-    // up a name that now resolves to somebody else's inode (including Drop paths).
+    // Never clean up a name that now resolves to somebody else's inode (including
+    // Drop paths). While the descriptor is open, that inode number cannot be reused.
     fn unlink_owned(&self, name: &str) -> Result<(), StoreError> {
-        let owned = self.file.metadata()?;
-        let current = self.store.dir.read(name)?.metadata()?;
-        if owned.dev() != current.dev() || owned.ino() != current.ino() {
+        if self.store.dir.entry_identity(name)? != self.owned {
             return Err(StoreError::new(409, "upload_changed"));
         }
         self.store.dir.unlink(name)?;
         Ok(())
+    }
+    fn file(&self) -> Result<&File, StoreError> {
+        self.file.as_ref().ok_or(StoreError::new(500, "upload_io"))
     }
     pub fn write(&mut self, chunk: &[u8]) -> Result<(), StoreError> {
         if chunk.len() as u64 > self.length - self.written {
@@ -1303,7 +1428,7 @@ impl PendingUpload {
             let count = remaining
                 .len()
                 .min((self.next_check - self.written) as usize);
-            self.file.write_all(&remaining[..count])?;
+            self.file()?.write_all(&remaining[..count])?;
             self.written += count as u64;
             self.store.lock()?.reserved -= count as u64;
             remaining = &remaining[count..];
@@ -1325,9 +1450,9 @@ impl PendingUpload {
         if let Some(hook) = self.store.sync_hook.lock().unwrap().as_ref() {
             hook();
         }
-        self.file
-            .set_permissions(std::fs::Permissions::from_mode(0o644))?;
-        self.file.sync_all()?;
+        let file = self.file()?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+        file.sync_all()?;
         Ok(())
     }
     #[cfg(test)]
@@ -1338,11 +1463,14 @@ impl PendingUpload {
     pub fn register(mut self, occupied: &HashSet<PathBuf>) -> Result<Entry, StoreError> {
         let mut inner = self.store.lock()?;
         self.store.space(&inner, 0)?;
-        let owned = self.file.metadata()?;
+        let owned = self.owned;
         self.store
             .dir
-            .checked(&self.temporary, owned.dev(), owned.ino())
+            .checked(&self.temporary, owned.0, owned.1)
             .map_err(|_| StoreError::new(409, "upload_changed"))?;
+        if self.store.cifs {
+            self.file = None;
+        }
         let (stem, ext) = self
             .name
             .rsplit_once('.')
@@ -1364,31 +1492,31 @@ impl PendingUpload {
             {
                 continue;
             }
-            match self.store.dir.link(&self.temporary, &name) {
-                Ok(()) => {
-                    final_name = Some(name);
-                    break;
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e.into()),
+            if self.store.publish(
+                &inner.journal,
+                &BTreeMap::new(),
+                &self.store.dir,
+                &self.temporary,
+                &name,
+                owned,
+            )? {
+                final_name = Some(name);
+                break;
             }
         }
         let name = final_name.ok_or(StoreError::new(409, "name_conflict"))?;
         let result = (|| {
-            let opened = self.file.metadata()?;
-            let linked = self.store.dir.read(&name)?.metadata()?;
-            if opened.dev() != linked.dev() || opened.ino() != linked.ino() || linked.nlink() != 2 {
-                return Err(StoreError::new(409, "upload_changed"));
+            self.store.verify_published(&name, owned)?;
+            if !self.store.cifs {
+                self.unlink_owned(&self.temporary)?;
             }
-            self.unlink_owned(&self.temporary)?;
             self.store.dir.sync()?;
-            let m = self.file.metadata()?;
             let e = Entry {
                 id: self.id.clone(),
                 name: name.clone(),
                 size: self.length,
-                dev: m.dev(),
-                ino: m.ino(),
+                dev: owned.0,
+                ino: owned.1,
                 time: now(),
                 state: UploadState::Uploaded,
                 job_id: None,
@@ -1402,8 +1530,8 @@ impl PendingUpload {
             Ok(e)
         })();
         if result.is_err() {
-            let _ = self.unlink_owned(&name);
-            let _ = self.store.dir.sync();
+            self.store
+                .roll_back(&inner.journal, BTreeMap::from([(name, owned)]));
         }
         inner.active -= 1;
         inner.reserved -= self.length - self.written;

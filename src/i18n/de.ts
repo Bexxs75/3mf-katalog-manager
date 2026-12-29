@@ -2361,6 +2361,7 @@ export const de: Translations = {
   sfiBarLabel: "Kopierfortschritt",
   sfiStop: "Import abbrechen",
   sfiStopping: "Wird abgebrochen …",
+  sfiNoFiles: "Keine unterstützten Dateien gefunden. Ist das Laufwerk oder die Freigabe verbunden?",
   sfiDoneTitle: "Fertig.",
   sfiDoneCopied: {"one": "{count} Datei kopiert.", "other": "{count} Dateien kopiert."},
   sfiScanSkipped: "Beim Durchsuchen übersprungen: {count}",

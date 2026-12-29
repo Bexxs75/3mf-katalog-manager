@@ -28,6 +28,28 @@ pub const READ: &[&str] = &[
     "get_source_check_on_start",
 ];
 
+pub(crate) fn source_error_code(e: &io::Error) -> ErrorCode {
+    match e.raw_os_error() {
+        _ if e.kind() == io::ErrorKind::NotFound => ErrorCode::SourceFolderMoved,
+        Some(
+            libc::ENOTCONN
+            | libc::EHOSTDOWN
+            | libc::EHOSTUNREACH
+            | libc::ETIMEDOUT
+            | libc::EIO
+            | libc::ESTALE,
+        ) => ErrorCode::SourceFolderDisconnected,
+        _ if matches!(
+            e.kind(),
+            io::ErrorKind::TimedOut | io::ErrorKind::NotConnected | io::ErrorKind::HostUnreachable
+        ) =>
+        {
+            ErrorCode::SourceFolderDisconnected
+        }
+        _ => ErrorCode::SourceFolderUnreadable,
+    }
+}
+
 fn denied() -> ImportError {
     ImportError::coded(ErrorCode::SourceRootNotAllowed)
 }
@@ -91,8 +113,17 @@ impl SourceAdapter<'_> {
     }
     pub(super) fn import_selection(&self, idx: usize, rel: &str) -> ImportResult<sources::Walked> {
         let path = self.requested(idx, rel)?;
-        self.directory(&path).map_err(|_| denied())?;
+        self.directory(&path).map_err(|e| {
+            let mut error = ImportError::coded(source_error_code(&e));
+            error.params = vec![self.label(&path)];
+            error
+        })?;
         let walked = sources::walk_source_folder(self, &path, MAX_SCAN_DEPTH, MAX_SCAN_ENTRIES);
+        if walked.unreachable {
+            let mut error = ImportError::coded(ErrorCode::SourceFolderUnreadable);
+            error.params = vec![self.label(&path)];
+            return Err(error);
+        }
         if walked.truncated {
             return Err(ImportError::coded(ErrorCode::SourceImportLimit));
         }
@@ -401,6 +432,58 @@ fn folder_value(fs: &SourceAdapter<'_>, mut folder: sources::SourceFolderDto) ->
     value["rel"] = json!(location.map(|(_, rel)| rel));
     value
 }
+// Opening a disconnected mount can block in the kernel beyond the HTTP
+// deadline. Probe concurrently, with at most one outstanding probe per root.
+// The workers own no catalog handles and never retain a request permit.
+fn available_roots(
+    roots: &[PathBuf],
+    wait: std::time::Duration,
+    probe: impl Fn(&Path) -> bool + Clone + Send + 'static,
+) -> Vec<PathBuf> {
+    use std::sync::{mpsc, LazyLock, Mutex};
+    use std::time::Instant;
+    type Probes = std::collections::HashMap<PathBuf, (Instant, Vec<mpsc::Sender<PathBuf>>)>;
+    static BUSY: LazyLock<Mutex<Probes>> = LazyLock::new(Default::default);
+    let deadline = Instant::now() + wait;
+    let (tx, rx) = mpsc::channel();
+    for root in roots {
+        let mut busy = BUSY.lock().unwrap();
+        if let Some((until, listeners)) = busy.get_mut(root) {
+            if Instant::now() < *until {
+                listeners.push(tx.clone());
+            }
+            continue;
+        }
+        busy.insert(root.clone(), (deadline, vec![tx.clone()]));
+        let path = root.clone();
+        let probe = probe.clone();
+        if std::thread::Builder::new()
+            .spawn(move || {
+                let ok = probe(&path);
+                let (_, listeners) = BUSY.lock().unwrap().remove(&path).unwrap();
+                if ok {
+                    for listener in listeners {
+                        let _ = listener.send(path.clone());
+                    }
+                }
+            })
+            .is_err()
+        {
+            busy.remove(root);
+        }
+    }
+    drop(tx);
+    let mut available = Vec::new();
+    while let Ok(path) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        available.push(path);
+    }
+    roots
+        .iter()
+        .filter(|r| available.contains(r))
+        .cloned()
+        .collect()
+}
+
 pub fn read(
     conn: &Connection,
     roots: &[PathBuf],
@@ -417,16 +500,28 @@ pub fn read(
         );
     }
     empty(args)?;
+    let available = if matches!(command, "list_source_folders" | "scan_source_folders") {
+        available_roots(roots, std::time::Duration::from_secs(3), |root| {
+            Directory::open(root)
+                .and_then(|dir| dir.iter_names()?.next().transpose())
+                .is_ok()
+        })
+    } else {
+        Vec::new()
+    };
+    // Only the filesystem view is filtered. Labels, indices and import tokens
+    // must keep referring to the original configured root order.
+    let online = SourceAdapter { roots: &available };
     match command {
         "list_source_folders" => Ok(Value::Array(
             store::list_source_folders(conn)?
                 .into_iter()
-                .map(|r| folder_value(&fs, sources::source_dto(&fs, r)))
+                .map(|r| folder_value(&fs, sources::source_dto(&online, r)))
                 .collect(),
         )),
         "get_source_check_on_start" => Ok(json!(store::source_check_on_start(conn)?)),
         "scan_source_folders" => {
-            let mut scans = sources::scan_with_conn(&fs, conn, &[], MAX_SCAN_ENTRIES)?;
+            let mut scans = sources::scan_with_conn(&online, conn, &[], MAX_SCAN_ENTRIES)?;
             for scan in &mut scans {
                 scan.folder_path = fs.label(Path::new(&scan.folder_path));
                 for file in &mut scan.files {

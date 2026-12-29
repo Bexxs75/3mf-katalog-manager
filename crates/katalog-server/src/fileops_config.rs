@@ -80,14 +80,25 @@ pub(crate) fn context(config: &Config) -> Result<FsContext, String> {
         .iter()
         .map(|p| {
             p.canonicalize()
-                .map_err(|_| "Dateiwurzel nicht zugänglich".to_owned())
+                .map_err(|e| format!("Dateiwurzel {} nicht zugänglich: {e}", p.display()))
         })
         .collect::<Result<_, _>>()?;
     if roots.is_empty() {
         return Err("Keine Dateiwurzeln konfiguriert".into());
     }
     let mut context = FsContext::new(&roots, &protected)
-        .map_err(|e| format!("Dateiverwaltung: Startprüfung {e}"))?;
+        .map_err(|e| {
+            for root in &roots {
+                let trash = root.join(katalog_core::fsops::TRASH);
+                use std::os::unix::fs::MetadataExt;
+                if let Ok(m) = std::fs::symlink_metadata(&trash) {
+                    if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o7777 != 0o700 {
+                        return format!("Dateiverwaltung: {} muss ein privater Ordner des Serverbenutzers mit Modus 0700 sein (CIFS: uid und dir_mode=0700 prüfen).", trash.display());
+                    }
+                }
+            }
+            format!("Dateiverwaltung: Startprüfung {roots:?}: {e}")
+        })?;
     let desktop_trash = parent(&config.db_path)
         .canonicalize()
         .map_err(|_| "Schutzverzeichnis nicht zugänglich")?
@@ -134,7 +145,7 @@ pub(crate) fn context(config: &Config) -> Result<FsContext, String> {
         let _ = root.handle.unlink(&name);
         let _ = root.trash.unlink(&target);
         let cleanup = root.handle.sync().and_then(|_| root.trash.sync());
-        result.and(cleanup).map_err(|_| "Dateiverwaltung benötigt schreibbare Wurzeln und atomisches NOREPLACE im selben Mount".to_owned())?;
+        result.and(cleanup).map_err(|e| format!("Dateiverwaltung benötigt schreibbare Wurzeln und atomisches NOREPLACE im selben Mount: {}: {e}", root.path.display()))?;
     }
     Ok(context)
 }
@@ -180,6 +191,15 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.path);
         }
+    }
+    #[test]
+    fn startup_names_public_trash_and_required_mode() {
+        let f = Fixture::new();
+        let trash = f.path.join("models/.katalog-papierkorb");
+        std::fs::create_dir(&trash).unwrap();
+        std::fs::set_permissions(&trash, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let error = context(&f.config).err().unwrap();
+        assert!(error.contains(trash.to_str().unwrap()) && error.contains("0700"));
     }
     #[test]
     fn startup_probes_and_private_per_root_trash() {

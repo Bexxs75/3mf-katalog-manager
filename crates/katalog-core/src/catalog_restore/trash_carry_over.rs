@@ -114,10 +114,9 @@ struct Relink {
 }
 
 fn relink(
-    fs: &dyn ModelTrashFs,
     conn: &Connection,
     old: &TrashedModel,
-    trash_dir: &Path,
+    eligible: &impl Fn(&str, &str, &str) -> bool,
 ) -> Result<Option<Relink>, db::error::DbError> {
     let mut stmt = conn.prepare(
         "SELECT id, name, file_size_bytes, content_hash, deleted_at IS NULL AND trash_path IS NULL
@@ -137,7 +136,7 @@ fn relink(
         || row.get::<_, i64>(2)? != old.file_size_bytes
         || !same_content
         || rows.next()?.is_some()
-        || !can_restore(fs, trash_dir, &old.trash_path, &format!("{id}-"), &old.path)
+        || !eligible(&old.trash_path, &format!("{id}-"), &old.path)
     {
         return Ok(None);
     }
@@ -155,9 +154,7 @@ fn relink(
         }) else {
             continue;
         };
-        if !can_restore(
-            fs,
-            trash_dir,
+        if !eligible(
             &extra.trash_path,
             &format!("companion-{}-", row.id),
             &extra.path,
@@ -179,6 +176,107 @@ fn relink(
         timestamp,
         companions,
     }))
+}
+
+/// A separately removed attachment has no model deletion timestamp to follow.
+pub struct RemovedAttachment {
+    row: db::models::CompanionRecord,
+    model_path: String,
+}
+
+pub fn collect_attachments(
+    conn: &Connection,
+) -> Result<Vec<RemovedAttachment>, db::error::DbError> {
+    let mut result = Vec::new();
+    let mut owner = conn.prepare("SELECT path FROM files WHERE id=?1")?;
+    for row in db::companions::list_all_trashed_companions(conn)? {
+        if row.trash_path.is_some() {
+            let model_path = owner.query_row([row.file_id], |r| r.get(0))?;
+            result.push(RemovedAttachment { row, model_path });
+        }
+    }
+    Ok(result)
+}
+
+fn relink_attachment(
+    conn: &Connection,
+    old: &RemovedAttachment,
+    eligible: &impl Fn(&str, &str, &str) -> bool,
+) -> Result<bool, db::error::DbError> {
+    let row = &old.row;
+    let Some(source) = row.trash_path.as_deref() else {
+        return Ok(false);
+    };
+    let matches: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM companion_files c JOIN files f ON f.id=c.file_id
+         WHERE c.id=?1 AND c.file_id=?2 AND c.path=?3 COLLATE BINARY AND c.size_bytes IS ?4
+         AND f.path=?5 COLLATE BINARY AND c.name=?6 AND c.kind=?7
+         AND c.deleted_at IS NULL AND c.trash_path IS NULL AND f.deleted_at IS NULL)",
+        rusqlite::params![
+            row.id,
+            row.file_id,
+            row.path,
+            row.size_bytes,
+            old.model_path,
+            row.name,
+            row.kind
+        ],
+        |r| r.get(0),
+    )?;
+    if !matches || !eligible(source, &format!("companion-{}-", row.id), &row.path) {
+        return Ok(false);
+    }
+    db::companions::soft_delete_companion(
+        conn,
+        row.id,
+        Some(source),
+        &chrono::Utc::now().to_rfc3339(),
+    )?;
+    Ok(true)
+}
+
+/// Web activation may only change the staged database. Physical moves belong
+/// to the server's journalled restore operations after the exchange.
+pub fn adopt(
+    live: &Connection,
+    staged: &Connection,
+    eligible: impl Fn(&str, &str, &str) -> bool,
+) -> Result<(), String> {
+    for old in collect(live)? {
+        relink(staged, &old, &eligible).map_err(|e| e.to_string())?;
+    }
+    for old in collect_attachments(live).map_err(|e| e.to_string())? {
+        relink_attachment(staged, &old, &eligible).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn apply_attachments(
+    fs: &dyn ModelTrashFs,
+    conn: &Connection,
+    before: &[RemovedAttachment],
+    trash_dir: &Path,
+    sensitive_dirs: &[PathBuf],
+) {
+    for old in before {
+        let eligible = |source: &str, prefix: &str, original: &str| {
+            can_restore(fs, trash_dir, source, prefix, original)
+        };
+        match relink_attachment(conn, old, &eligible) {
+            Ok(true) => {
+                if let Err(e) = crate::companion_actions::restore_companion(
+                    conn,
+                    fs.companions(),
+                    old.row.id,
+                    sensitive_dirs,
+                ) {
+                    log::warn!(target: "backup", "Begleitdatei {} bleibt im Papierkorb: {}", old.row.id, e.message);
+                }
+            }
+            Ok(false) => {}
+            Err(e) => log::warn!(target: "backup", "Begleitdatei nicht zugeordnet: {e}"),
+        }
+    }
 }
 
 /// Undo only our temporary associations. Successful restores have already cleared
@@ -237,7 +335,9 @@ pub fn apply(
     // trash with its 7-day limit, never the ones still waiting.
     let (mut relinked, mut restored) = (0, 0);
     for model in newest.into_values() {
-        let link = match relink(fs, conn, model, trash_dir) {
+        let link = match relink(conn, model, &|source, prefix, original| {
+            can_restore(fs, trash_dir, source, prefix, original)
+        }) {
             Ok(Some(link)) => link,
             Ok(None) => continue,
             Err(e) => {
@@ -387,6 +487,36 @@ mod tests {
         assert_eq!(fs::read(&f.path).unwrap(), b"model");
         assert!(!f.trashed().exists());
         f.active();
+    }
+
+    #[test]
+    fn independently_removed_attachment_returns_after_backup_restore() {
+        let f = Fixture::new(true);
+        apply(&StdModelTrashFs, &f.conn, &f.before, &f.trash, &[]);
+        let backup = f.root.0.join("active.db");
+        f.conn
+            .backup(rusqlite::MAIN_DB, &backup, rusqlite::backup::NO_PROGRESS)
+            .unwrap();
+        crate::companion_actions::remove_companion(
+            &f.conn,
+            StdModelTrashFs.companions(),
+            1,
+            &f.trash,
+        )
+        .unwrap();
+        let removed = collect_attachments(&f.conn).unwrap();
+        assert!(collect(&f.conn).unwrap().is_empty());
+        let restored = db::connect(&backup).unwrap();
+        apply_attachments(&StdModelTrashFs, &restored, &removed, &f.trash, &[]);
+        assert_eq!(
+            fs::read(f.path.with_file_name("m_extras/n.txt")).unwrap(),
+            b"notes"
+        );
+        assert!(db::companions::get_companion(&restored, 1)
+            .unwrap()
+            .unwrap()
+            .deleted_at
+            .is_none());
     }
 
     #[test]

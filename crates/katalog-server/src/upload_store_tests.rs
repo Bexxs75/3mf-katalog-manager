@@ -436,7 +436,7 @@ fn reserve_rejects_impossible_capacity_and_checks_inside_one_frame() {
     f.store.lock().unwrap().reserved = u64::MAX - RESERVE;
     assert_eq!(pending.write(b"abcdefgh").unwrap_err().status, 507);
     assert_eq!(pending.written, 4);
-    assert_eq!(pending.file.metadata().unwrap().len(), 4);
+    assert_eq!(pending.file().unwrap().metadata().unwrap().len(), 4);
 }
 
 #[test]
@@ -1296,4 +1296,168 @@ fn reopening_one_archive_leaves_the_other_entries_of_the_job_alone() {
         listed.iter().find(|e| e.id == b.id).unwrap().state,
         UploadState::Importing
     );
+}
+
+#[test]
+fn cifs_publication_uses_one_name_and_keeps_identity_for_archives_and_uploads() {
+    let mut f = Fixture::new();
+    Arc::get_mut(&mut f.store).unwrap().cifs = true;
+    let entry = f.upload();
+    let original = f.store.checked_file(&entry).unwrap().metadata().unwrap();
+    assert_eq!(original.nlink(), 1);
+    let alias = f.root.join("alias");
+    std::fs::hard_link(f.store.path(&entry), &alias).unwrap();
+    assert_eq!(
+        f.store
+            .verify_published(&entry.name, (original.dev(), original.ino()))
+            .unwrap_err()
+            .kind,
+        "upload_changed"
+    );
+    std::fs::remove_file(alias).unwrap();
+    let archive = archive_upload(&f);
+    f.store.begin_import(&[archive.id.clone()], "job").unwrap();
+    let staged = stage(&f, &[("m.stl", b"solid m")]);
+    let children = f
+        .store
+        .adopt_extracted(
+            &archive.id,
+            "job",
+            &staged,
+            &HashSet::new(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+    assert!(!staged[0].dir.join("m.stl").exists());
+    assert_eq!(
+        f.store
+            .checked_file(&children[0])
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .nlink(),
+        1
+    );
+    let path = f.store.path(&entry);
+    std::fs::rename(&path, path.with_extension("old")).unwrap();
+    std::fs::write(&path, b"PK\x03\x04").unwrap();
+    assert_eq!(
+        f.store
+            .verify_published(&entry.name, (original.dev(), original.ino()))
+            .unwrap_err()
+            .kind,
+        "upload_changed"
+    );
+    assert_eq!(
+        f.store.checked_file(&entry).unwrap_err().kind,
+        "upload_changed"
+    );
+}
+
+#[test]
+fn interrupted_cifs_publication_only_removes_its_own_files() {
+    let mut f = Fixture::new();
+    Arc::get_mut(&mut f.store).unwrap().cifs = true;
+    let archive = archive_upload(&f);
+    f.store.begin_import(&[archive.id.clone()], "job").unwrap();
+    let staged = stage(&f, &[("a.stl", b"solid a"), ("b.stl", b"solid b")]);
+    f.store.crash_after_link.store(true, Ordering::SeqCst);
+    assert!(f
+        .store
+        .adopt_extracted(
+            &archive.id,
+            "job",
+            &staged,
+            &HashSet::new(),
+            serde_json::json!({})
+        )
+        .is_err());
+    let path = f.root.join("uploads/b.stl");
+    std::fs::rename(&path, path.with_extension("old")).unwrap();
+    std::fs::write(&path, "other").unwrap();
+    let _ = Fixture::open(&f.root, &HashSet::new());
+    assert!(!f.root.join("uploads/a.stl").exists());
+    assert_eq!(std::fs::read(path).unwrap(), b"other");
+}
+
+#[test]
+fn a_file_appearing_during_a_cifs_publication_is_never_replaced() {
+    let mut f = Fixture::new();
+    Arc::get_mut(&mut f.store).unwrap().cifs = true;
+    let uploads = f.root.join("uploads");
+    let dir = uploads.clone();
+    // A second writer takes the first name after our check, right before the publication.
+    // The test file system honours RENAME_NOREPLACE, CIFS does not, so the second step
+    // also insists on a link: both names must exist for a moment.
+    *f.store.publish_hook.lock().unwrap() = Some(Box::new(move |linked, name| {
+        if !linked && !name.contains("(2)") {
+            std::fs::write(dir.join(name), "foreign").unwrap();
+        } else if linked {
+            assert_eq!(std::fs::metadata(dir.join(name)).unwrap().nlink(), 2);
+        }
+    }));
+    let entry = f.upload();
+    assert_eq!(entry.name, "test (2).3mf");
+    assert_eq!(std::fs::read(uploads.join("test.3mf")).unwrap(), b"foreign");
+    let archive = archive_upload(&f);
+    f.store.begin_import(&[archive.id.clone()], "job").unwrap();
+    let staged = stage(&f, &[("m.stl", b"solid m")]);
+    let children = f
+        .store
+        .adopt_extracted(
+            &archive.id,
+            "job",
+            &staged,
+            &HashSet::new(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+    assert_eq!(children[0].name, "m (2).stl");
+    assert_eq!(std::fs::read(uploads.join("m.stl")).unwrap(), b"foreign");
+    assert_eq!(
+        std::fs::read(uploads.join("m (2).stl")).unwrap(),
+        b"solid m"
+    );
+}
+
+#[test]
+fn a_failed_cifs_publication_leaves_neither_file_nor_intent() {
+    let mut f = Fixture::new();
+    Arc::get_mut(&mut f.store).unwrap().cifs = true;
+    let (dir, alias) = (f.root.join("uploads"), f.root.join("alias"));
+    let second = alias.clone();
+    *f.store.publish_hook.lock().unwrap() = Some(Box::new(move |linked, name| {
+        if linked {
+            std::fs::hard_link(dir.join(name), &second).unwrap();
+        }
+    }));
+    let mut p = f.store.begin(4, "test.3mf").unwrap();
+    p.write(b"PK\x03\x04").unwrap();
+    assert_eq!(p.finish().unwrap_err().kind, "upload_changed");
+    assert!(alias.exists());
+    assert_eq!(
+        std::fs::read_dir(f.root.join("uploads")).unwrap().count(),
+        0
+    );
+    let on_disk: Journal =
+        serde_json::from_reader(f.store.journal_dir.read(&f.store.journal_name).unwrap()).unwrap();
+    assert!(on_disk.publishing.is_empty() && on_disk.entries.is_empty());
+}
+
+#[test]
+fn recovery_removes_a_cifs_publication_that_still_has_both_names() {
+    let mut f = Fixture::new();
+    Arc::get_mut(&mut f.store).unwrap().cifs = true;
+    let temporary = f
+        .root
+        .join("uploads/.upload-0123456789abcdef0123456789abcdef.part");
+    std::fs::write(&temporary, "solid").unwrap();
+    let published = f.root.join("uploads/x.stl");
+    std::fs::hard_link(&temporary, &published).unwrap();
+    let m = std::fs::metadata(&published).unwrap();
+    let mut intent = Journal::default();
+    intent.publishing.insert("x.stl".into(), (m.dev(), m.ino()));
+    f.store.persist(&intent).unwrap();
+    let _ = Fixture::open(&f.root, &HashSet::new());
+    assert!(!published.exists());
 }

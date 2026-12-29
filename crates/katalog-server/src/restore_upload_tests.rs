@@ -836,7 +836,13 @@ async fn restore_activation_uses_the_preview_boundary_for_imported_paths() {
         katalog_core::db::thingiverse::local_settings(&db::connect_in_memory().unwrap()).unwrap();
     let prepare = |catalog: &CheckedCatalog| {
         let mut output = std::fs::File::create(f.dir.join("prepared.db")).unwrap();
-        catalog.prepare_to(&f.app.config, &local, &[], &mut output)
+        catalog.prepare_to(
+            &f.app.config,
+            &local,
+            &[],
+            &db::connect_in_memory().unwrap(),
+            &mut output,
+        )
     };
 
     let outside = format!(
@@ -860,4 +866,97 @@ async fn restore_activation_uses_the_preview_boundary_for_imported_paths() {
         prepare(&catalog).is_ok(),
         "a normal backup is still prepared"
     );
+}
+
+#[tokio::test]
+async fn late_preview_never_publishes_a_token() {
+    let _guard = crate::password::PASSWORD_TEST_LOCK.lock().await;
+    let mut f = Fixture::new(true);
+    Arc::get_mut(&mut f.app).unwrap().restore.preview_timeout = Duration::ZERO;
+    let response = f.upload(f.archive("")).await;
+    assert_eq!(response.status(), 408);
+    let _slot = f.app.restore.slot.acquire().await.unwrap();
+    assert!(f.app.restore.entries.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn backup_relinks_web_trash_for_models_and_independent_attachments() {
+    for model in [false, true] {
+        let f = Fixture::new(true);
+        let root = f.dir.join("models");
+        let extra = root.join("x_extras/n.txt");
+        std::fs::create_dir(extra.parent().unwrap()).unwrap();
+        std::fs::write(&extra, b"notes").unwrap();
+        std::fs::write(root.join("x.3mf"), b"model").unwrap();
+        let sql = format!(
+            "INSERT INTO companion_files(file_id,name,path,kind,size_bytes,added_at)
+            VALUES(1,'n.txt','{}','text',5,'2026-01-01T00:00:00Z')",
+            extra.display()
+        );
+        let (catalog, _) = stage(&f.app.config, &f.archive(&sql)).unwrap();
+        let mut config = f.app.config.clone();
+        config.file_ops = true;
+        let writer = f.app.writer.as_ref().unwrap().conn.clone();
+        {
+            let conn = writer.lock().unwrap();
+            db::test_insert_minimal_file(&conn, root.join("x.3mf").to_str().unwrap(), None)
+                .unwrap();
+            conn.execute_batch(&sql).unwrap();
+        }
+        let mut ops = crate::fileops_startup::prepare(&config, writer, None)
+            .unwrap()
+            .unwrap();
+        if model {
+            ops.delete_file(1).unwrap();
+        } else {
+            ops.trash_companion(1).unwrap();
+        }
+        drop(ops);
+        assert!(!extra.exists());
+        let response = super::super::restore::activate(
+            f.app.clone(),
+            f.session.clone(),
+            catalog,
+            Duration::from_secs(2),
+        )
+        .await;
+        assert_eq!(response.status(), 200, "{}", value(response).await);
+        let conn = db::open_read_write(&config.db_path).unwrap();
+        let mut ops = crate::fileops_startup::prepare(&config, Arc::new(Mutex::new(conn)), None)
+            .unwrap()
+            .unwrap();
+        if model {
+            ops.restore_file(1).unwrap();
+        } else {
+            ops.restore_companion(1).unwrap();
+        }
+        assert_eq!(std::fs::read(extra).unwrap(), b"notes");
+        assert_eq!(std::fs::read(root.join("x.3mf")).unwrap(), b"model");
+    }
+}
+
+#[test]
+fn trash_adoption_refuses_occupied_targets_aliases_and_other_roots() {
+    let f = Fixture::new(true);
+    let root = f.dir.join("models");
+    let trash = root.join(katalog_core::fsops::TRASH);
+    std::fs::create_dir(&trash).unwrap();
+    let file = trash.join("1-abcdef01-x.3mf");
+    std::fs::write(&file, "model").unwrap();
+    let original = root.join("x.3mf");
+    let eligible = |target: &Path| {
+        eligible_trash(
+            &f.app.config.file_roots,
+            file.to_str().unwrap(),
+            "1-",
+            target.to_str().unwrap(),
+        )
+    };
+    assert!(eligible(&original));
+    assert!(!eligible(&f.dir.join("sources/x.3mf")));
+    std::fs::hard_link(&file, root.join("alias")).unwrap();
+    assert!(!eligible(&original));
+    std::fs::remove_file(root.join("alias")).unwrap();
+    std::fs::write(&original, "replacement").unwrap();
+    assert!(!eligible(&original));
 }

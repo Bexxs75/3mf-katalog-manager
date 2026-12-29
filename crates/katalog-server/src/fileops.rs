@@ -544,6 +544,61 @@ pub(super) async fn invoke(
         failure(503, "restart_required")
     })
 }
+/// An empty mount point can still accept writes. Only inspect ancestors
+/// of this destination inside the configured boundary. The server creates
+/// its own trash folder at startup, so it is not evidence of a mounted share.
+pub(super) fn check_destination(
+    config: &Config,
+    target: &std::path::Path,
+) -> Result<(), katalog_core::import::ImportError> {
+    use katalog_core::{db, import::ImportError, upload_fs::Directory};
+    use std::path::Path;
+    let conn = db::open_read_only(&config.db_path)?;
+    let folders = db::list_folders(&conn)?;
+    let roots = config.file_roots.iter().cloned().chain(
+        folders
+            .into_iter()
+            .filter(|f| f.parent_id.is_none())
+            .map(|f| std::path::PathBuf::from(f.path)),
+    );
+    for root in roots {
+        if !target.starts_with(&root) || !config.file_roots.iter().any(|r| root.starts_with(r)) {
+            continue;
+        }
+        let Ok(dir) = Directory::open(&root) else {
+            continue;
+        };
+        let empty = dir
+            .iter_names()
+            .is_ok_and(|mut names| names.all(|n| n.is_ok_and(|s| s == fsops::TRASH)));
+        if empty
+            && db::list_issue_rows(&conn)?
+                .iter()
+                .any(|row| Path::new(&row.path).starts_with(&root))
+        {
+            let mut error = ImportError::coded(ErrorCode::CatalogRootNotMounted);
+            error.params.push(
+                root.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn guard_target(app: &App, path: &std::path::Path) -> Result<(), Box<Response>> {
+    check_destination(&app.config, path).map_err(|e| {
+        if e.message == ErrorCode::CatalogRootNotMounted.as_str() {
+            boxed_coded(409, ErrorCode::CatalogRootNotMounted, &e.params)
+        } else {
+            err(500, "internal")
+        }
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute(
     app: &App,
@@ -570,6 +625,26 @@ fn execute(
     ) && !allowed()
     {
         return Err(err(409, "not_started"));
+    }
+    match &parsed {
+        Command::Restore(id) => {
+            guard_target(app, ops.state(*id).map_err(core_error)?.path.as_ref())?
+        }
+        Command::Create(id, _) | Command::Move(_, Some(id)) | Command::MoveFolder(_, Some(id)) => {
+            use rusqlite::OptionalExtension;
+            let path: Option<String> = ops
+                .db
+                .with_conn(|conn| {
+                    Ok(conn
+                        .query_row("SELECT path FROM folders WHERE id=?1", [id], |r| r.get(0))
+                        .optional()?)
+                })
+                .map_err(core_error)?;
+            if let Some(path) = path {
+                guard_target(app, path.as_ref())?;
+            }
+        }
+        _ => {}
     }
     let unit = |r: fsops::Result<()>| r.map(|_| Value::Null).map_err(core_error);
     match parsed {
@@ -715,6 +790,7 @@ fn execute(
         }
         Command::CompanionRestore(id) => {
             let (_, model) = ops.companion_subject(id).map_err(core_error)?;
+            guard_target(app, model.path.as_ref())?;
             progress.set_file_ids(&[model.id]);
             progress.set_companion_ids(&[id]);
             unit(ops.restore_companion(id))

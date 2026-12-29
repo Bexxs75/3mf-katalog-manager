@@ -2403,6 +2403,7 @@ export interface Translations {
   sfiBarLabel: string;
   sfiStop: string;
   sfiStopping: string;
+  sfiNoFiles: string;
   sfiDoneTitle: string;
   sfiDoneCopied: PluralForms;
   sfiScanSkipped: string;

@@ -53,6 +53,13 @@ describe('check notice', () => {
     expect(screen.getByRole('button', { name: 'Später' })).toBeInTheDocument();
   });
 
+  it('names an unavailable share and offers the local files', async () => {
+    vi.mocked(api.scanSourceFolders).mockResolvedValue([scan(), scan({ folderId: 'nas', folderPath: 'NAS/Print', files: [], unreachable: true })]);
+    setup(); check();
+    expect(await screen.findByRole('status')).toHaveTextContent('NAS/Print');
+    expect(screen.getByRole('button', { name: 'Ansehen' })).toBeInTheDocument();
+  });
+
   it('counts folders when several have new files', async () => {
     vi.mocked(api.scanSourceFolders).mockResolvedValue([scan(), scan({ folderId: 'f2', folderPath: '/home/a/Bambu', files: [file('x.3mf')] }), scan({ folderId: 'f3', folderPath: '/leer', files: [] })]);
     setup(); check();

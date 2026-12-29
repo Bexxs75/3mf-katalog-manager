@@ -1020,6 +1020,15 @@ async fn round3_live_catalog_path_conflicts_and_restart_hash_mismatch() {
     assert_eq!(result["files"][0]["state"], "imported");
     // A row created since startup must reserve its path even after the file disappears.
     std::fs::remove_file(f.dir.join("models/uploads/occupied.obj")).unwrap();
+    // With no remaining entries this catalog folder looks like an unmounted
+    // volume. Refuse the write until there is evidence of a populated folder.
+    let target = f.dir.join("models/uploads");
+    let r = f.send(f.upload_request("occupied.obj", MODEL)).await;
+    assert_eq!(r.status(), 409);
+    assert_eq!(value(r).await["message"], "catalogRootNotMounted");
+    assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+    std::fs::write(target.join("other.obj"), MODEL).unwrap();
+    // The catalogued name must still be reserved on the populated volume.
     let next = f.upload("occupied.obj", MODEL).await;
     assert_eq!(next["name"], "occupied (2).obj");
     // Restore the original inode's contents in place for a hash-only mismatch.
@@ -2942,4 +2951,52 @@ async fn large_3mf_upload_direct_and_in_archive() {
         assert!(file.metadata_only_3mf());
         assert_eq!(file.thumbnail_png.as_deref(), Some(&b"picture"[..]));
     }
+}
+
+#[tokio::test]
+async fn missing_selection_names_the_source_before_the_first_file() {
+    let f = source_fixture(false);
+    let start = value(
+        f.invoke("start_source_import", json!({"rootIdx":0,"rel":"gone"}))
+            .await,
+    )
+    .await;
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["kind"], "sourceFolderMoved");
+    assert_eq!(result["params"], json!(["source/gone"]));
+    std::os::unix::fs::symlink("/proc", f.dir.join("source/link")).unwrap();
+    let start = value(
+        f.invoke("start_source_import", json!({"rootIdx":0,"rel":"link"}))
+            .await,
+    )
+    .await;
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["kind"], "sourceFolderUnreadable");
+    assert_eq!(result["params"], json!(["source/link"]));
+}
+
+#[tokio::test]
+async fn empty_catalog_mount_refuses_source_copy() {
+    let f = source_fixture(false);
+    let target = f.dir.join("models/catalog");
+    std::fs::create_dir(&target).unwrap();
+    let folder = {
+        let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        let folder = db::ensure_folder_path(&c, &target, &target).unwrap();
+        db::test_insert_minimal_file(&c, target.join("gone.3mf").to_str().unwrap(), Some(folder))
+            .unwrap();
+        folder.to_string()
+    };
+    let start = value(
+        f.invoke(
+            "start_source_import",
+            json!({"rootIdx":0,"targetFolderId":folder}),
+        )
+        .await,
+    )
+    .await;
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["kind"], "catalogRootNotMounted", "{result}");
+    assert_eq!(result["params"], json!(["catalog"]));
+    assert_eq!(std::fs::read_dir(target).unwrap().count(), 0);
 }

@@ -268,14 +268,20 @@ fn replace_catalog_db_with_copy_fn(
     new_db_path: &Path,
     copy_fn: fn(&Path, &Path) -> std::io::Result<u64>,
 ) -> CmdResult<()> {
-    let trashed_before = state
+    let (trashed_before, removed_attachments) = state
         .db
         .lock()
         .map_err(|_| "database lock poisoned".to_string())
-        .and_then(|guard| catalog_restore::trash_carry_over::collect(&guard))
+        .and_then(|guard| {
+            use catalog_restore::trash_carry_over as carry;
+            Ok((
+                carry::collect(&guard)?,
+                carry::collect_attachments(&guard).map_err(|e| e.to_string())?,
+            ))
+        })
         .unwrap_or_else(|e| {
             log::warn!(target: "backup", "Papierkorb konnte nicht gelesen werden: {e}");
-            Vec::new()
+            Default::default()
         });
     // Save the local slicers from the running DB before anything changes.
     let local_slicers = {
@@ -401,6 +407,13 @@ fn replace_catalog_db_with_copy_fn(
             &state.sensitive_dirs,
         );
     }
+    catalog_restore::trash_carry_over::apply_attachments(
+        &trash::ModelTrashFsAdapter::new(&RealFs),
+        &guard,
+        &removed_attachments,
+        &state.trash_dir,
+        &state.sensitive_dirs,
+    );
     drop(guard);
 
     // The new database is active, so the fallback copy has done its job as a way back: from now on
@@ -2560,6 +2573,36 @@ mod tests {
                 Some(folder.path)
             );
         }
+    }
+
+    #[test]
+    fn replace_catalog_db_brings_back_an_attachment_removed_alone() {
+        use katalog_core::companion_actions::{remove_companion, StdCompanionFs};
+        let (state, dir) = state_with_catalog("replace_deleted_attachment");
+        let catalog = dir.join("models");
+        let model = catalog.join("m.3mf");
+        let extra = catalog.join("m_extras/n.txt");
+        let incoming = dir.join("backup.db");
+        std::fs::create_dir(&state.trash_dir).unwrap();
+        std::fs::create_dir_all(extra.parent().unwrap()).unwrap();
+        write_temp_file_exclusive(&model, b"model").unwrap();
+        write_temp_file_exclusive(&extra, b"notes").unwrap();
+        {
+            let conn = state.db.lock().unwrap();
+            let folder = db::ensure_folder_path(&conn, &catalog, &catalog).unwrap();
+            let id = db::test_insert_minimal_file(&conn, model.to_str().unwrap(), Some(folder)).unwrap();
+            let cid = db::companions::insert_companion(
+                &conn, id, "n.txt", extra.to_str().unwrap(), "text", Some(5), "2026-01-01T00:00:00Z",
+            ).unwrap();
+            conn.backup(rusqlite::MAIN_DB, &incoming, rusqlite::backup::NO_PROGRESS)
+                .unwrap();
+            remove_companion(&conn, &StdCompanionFs, cid, &state.trash_dir).unwrap();
+        }
+        assert!(!extra.exists());
+        replace_catalog_db(&state, &incoming).unwrap();
+        assert_eq!(std::fs::read(extra).unwrap(), b"notes");
+        drop(state);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
