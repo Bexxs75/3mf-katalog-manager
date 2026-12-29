@@ -653,6 +653,16 @@ fn pair_divided_face(
     {
         return;
     }
+    let mesh = |p: usize| splitter_mesh::weld_vertices(&project::to_shared(&pieces[p].mesh), 0.0);
+    let meshes: Vec<_> = group.iter().map(|&(p, _)| mesh(p)).collect();
+    let sections: Vec<_> = group
+        .iter()
+        .zip(&meshes)
+        .map(|(&(p, c), mesh)| (mesh, &pieces[p].caps[c]))
+        .collect();
+    if !ops_add_connectors::sections_pairable((&mesh(i), &whole), &sections) {
+        return;
+    }
     for (n, (p, c)) in group.into_iter().enumerate() {
         let mut section = whole.clone();
         section.cap_id = format!("{}/section-{n}", whole.cap_id);
@@ -748,6 +758,71 @@ fn plan_connectors(
             error: Some(e.detail.unwrap_or_else(|| e.message_key.clone())),
             error_part: e.params.get("part").and_then(|p| p.parse().ok()),
         }),
+    }
+}
+
+#[cfg(test)]
+mod divided_face_tests {
+    use super::*;
+    use splitter_testkit::models::extrude_polygon;
+
+    /// A slab with a cap at z = 0, on which two blocks from x = 0 to 10 and 10 to 30 stand.
+    fn paired(slab: &[[f64; 2]], right_height: f64) -> bool {
+        let piece = |id: &str, outline: &[[f64; 2]], up: bool| {
+            let mut mesh = extrude_polygon(outline, 5.0);
+            if up {
+                mesh.translate([0.0, 0.0, -5.0]);
+            }
+            let normal = [0.0, 0.0, if up { 1.0 } else { -1.0 }];
+            let cap: Vec<u32> = (0..mesh.triangles.len() as u32)
+                .filter(|&t| mesh.triangle_normal(t as usize)[2] * normal[2] > 0.9)
+                .collect();
+            let cap = splitter_mesh::submesh(&mesh, &cap);
+            geometry::Piece {
+                part_id: id.into(),
+                sides: vec![],
+                caps: vec![splitter_protocol::CapInfo {
+                    cap_id: format!("{id}-cap"),
+                    plane: 0,
+                    area_mm2: cap.surface_area(),
+                    centroid: cap.surface_centroid().unwrap(),
+                    normal,
+                    pair: None,
+                }],
+                mesh: project::from_shared(mesh),
+            }
+        };
+        let block = |x0: f64, x1: f64, h: f64| [[x0, 0.0], [x1, 0.0], [x1, h], [x0, h]];
+        let mut pieces = [
+            piece("slab", slab, true),
+            piece("left", &block(0.0, 10.0, 30.0), false),
+            piece("right", &block(10.0, 30.0, right_height), false),
+        ];
+        let mut labels = vec![vec!["A1".to_string()]; 3];
+        pair_divided_face(&mut pieces, &mut labels, vec![(0, 0), (1, 0), (2, 0)]);
+        let paired = pieces[1].caps[0].pair.is_some();
+        assert_eq!(pieces[0].caps.len(), if paired { 2 } else { 1 });
+        assert!(pieces
+            .iter()
+            .flat_map(|p| &p.caps)
+            .all(|c| c.pair.is_some() == paired));
+        paired
+    }
+
+    #[test]
+    fn only_a_convex_cap_is_paired_with_its_sections() {
+        let square = [[0.0, 0.0], [30.0, 0.0], [30.0, 30.0], [0.0, 30.0]];
+        assert!(paired(&square, 30.0));
+        // The connector step refuses an L-shaped cap, and with it the whole request.
+        let l = [
+            [0.0, 0.0],
+            [30.0, 0.0],
+            [30.0, 10.0],
+            [10.0, 10.0],
+            [10.0, 30.0],
+            [0.0, 30.0],
+        ];
+        assert!(!paired(&l, 10.0));
     }
 }
 

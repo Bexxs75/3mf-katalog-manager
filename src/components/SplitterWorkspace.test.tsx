@@ -1081,6 +1081,10 @@ it.each([true, false])('keeps the color action clickable during threshold analys
   fireEvent.blur(field);
   const button = screen.getByRole('button', { name: de.splitRun });
   expect(button).toBeEnabled();
+  // Cancel appears between mouse down and up; sharing the row would move the action away from the pointer.
+  expect(button.previousElementSibling).toHaveTextContent(de.splitCancelRun);
+  expect(button.previousElementSibling).toHaveClass('basis-full');
+  expect(button.parentElement).toHaveClass('flex-wrap');
   fireEvent.click(button);
   const splits = () => run.mock.calls.filter(call => call[1] === 'color_split');
   expect(splits()).toHaveLength(0);

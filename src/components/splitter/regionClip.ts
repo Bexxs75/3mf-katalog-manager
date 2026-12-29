@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { UvBox } from '../../lib/regionPreview';
+import { FLUSH_MM, type UvBox } from '../../lib/regionPreview';
 import { normalize, planeBasis, type CutPlane } from '../../lib/splitPlanes';
 
 /** Planes with a cut face the preview can divide the model along at once (shader uniform budget). */
@@ -28,10 +28,10 @@ export function applyRegionClip(material: THREE.Material, clips: RegionClip[]) {
     uRegN: { value: vec3(c => new THREE.Vector3(...normalize(c.plane.normal))) },
     uRegU: { value: basis.map(([u]) => new THREE.Vector3(...u)) },
     uRegV: { value: basis.map(([, v]) => new THREE.Vector3(...v)) },
-    // shape (1 rectangle, 2 circle), side, half width or radius, half height
+    // shape (1 rectangle, 2 circle), side, half width or radius, half height; a touch larger so flush walls are not lost
     uRegA: { value: clips.map(c => {
       const r = c.plane.region!;
-      return r.shape === 'rect' ? new THREE.Vector4(1, c.side, r.width / 2, r.height / 2) : new THREE.Vector4(2, c.side, r.radius, 0);
+      return r.shape === 'rect' ? new THREE.Vector4(1, c.side, r.width / 2 + FLUSH_MM, r.height / 2 + FLUSH_MM) : new THREE.Vector4(2, c.side, r.radius + FLUSH_MM, 0);
     }) },
     // centre u, centre v, cos and sin of the rotation
     uRegB: { value: clips.map(c => {
