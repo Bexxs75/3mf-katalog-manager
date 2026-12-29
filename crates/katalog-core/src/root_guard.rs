@@ -59,11 +59,13 @@ pub fn check_missing_file(conn: &Connection, id: i64, path: &Path) -> ImportResu
         roots.extend(path.parent().map(Path::to_path_buf));
     }
     for root in roots.iter().filter(|r| !r.as_os_str().is_empty()) {
+        // The folder is named so the confirmed removal of its entries can say which one it is.
+        let offline = || ImportError::coded_with(ErrorCode::StorageOffline, [root.display()]);
         if !std::fs::metadata(root).is_ok_and(|m| m.is_dir()) {
-            return Err(ImportError::coded(ErrorCode::StorageOffline));
+            return Err(offline());
         }
         let empty = std::fs::read_dir(root)
-            .map_err(|_| ImportError::coded(ErrorCode::StorageOffline))?
+            .map_err(|_| offline())?
             .next()
             .is_none();
         // An emptied folder and an unused mount point look the same. Other models that should be

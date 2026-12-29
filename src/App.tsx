@@ -76,6 +76,7 @@ import { CatalogWorkspace } from './components/CatalogWorkspace';
 import { UpgradeNoticeDialog } from './components/UpgradeNoticeDialog';
 import { NoticeStack } from './components/NoticeStack';
 import { RemovalBackupNotice } from './components/RemovalBackupNotice';
+import { UnreachableRemovalDialog } from './components/UnreachableRemovalDialog';
 import { noteRemovalBackup } from './lib/removalBackup';
 import { StorageSlowNotice } from './components/StorageSlowNotice';
 import { StartSyncBanner } from './components/StartSyncBanner';
@@ -1319,6 +1320,7 @@ export default function App() {
             <StartSyncBanner notice={startSync.notice} onView={() => { startSync.dismiss(); requestDiskSync(); }} onClose={() => { startSync.dismiss(); setTimeout(() => document.querySelector<HTMLElement>('[data-catalog-main]')?.focus(), 0); }} />
             <DateRenameBanner outcome={dateRenameOutcome} onClose={dismissDateRenameNotice} />
             <RemovalBackupNotice />
+            <UnreachableRemovalDialog />
             <UpdateToast view={update} />
             {mainView === 'catalog' && <DragDropTip modelCount={store.models.length} folderCount={store.folders.length} />}
           </NoticeStack>

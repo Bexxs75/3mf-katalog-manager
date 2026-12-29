@@ -3767,6 +3767,10 @@ export const en: Translations = {
   errStorageFull: "The destination is full. Free up space and try again.",
   errStorageTimeout: "The drive is taking too long to respond. The operation may still finish. Check the connection and the files before retrying.",
   errCatalogRootNotMounted: 'The catalog folder "{0}" is empty although the catalog lists models there. The drive or network share is probably not mounted. Nothing was written.',
+  unreachableRemoveTitle: "Remove from the catalog only?",
+  unreachableRemoveFolder: "The folder “{folder}” cannot be reached: it was deleted, is not mounted, or the network share is disconnected. Its entries therefore cannot be moved to the trash.",
+  unreachableRemoveStorage: "The drive or network share cannot be reached. The affected entries therefore cannot be moved to the trash.",
+  unreachableRemoveHint: "They can be removed from the catalog only instead. No file is deleted or moved, not even if the folder has become reachable again in the meantime. The entries then stay in the trash for 7 days and can be restored from there.",
   storageSlow: "Access to the drive is taking longer than usual. The operation is still running, please wait.",
   errStorageBusy: "The previous operation on the drive is still running. Please wait until it has finished.",
 };

@@ -3767,6 +3767,10 @@ export const fr: Translations = {
   errStorageFull: "La destination est pleine. Libérez de l’espace et réessayez.",
   errStorageTimeout: "Le lecteur met trop de temps à répondre. L’opération peut encore aboutir. Vérifiez la connexion et les fichiers avant de réessayer.",
   errCatalogRootNotMounted: "Le dossier du catalogue « {0} » est vide alors que des modèles y sont enregistrés. Le lecteur ou le partage réseau est probablement démonté. Aucune donnée écrite.",
+  unreachableRemoveTitle: "Retirer uniquement du catalogue ?",
+  unreachableRemoveFolder: "Le dossier « {folder} » est inaccessible : il a été supprimé, n’est pas monté ou le partage réseau est déconnecté. Ses entrées ne peuvent donc pas être mises à la corbeille.",
+  unreachableRemoveStorage: "Le lecteur ou le partage réseau est inaccessible. Les entrées concernées ne peuvent donc pas être mises à la corbeille.",
+  unreachableRemoveHint: "Elles peuvent à la place être retirées uniquement du catalogue. Aucun fichier n’est supprimé ni déplacé, même si le dossier est redevenu accessible entre-temps. Les entrées restent ensuite 7 jours dans la corbeille et peuvent y être restaurées.",
   storageSlow: "L’accès au lecteur prend plus de temps que d’habitude. L’opération continue, veuillez patienter.",
   errStorageBusy: "L’opération précédente sur le lecteur est encore en cours. Attendez qu’elle soit terminée.",
 };

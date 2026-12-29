@@ -3,6 +3,7 @@ import { canManageFiles, getSnapshot, blockFileOperations } from './webSession';
 import { clearMetadataError, getMetadataError, reportMetadataError } from './metadataErrors';
 import { messageOf } from './errors';
 import { fileOpsError, fileOpsMessage, isDomainRejection } from './fileOpsErrors';
+import { isUnreachableRefusal, offerUnreachableRemoval } from './unreachableRemoval';
 import type { FolderTrashResult } from '../types';
 import type { RestoreFileResult } from './moveUndo';
 import { diskSyncApplyBlock, diskSyncApplyStart, diskSyncPreview, type DiskBlock, type DiskSyncPreview, type DiskSyncSelection, type DiskSyncSkip } from './api/diskSync';
@@ -71,6 +72,13 @@ function checkResults(results: ItemResult[], labels: FileLabels = {}) {
   if (kept.length) reportOnce(kept.map(result => `${who(result.id)}${fileOpsMessage('kept')}`).join('\n'));
   if (failures.length) throw { fileOpsMessage: results.map(result => `${who(result.id)}${result.ok ? '✓' : fileOpsMessage(result.kind ?? 'generic')}`).join('\n'), kind: failures[0].kind, plain: failures.every(result => isDomainRejection(result.kind)) };
 }
+/** Entries the server refused to trash because their storage is unreachable may leave the catalog only, after the confirmation. */
+async function offerRemovalOfUnreachable(results: ItemResult[]) {
+  const refused = results.filter(item => !item.ok && isUnreachableRefusal(item.kind));
+  if (!refused.length) return;
+  const removed = new Set(await offerUnreachableRemoval(refused.map(item => String(item.id))));
+  for (const item of refused) if (removed.has(String(item.id))) { item.ok = true; delete item.kind; }
+}
 /** `quietKept`: the caller explains kept-on-disk itself (the confirmation dialog does). */
 export async function fileOp<T = unknown>(command: string, args: Record<string, unknown>, options: { quietKept?: boolean; labels?: FileLabels; onApplied?: (ids: string[]) => void } = {}): Promise<T> {
   if (!canManageFiles()) throw fileOpsError({kind:'revoked'});
@@ -78,6 +86,7 @@ export async function fileOp<T = unknown>(command: string, args: Record<string, 
   try {
     const result = await invoke<T>(command, args);
     outcome = result;
+    if (command === 'delete_files' && Array.isArray(result)) await offerRemovalOfUnreachable(result as ItemResult[]);
     if (Array.isArray(result)) checkResults(result as ItemResult[], options.labels);
     else if (result && typeof result === 'object' && 'kind' in result) {
       // A single object with a kind is an error shape even on HTTP 200.

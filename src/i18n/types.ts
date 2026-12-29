@@ -3809,6 +3809,10 @@ export interface Translations {
   errStorageFull: string;
   errStorageTimeout: string;
   errCatalogRootNotMounted: string;
+  unreachableRemoveTitle: string;
+  unreachableRemoveFolder: string;
+  unreachableRemoveStorage: string;
+  unreachableRemoveHint: string;
   storageSlow: string;
   errStorageBusy: string;
 }
