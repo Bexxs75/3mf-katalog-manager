@@ -124,7 +124,7 @@ describe('settings in the right-hand panel', () => {
     expect(currentItem()).toBe(navItem('sync'));
   });
 
-  it('Escape closes tips without returning to settings', async () => {
+  it('Escape in an open dialog closes only the dialog', async () => {
     await setup();
     fireEvent.click(gear());
     fireEvent.click(navItem('controls'));
@@ -133,7 +133,7 @@ describe('settings in the right-hand panel', () => {
     const dialog = screen.getByRole('dialog', { name: de.keyboardTipsTitle });
     fireEvent.keyDown(within(dialog).getByRole('tab', { name: de.keyboardTab }), { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: de.keyboardTipsTitle })).toBeNull();
-    expect(settings()).toBeNull();
+    expect(settings()).toBeVisible();
   });
 
   it('lies over the Printer Manager as an overlay with the same panel', async () => {

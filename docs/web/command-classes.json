@@ -67,6 +67,7 @@
     "folder_removal_summary": "web",
     "folder_trash_summary": "web",
     "frontend_ready": "C",
+    "save_main_window_state": "C",
     "get_app_version": "web",
     "get_auto_tagging": "web",
     "get_bug_report_info": "C",
