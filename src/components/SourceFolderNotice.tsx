@@ -35,7 +35,7 @@ export function SourceFolderNotice({ notice, onView, onClose }: { notice: Source
   const extras = notice.kind === 'found' || notice.kind === 'none' ? [
     ...(notice.truncated ? [t('sfTruncated')] : []),
     ...(notice.skipped > 0 ? [count(t('sfSkippedEntries'), notice.skipped)] : []),
-    ...(notice.unreachable > 0 ? [count(t('sfUnreachableFolders'), notice.unreachable)] : []),
+    ...(notice.unreachable > 0 ? [[count(t('sfUnreachableFolders'), notice.unreachable), ...(notice.paths ?? []).map(path => displayName(path))].join(' · ')] : []),
   ] : [];
 
   return (

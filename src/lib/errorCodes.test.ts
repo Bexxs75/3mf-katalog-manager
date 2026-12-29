@@ -102,3 +102,9 @@ describe('formatAppError', () => {
     expect(formatAppError(tIn(en), { message: 'database is locked' })).toBe('database is locked');
   });
 });
+
+it('translates storage failures and the empty catalog warning in all four languages', () => {
+  for (const key of ['errStorageOffline', 'errStorageFull', 'errStorageTimeout', 'errCatalogRootNotMounted'] as const) {
+    expect(new Set([de[key], en[key], fr[key], es[key]]).size).toBe(4);
+  }
+});

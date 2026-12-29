@@ -50,6 +50,11 @@ it.each(['sourceFolderDisconnected', 'sourceFolderUnreadable', 'sourceFolderMove
   },
 );
 
+it('names an unavailable mount even before the first file', () => {
+  show(0, 'sourceFolderDisconnected', ['NAS/Modelle']);
+  expect(screen.getByRole('alert')).toHaveTextContent('„NAS/Modelle“ ist leer oder nicht erreichbar');
+});
+
 it('identifies a destination write failure', () => {
   show(0, 'sourceImportWriteFailed', ['Katalog']);
   expect(screen.getByRole('alert')).toHaveTextContent('Zielordner „Katalog“');

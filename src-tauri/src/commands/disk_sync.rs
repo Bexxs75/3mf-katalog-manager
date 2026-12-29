@@ -37,7 +37,9 @@ impl From<String> for DiskSyncError {
 impl From<CmdError> for DiskSyncError {
     fn from(error: CmdError) -> Self {
         Self::new(
-            if error.message == "importActive" {
+            if error.message == "storageTimeout" {
+                "errStorageTimeout"
+            } else if error.message == "importActive" {
                 "importActive"
             } else {
                 "diskSyncFailed"
@@ -296,20 +298,19 @@ fn connection(state: &AppState) -> CmdResult<Connection> {
 }
 #[tauri::command]
 pub async fn scan_catalog_disk(app: tauri::AppHandle) -> SyncResult<DiskScan> {
-    tauri::async_runtime::spawn_blocking(move || {
+    storage_task(move || {
         let state = app.state::<AppState>();
         let _guard = state.import_jobs.gate.exclusive().map_err(CmdError::from)?;
         scan(&connection(&state)?)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn apply_catalog_disk_sync(
     app: tauri::AppHandle,
     selection: DiskSelection,
 ) -> SyncResult<DiskApplied> {
-    tauri::async_runtime::spawn_blocking(move || {
+    storage_task(move || {
         let state = app.state::<AppState>();
         let _guard = state.import_jobs.gate.exclusive().map_err(CmdError::from)?;
         let mut selection = selection;
@@ -317,7 +318,6 @@ pub async fn apply_catalog_disk_sync(
         apply(&mut connection(&state)?, selection)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

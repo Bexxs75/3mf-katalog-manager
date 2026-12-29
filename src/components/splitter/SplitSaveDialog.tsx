@@ -33,6 +33,7 @@ interface Props {
   sessionId: string;
   indices: number[];
   format: PartFormat;
+  originalName?: string;
   /** Pre-filled file name, for example `Vase-geteilt`. */
   defaultName: string;
   /** Pre-filled name of a new bundle: the original's name. */
@@ -54,7 +55,7 @@ interface Props {
  * name that exists (offering a free one) before anything is written. For the catalog it also says
  * that the original and the parts become a bundle, which can be switched off or named.
  */
-export function SplitSaveDialog({ target, sessionId, indices, format, defaultName, defaultBundleName, defaultLink, busy, error, onCancel, onConfirm, onSetConnectors, labels }: Props) {
+export function SplitSaveDialog({ target, sessionId, indices, format, originalName, defaultName, defaultBundleName, defaultLink, busy, error, onCancel, onConfirm, onSetConnectors, labels }: Props) {
   const t = useT();
   const id = useId();
   const [name, setName] = useState(defaultName);
@@ -62,6 +63,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
   const [link, setLink] = useState(defaultLink);
   const [bundleName, setBundleName] = useState(defaultBundleName);
   const [plan, setPlan] = useState<SavePlan | null>(null);
+  const [failedFolder, setFailedFolder] = useState<string>();
   const [planError, setPlanError] = useState<ReactNode>(null);
   const [checking, setChecking] = useState(true);
   const catalog = target === 'catalog';
@@ -76,7 +78,9 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
         setPlan(next); setPlanError(null); setChecking(false);
       }, reason => {
         if (!live) return;
-        setPlan(null); setPlanError(<ErrorText error={toAppError(reason)} />); setChecking(false);
+        const failure = toAppError(reason);
+        setFailedFolder(failure.params?.[failure.params.length - 1]);
+        setPlan(null); setPlanError(<ErrorText error={failure} />); setChecking(false);
       });
     }, PLAN_DELAY_MS);
     return () => { live = false; clearTimeout(timer); };
@@ -96,7 +100,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
     if (!ready || !plan) return;
     onConfirm({ name: name.trim(), folder: plan.folder, linkOriginal: catalog && link, bundleName: bundleName.trim() });
   };
-  const original = plan?.originalFile ?? '…';
+  const original = plan?.originalFile ?? (checking ? '…' : originalName ?? defaultBundleName);
 
   const footer = (
   <div className="flex flex-wrap justify-end gap-2 pt-1">
@@ -125,7 +129,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
 
         <div>
           <p className="m-0 mb-1 text-small font-semibold">{t('splitSaveFolder')}</p>
-          <p className="m-0 text-small break-all" data-testid="split-save-folder">{plan?.folder ?? '…'}</p>
+          <p className="m-0 text-small break-all" data-testid="split-save-folder">{plan?.folder ?? (checking ? '…' : folder ?? failedFolder ?? '…')}</p>
           {atOriginal && <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitSaveFolderOriginal')}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className={catalogActionButton} disabled={busy} onClick={pick}>{t('splitSavePickFolder')}</button>

@@ -361,6 +361,8 @@ pub fn walk_source_folder(
             }
         }
     }
+    // A disconnected mount can leave an ordinary, empty directory behind.
+    walked.unreachable |= visited == 0;
     walked.files.sort();
     walked
 }
@@ -529,6 +531,15 @@ pub fn reject_with_conn(
     persist_rejected(conn, validate_requested(&scans, requested)?)
 }
 
+fn selected_below(path: &str, root: &str) -> bool {
+    crate::safe_file::strip_root(Path::new(path), root).is_ok_and(|rel| {
+        !rel.as_os_str().is_empty()
+            && rel
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+    })
+}
+
 /// Every path of the request must be a file the scan just listed, which also means it
 /// lies below a registered source folder. Returns the paths with their scanned sizes.
 fn validate_requested(
@@ -543,9 +554,16 @@ fn validate_requested(
     let mut seen = HashSet::new();
     let mut accepted = Vec::new();
     for path in requested {
-        let size = listed
-            .get(path.as_str())
-            .ok_or_else(|| CmdError::coded(ErrorCode::SourceFileNotNew))?;
+        let size = listed.get(path.as_str()).ok_or_else(|| {
+            if scans
+                .iter()
+                .any(|s| s.unreachable && selected_below(path, &s.folder_path))
+            {
+                CmdError::coded(ErrorCode::StorageOffline)
+            } else {
+                CmdError::coded(ErrorCode::SourceFileNotNew)
+            }
+        })?;
         if seen.insert(path.as_str()) {
             accepted.push((PathBuf::from(path), *size));
         }
@@ -602,16 +620,7 @@ pub fn accepted_import_selection(
     let mut remaining = requested.to_vec();
     for scan in scans.iter().filter(|scan| scan.unreachable) {
         let before = remaining.len();
-        remaining.retain(|path| {
-            !crate::safe_file::strip_root(Path::new(path), &scan.folder_path).is_ok_and(
-                |relative| {
-                    !relative.as_os_str().is_empty()
-                        && relative
-                            .components()
-                            .all(|c| matches!(c, std::path::Component::Normal(_)))
-                },
-            )
-        });
+        remaining.retain(|path| !selected_below(path, &scan.folder_path));
         if remaining.len() != before {
             unreachable.push(scan.folder_path.clone());
         }

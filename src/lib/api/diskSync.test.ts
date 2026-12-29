@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
-import { applyCatalogDiskSync, countKnownCopies, declinedCopies, listKnownCopies, resetKnownCopies, type DiskScan } from './diskSync';
+import { diskSyncError, applyCatalogDiskSync, countKnownCopies, declinedCopies, listKnownCopies, resetKnownCopies, type DiskScan } from './diskSync';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 beforeEach(() => { vi.mocked(invoke).mockReset(); vi.mocked(invoke).mockResolvedValue(0); });
@@ -10,6 +10,10 @@ const scan: DiskScan = {
   newFolders: [], newFiles: [], renamedFiles: [], missingFiles: [], missingFolders: [], unreachableRoots: [], skippedPaths: [],
   trashBlockedCount: 0, knownCopyCount: 0, duplicateFiles: [copy('a.3mf'), copy('b.3mf')],
 };
+
+it('preserves the storage timeout when rechecking after Apply', () => {
+  expect(diskSyncError({ code: 'errStorageTimeout' }).code).toBe('errStorageTimeout');
+});
 
 describe('remembered copies api', () => {
   it('calls the three commands without arguments', async () => {

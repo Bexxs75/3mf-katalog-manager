@@ -27,6 +27,8 @@ pub struct ImportResultDto {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SkipReason {
+    EmptyFolder,
+    SourceUnreachable,
     /// The file has 0 bytes.
     Empty,
     /// Not a usable model: damaged, a different format, no geometry, or not readable.

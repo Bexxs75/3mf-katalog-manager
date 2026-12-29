@@ -103,7 +103,8 @@ fn can_restore(
             log::warn!(target: "backup", "Ziel {original} konnte nicht geprüft werden: {e}");
             false
         }
-        Ok(_) => false,
+        // restore_model uses a non-replacing alternate name for occupied model paths.
+        Ok(meta) => meta.is_file() && !prefix.starts_with("companion-"),
     }
 }
 
@@ -408,9 +409,11 @@ mod tests {
     fn an_occupied_original_place_is_never_touched() {
         let f = Fixture::new(false);
         put(&f.path, b"other");
-        assert_eq!(f.run(), CarryOverReport::default());
+        assert_eq!(f.run().restored, 1);
         assert_eq!(fs::read(&f.path).unwrap(), b"other");
-        assert_eq!(fs::read(f.trashed()).unwrap(), b"model");
+        let row = db::get_file(&f.conn, f.id).unwrap().unwrap();
+        assert_eq!(fs::read(row.path).unwrap(), b"model");
+        assert!(!f.trashed().exists());
         f.active();
     }
 

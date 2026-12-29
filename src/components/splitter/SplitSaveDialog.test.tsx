@@ -18,7 +18,7 @@ const plan = (over: Partial<splitter.SavePlan> = {}): splitter.SavePlan => ({
 
 function open(target: 'catalog' | 'export' = 'catalog') {
   const handlers = { onCancel: vi.fn(), onConfirm: vi.fn() };
-  show(<SplitSaveDialog target={target} sessionId="s1" indices={[0, 1]} format="3mf" defaultName="Vase-geteilt" defaultBundleName="Vase" defaultLink busy={false} error={null} {...handlers} />);
+  show(<SplitSaveDialog target={target} sessionId="s1" indices={[0, 1]} format="3mf" originalName="Vase.3mf" defaultName="Vase-geteilt" defaultBundleName="Vase" defaultLink busy={false} error={null} {...handlers} />);
   return { ...handlers, dialog: screen.getByRole('dialog') };
 }
 const confirmButton = (dialog: HTMLElement, label: string) => within(dialog).getByRole('button', { name: label });
@@ -40,6 +40,15 @@ it('pre-fills a new name, says the original stays and lists the new files', asyn
   await waitFor(() => expect(confirmButton(dialog, de.splitSaveConfirmCatalog)).toBeEnabled());
   fireEvent.click(confirmButton(dialog, de.splitSaveConfirmCatalog));
   expect(onConfirm).toHaveBeenCalledWith({ name: 'Vase-geteilt', folder: '/models', linkOriginal: true, bundleName: 'Vase' });
+});
+
+it('retains the original and the proposed folder on an unavailable drive', async () => {
+  vi.mocked(splitter.planSplitSave).mockRejectedValue({ message: 'storageOffline', expected: true, params: ['/nas/parts'] });
+  const { dialog } = open();
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(de.errStorageOffline);
+  expect(dialog).toHaveTextContent('Vase.3mf');
+  expect(screen.getByTestId('split-save-folder')).toHaveTextContent('/nas/parts');
+  expect(confirmButton(dialog, de.splitSaveConfirmCatalog)).toBeDisabled();
 });
 
 it('refuses a taken name and offers a free one instead of overwriting', async () => {

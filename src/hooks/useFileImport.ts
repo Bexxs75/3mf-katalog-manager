@@ -216,7 +216,17 @@ export function useFileImport(args: UseFileImportArgs) {
     },
     startArchives, pendingArchives, archiveDropTarget: pendingArchives ? archiveDropTarget : null,
     cancelArchives: async () => {
-      try { if (pendingArchives?.length) await api.discardArchiveImports(pendingArchives.map(a => a.path)); parents.current.clear(); setPendingArchives(null); }
+      try {
+        if (pendingArchives?.length) {
+          await api.discardArchiveImports(pendingArchives.map(a => a.path));
+          const status = new Map(pendingArchives.map(a => [a.path, a.status]));
+          setResult(previous => previous && ({ ...previous, groups: { ...previous.groups,
+            archive: previous.groups.archive.map(a => a.state === 'pending' && status.has(a.path)
+              ? { ...a, cancelled: true, noModels: status.get(a.path) === 'noModels' } : a),
+          } }));
+        }
+        parents.current.clear(); setPendingArchives(null);
+      }
       catch (e) { setError(toAppError(e)); }
     },
     mergeImported, importBanner, dismissImportBanner: () => setImportBanner(null),

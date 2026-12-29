@@ -91,8 +91,20 @@ impl SourceAdapter<'_> {
     }
     pub(super) fn import_selection(&self, idx: usize, rel: &str) -> ImportResult<sources::Walked> {
         let path = self.requested(idx, rel)?;
-        self.directory(&path).map_err(|_| denied())?;
+        self.directory(&path).map_err(|e| {
+            use katalog_core::file_error::FileError;
+            match FileError::classify(&e) {
+                FileError::Offline | FileError::Missing => {
+                    ImportError::coded(ErrorCode::SourceFolderDisconnected)
+                }
+                FileError::Full => ImportError::coded(ErrorCode::SourceImportSpace),
+                _ => denied(),
+            }
+        })?;
         let walked = sources::walk_source_folder(self, &path, MAX_SCAN_DEPTH, MAX_SCAN_ENTRIES);
+        if walked.unreachable {
+            return Err(ImportError::coded(ErrorCode::SourceFolderDisconnected));
+        }
         if walked.truncated {
             return Err(ImportError::coded(ErrorCode::SourceImportLimit));
         }

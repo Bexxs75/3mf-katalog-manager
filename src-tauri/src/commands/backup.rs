@@ -9,20 +9,24 @@ pub(super) use imported_paths::validate_path as validate_imported_local_path;
 /// connection may be in WAL mode, and fs::copy could catch an inconsistent state.
 #[tauri::command]
 pub async fn export_catalog(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<bool> {
+    let filename = format!(
+        "3mf-katalog-backup_{}.zip",
+        chrono::Utc::now().format("%Y-%m-%d")
+    );
+    #[cfg(not(target_os = "macos"))]
     let picked = app
         .dialog()
         .file()
         .add_filter("ZIP-Archiv", &["zip"])
-        .set_file_name(format!(
-            "3mf-katalog-backup_{}.zip",
-            chrono::Utc::now().format("%Y-%m-%d")
-        ))
-        .blocking_save_file();
-
-    let Some(picked) = picked else {
+        .set_file_name(filename)
+        .blocking_save_file()
+        .map(|file| file.into_path().map_err(|e| e.to_string()))
+        .transpose()?;
+    #[cfg(target_os = "macos")]
+    let picked = mac_backup_destination(&app, filename).await?;
+    let Some(dest_path) = picked else {
         return Ok(false);
     };
-    let dest_path = picked.into_path().map_err(|e| e.to_string())?;
     let settings_json = katalog_core::ui_settings::backup(
         state
             .db_path
@@ -30,9 +34,60 @@ pub async fn export_catalog(app: tauri::AppHandle, state: State<'_, AppState>) -
             .ok_or_else(|| CmdError::coded(ErrorCode::UiSettingsUnavailable))?,
     )
     .map_err(CmdError::coded)?;
-    write_catalog_backup(&state.db, &dest_path, &settings_json)?;
+    storage_task(move || {
+        use tauri::Manager;
+        write_catalog_backup(&app.state::<AppState>().db, &dest_path, &settings_json)
+    })
+    .await?;
     log::info!(target: "backup", "Sicherung erstellt");
     Ok(true)
+}
+
+// rfd 0.16 unwraps both URL and path in the NSSavePanel completion callback.
+// Either can be nil after the destination disappears. Never unwind through Cocoa.
+#[cfg(target_os = "macos")]
+async fn mac_backup_destination(
+    app: &tauri::AppHandle,
+    filename: String,
+) -> CmdResult<Option<PathBuf>> {
+    use objc2_app_kit::{NSModalResponseOK, NSSavePanel};
+    use objc2_foundation::{MainThreadMarker, NSArray, NSString};
+    let (send, receive) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let result = MainThreadMarker::new()
+            .ok_or_else(|| CmdError::coded(ErrorCode::StorageOffline))
+            .and_then(|mtm| {
+                let panel = NSSavePanel::savePanel(mtm);
+                panel.setNameFieldStringValue(&NSString::from_str(&filename));
+                #[allow(deprecated)]
+                panel.setAllowedFileTypes(Some(&NSArray::from_slice(&[&*NSString::from_str(
+                    "zip",
+                )])));
+                let accepted = panel.runModal() == NSModalResponseOK;
+                backup_panel_result(accepted, panel.URL().and_then(|url| url.to_file_path()))
+            });
+        let _ = send.send(result);
+    })
+    .map_err(|e| e.to_string())?;
+    receive.await.map_err(|e| e.to_string())?
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn backup_panel_result(accepted: bool, path: Option<PathBuf>) -> CmdResult<Option<PathBuf>> {
+    if !accepted {
+        return Ok(None);
+    }
+    path.map(Some)
+        .ok_or_else(|| CmdError::coded(ErrorCode::StorageOffline))
+}
+
+#[test]
+fn a_save_panel_without_a_url_is_only_cancellation_when_not_accepted() {
+    assert_eq!(backup_panel_result(false, None).unwrap(), None);
+    assert_eq!(
+        backup_panel_result(true, None).unwrap_err().message,
+        "storageOffline"
+    );
 }
 
 /// Writes the backup ZIP (consistent snapshot of the catalog DB plus the

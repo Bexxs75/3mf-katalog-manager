@@ -27,3 +27,4 @@ RestartRequired json="restart_required" display=restart_required some="restart_r
 NotStarted json="not_started" display=not_started some="not_started" err={"Err":"not_started"}
 Internal json="internal" display=internal some="internal" err={"Err":"internal"}
 SourceMissing json="source_missing" display=source_missing some="source_missing" err={"Err":"source_missing"}
+StorageOffline json="storage_offline" display=storage_offline some="storage_offline" err={"Err":"storage_offline"}

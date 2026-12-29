@@ -709,6 +709,16 @@ fn disconnected_selection_only_submits_freshly_listed_files() {
         .flat_map(|s| s.files.into_iter().map(|file| file.path))
         .collect();
     assert_eq!(chosen.len(), 2);
+    std::fs::remove_file(share.join("part.stl")).unwrap();
+    let empty = accepted_import_selection(&f.state(), &chosen, MAX_SCAN_ENTRIES).unwrap();
+    assert_eq!(empty.paths, [local.join("part.stl")]);
+    assert_eq!(empty.unreachable, [share.to_string_lossy()]);
+    assert_eq!(
+        reject_with_state(&f.state(), &chosen, MAX_SCAN_ENTRIES)
+            .unwrap_err()
+            .message,
+        "storageOffline"
+    );
     std::fs::remove_dir_all(&share).unwrap();
     let select = |paths: &[String]| accepted_import_selection(&f.state(), paths, MAX_SCAN_ENTRIES);
     let result = select(&chosen).unwrap();

@@ -120,6 +120,28 @@ fn part_names_never_reuse_a_taken_name() {
 }
 
 #[test]
+#[cfg(unix)]
+fn direct_stl_detects_a_full_share_at_close_and_removes_the_partial_file() {
+    let dir = TempDir::new("stl-close");
+    let session = dir.0.join("session");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    cube_stl(&session.join("out/part.stl"));
+    let target = dir.0.join("target");
+    std::fs::create_dir(&target).unwrap();
+    katalog_core::safe_file::set_close_error(Some(libc::ENOSPC));
+    let result = write_any(
+        &session,
+        &[&part("part.stl")],
+        &target,
+        "part",
+        PartFormat::Stl,
+    );
+    katalog_core::safe_file::set_close_error(None);
+    assert_eq!(result.unwrap_err().message, "storageFull");
+    assert_eq!(std::fs::read_dir(target).unwrap().count(), 0);
+}
+
+#[test]
 fn parts_are_written_as_stl_and_as_3mf_that_reads_back_closed() {
     let dir = TempDir::new("write");
     let session = dir.0.join("session");

@@ -104,9 +104,15 @@ pub struct MoveRefusal {
 
 impl MoveRefusal {
     fn new(code: &'static str, error: impl Into<CmdError>) -> Self {
+        let error = error.into();
+        let code = match error.message.as_str() {
+            "storageOffline" => "storageOffline",
+            "storageFull" => "storageFull",
+            _ => code,
+        };
         Self {
             code,
-            error: error.into(),
+            error,
             origin: None,
         }
     }
@@ -177,12 +183,22 @@ pub fn move_file(
     // Without these checks the OS error ("No such file or directory") would reach
     // the user as an unexpected fault, although the catalog is merely out of date.
     if !fs.is_dir(&target_dir) {
+        if let Err(e) = fs.symlink_metadata(&target_dir) {
+            if let Some(code) = crate::file_error::FileError::classify(&e).code() {
+                return Err(MoveRefusal::new(code.as_str(), CmdError::coded(code)));
+            }
+        }
         return Err(MoveRefusal::new(
             "target_missing",
             CmdError::coded_with(ErrorCode::TargetFolderMissingOnDisk, [target_dir.display()]),
         ));
     }
     if !fs.is_file(&old_path) {
+        if let Err(e) = fs.symlink_metadata(&old_path) {
+            if let Some(code) = crate::file_error::FileError::classify(&e).code() {
+                return Err(MoveRefusal::new(code.as_str(), CmdError::coded(code)));
+            }
+        }
         return Err(MoveRefusal::new(
             "source_missing",
             CmdError::coded_with(ErrorCode::FileMissingOnDisk, [old_path.display()]),

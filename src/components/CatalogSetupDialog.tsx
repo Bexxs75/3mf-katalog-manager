@@ -112,6 +112,11 @@ export function CatalogSetupDialog({ onClose, onLater, onImported, onBaseDirSet 
       setBusy('adopt');
       const before = await invoke<Folder[]>('list_folders');
       const result = await invoke<ImportResultDto>('import_dropped', { paths: [path] });
+      // A failed root scan must not register (and potentially recreate) a disconnected share.
+      if (result.skipped?.some(entry => entry.path === path && entry.reason === 'sourceUnreachable')) {
+        setError({ message: t('impSourceUnreachable') + ' · ' + displayName(path), unexpected: false });
+        return;
+      }
       const after = await invoke<Folder[]>('list_folders');
       const newFolders = after.filter((f) => !before.some((b) => b.id === f.id)).length;
       // Create a folder row even without models - otherwise the location
@@ -120,6 +125,11 @@ export function CatalogSetupDialog({ onClose, onLater, onImported, onBaseDirSet 
 
       onBaseDirSet(path);
       onImported(result);
+      const skipped = result.skipped?.find(entry => ['failed', 'emptyFolder', 'sourceUnreachable'].includes(entry.reason));
+      if (skipped) {
+        const key = skipped.reason === 'emptyFolder' ? 'impEmptyFolder' : skipped.reason === 'sourceUnreachable' ? 'impSourceUnreachable' : 'impReadFailed';
+        setError({ message: t(key) + ' · ' + displayName(skipped.path), unexpected: false });
+      }
       setDone({ kind: 'adopt', path, files: result.imported.length, folders: newFolders });
     } catch (e) {
       setError(toAppError(e));

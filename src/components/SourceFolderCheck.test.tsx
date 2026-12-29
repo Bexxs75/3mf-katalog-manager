@@ -60,13 +60,14 @@ describe('check notice', () => {
   });
 
   it('says so when nothing is new and mentions truncated, skipped and unreachable', async () => {
-    vi.mocked(api.scanSourceFolders).mockResolvedValue([scan({ files: [], truncated: true, skipped: 2 }), scan({ folderId: 'f2', files: [], unreachable: true })]);
+    vi.mocked(api.scanSourceFolders).mockResolvedValue([scan({ files: [], truncated: true, skipped: 2 }), scan({ folderId: 'f2', folderPath: '//nas/Models', files: [], unreachable: true })]);
     setup(); check();
     const notice = await screen.findByRole('status');
     expect(notice).toHaveTextContent('Keine neuen Dateien in den Quellordnern');
     expect(notice).toHaveTextContent('Die Prüfung wurde bei sehr vielen Einträgen beendet');
     expect(notice).toHaveTextContent('2 Einträge konnten nicht gelesen werden.');
     expect(notice).toHaveTextContent('1 Quellordner ist nicht erreichbar.');
+    expect(notice).toHaveTextContent('//nas/Models');
     expect(screen.queryByRole('button', { name: 'Ansehen' })).not.toBeInTheDocument();
   });
 

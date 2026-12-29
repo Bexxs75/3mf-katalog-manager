@@ -48,6 +48,7 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
   const params = job.params?.map(displayName) ?? [];
   const detail = job.kind === 'sourceImportWriteFailed' && params.length >= 1 ? t('errSourceImportWriteFailed')
     : job.kind === 'sourceFolderDisconnected' && params.length >= 2 ? t('errSourceFolderDisconnected')
+    : job.kind === 'sourceFolderDisconnected' && params.length === 1 ? t('sfiUnavailable')
     : job.kind === 'sourceFolderUnreadable' && params.length >= 2 ? t('sfiReadFailed')
     : job.kind === 'sourceFolderMoved' && params.length >= 2 ? t('sfiMoved')
     : null;

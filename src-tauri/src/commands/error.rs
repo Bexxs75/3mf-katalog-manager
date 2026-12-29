@@ -129,6 +129,11 @@ impl CmdError {
 impl From<String> for CmdError {
     #[track_caller]
     fn from(message: String) -> Self {
+        if let Some(code) = katalog_core::file_error::FileError::from_message(&message)
+            .and_then(|cause| cause.code())
+        {
+            return Self::coded(code);
+        }
         let at = std::panic::Location::caller();
         log::log!(target: "cmd", Self::input_log_level(false), "{message} ({}:{})", at.file(), at.line());
         Self {

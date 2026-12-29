@@ -46,6 +46,16 @@ describe('CatalogSetupDialog', () => {
     expect(onLater).not.toHaveBeenCalled();
   });
 
+  it('names the failed share and does not recreate or register it', async () => {
+    vi.mocked(invoke).mockImplementation(async cmd => cmd === 'pick_folder_path' ? '/nas'
+      : cmd === 'import_dropped' ? { imported: [], skipped: [{ path: '/nas', reason: 'sourceUnreachable' }] } : []);
+    render(<LanguageProvider><CatalogSetupDialog onClose={vi.fn()} onLater={vi.fn()}
+      onImported={vi.fn()} onBaseDirSet={vi.fn()} /></LanguageProvider>);
+    fireEvent.click(screen.getByText(de.catalogSetupAdoptTitle));
+    expect(await screen.findByText(/\/nas/)).toHaveTextContent(de.impSourceUnreachable);
+    expect(invoke).not.toHaveBeenCalledWith('register_catalog_base_dir', expect.anything());
+  });
+
   it('registers an adopted folder as catalog base dir, even when it contains no models', async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => {
       if (cmd === 'pick_folder_path') return Promise.resolve('/modelle');

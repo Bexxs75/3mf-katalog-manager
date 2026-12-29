@@ -72,6 +72,7 @@ pub enum Error {
     UploadLength,
     /// Writing the upload would leave too little free space.
     InsufficientStorage,
+    StorageOffline,
     RestartRequired,
     NotStarted,
     Internal,
@@ -93,15 +94,20 @@ impl From<std::io::Error> for Error {
         if e.kind() == std::io::ErrorKind::InvalidData {
             return Self::PathUnresolvable;
         }
+        use crate::file_error::FileError;
+        match FileError::classify(&e) {
+            FileError::Offline => return Self::StorageOffline,
+            FileError::Full => return Self::InsufficientStorage,
+            FileError::Missing => return Self::NotFound,
+            FileError::Unsafe => return Self::PathUnresolvable,
+            FileError::Other => {}
+        }
         match e.raw_os_error() {
             Some(libc::EXDEV) => Self::CrossDevice,
             Some(libc::EBUSY) => Self::Busy,
             Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP) => Self::Unsupported,
             Some(libc::EEXIST | libc::ENOTEMPTY) => Self::Conflict,
-            Some(libc::ENOENT) => Self::NotFound,
-            Some(libc::ELOOP | libc::ENOTDIR) => Self::PathUnresolvable,
-            // Out of space or quota: the caller can free some, so it is not an internal fault.
-            Some(libc::ENOSPC | libc::EDQUOT | libc::EFBIG) => Self::InsufficientStorage,
+            Some(libc::EFBIG) => Self::InsufficientStorage,
             _ => Self::Internal,
         }
     }

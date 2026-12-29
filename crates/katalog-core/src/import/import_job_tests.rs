@@ -1460,6 +1460,98 @@ fn a_source_file_that_no_longer_exists_is_skipped_as_source_missing() {
 }
 
 #[test]
+fn empty_folder_is_named_in_both_job_and_setup_results() {
+    let fixture = Fixture::new();
+    let service = ImportJobs::default();
+    let job = service
+        .enqueue(ImportSource::SetupAdopt, None, false, None)
+        .unwrap();
+    service.next().unwrap();
+    let mut conn = db::connect_in_memory().unwrap();
+    finish_models(&service, &job, &mut conn, std::slice::from_ref(&fixture.0));
+    let result = job.result().unwrap();
+    assert_partition(&result, 1);
+    assert_eq!(result.groups.skipped[0].path, fixture.0.to_string_lossy());
+    assert_eq!(
+        job.take_legacy().unwrap().skipped[0].reason,
+        files::SkipReason::EmptyFolder
+    );
+}
+
+#[test]
+fn in_place_folder_import_discards_an_unlinked_model_and_its_duplicate_link() {
+    struct Unlink;
+    impl ImportReader for Unlink {
+        fn read(&self, path: &Path) -> CmdResult<NewFile> {
+            let model = FileReader.read(path)?;
+            std::fs::remove_file(path).unwrap();
+            Ok(model)
+        }
+    }
+    let fixture = Fixture::new();
+    let first = fixture.stl(1);
+    std::fs::copy(first, fixture.0.join("same.stl")).unwrap();
+    let service = ImportJobs {
+        reader: Arc::new(Unlink),
+        ..ImportJobs::default()
+    };
+    let job = service
+        .enqueue(ImportSource::Folder, None, false, None)
+        .unwrap();
+    service.next().unwrap();
+    let mut conn = db::connect_in_memory().unwrap();
+    finish_models(&service, &job, &mut conn, &[fixture.0.clone()]);
+    let result = job.result().unwrap();
+    assert_partition(&result, 2);
+    assert_eq!(result.groups.skipped[0].reason, "sourceMissing");
+    assert!(db::list_files(&conn).unwrap().is_empty());
+    assert_eq!(result.groups.duplicate.len(), 1);
+    assert!(result.groups.duplicate[0].existing_file_id.is_none());
+    assert!(result.groups.duplicate[0].existing_file_name.is_none());
+}
+
+#[test]
+fn losing_a_confined_root_during_placement_is_not_a_deletion() {
+    struct Disconnect(PathBuf);
+    impl ImportEvents for Disconnect {
+        fn emit(&self, name: &str, payload: serde_json::Value) {
+            if name == "import://progress" && payload["state"] == "placing" {
+                std::fs::rename(&self.0, self.0.with_extension("offline")).unwrap();
+                #[cfg(unix)]
+                std::fs::create_dir(&self.0).unwrap();
+            }
+        }
+    }
+    let fixture = Fixture::new();
+    let paths = vec![fixture.stl(1)];
+    let service = ImportJobs {
+        events: Arc::new(Disconnect(fixture.0.clone())),
+        ..ImportJobs::default()
+    };
+    let job = service
+        .enqueue_confined(
+            ImportSource::Files,
+            Some("1".into()),
+            true,
+            None,
+            JobInput::Models(paths.clone()),
+            None,
+            vec![fixture.0.clone()],
+        )
+        .unwrap();
+    service.next().unwrap();
+    let mut conn = db::connect_in_memory().unwrap();
+    finish_models(&service, &job, &mut conn, &paths);
+    let result = job.result().unwrap();
+    std::fs::remove_dir_all(fixture.0.with_extension("offline")).unwrap();
+    assert_eq!(
+        result.groups.imported_not_placed[0].reason,
+        "sourceUnreachable"
+    );
+    assert_eq!(db::list_files(&conn).unwrap().len(), 1);
+}
+
+#[test]
 fn confined_sources_gone_at_placement_are_skipped_but_collisions_stay_imported() {
     struct ChangeSources(PathBuf, PathBuf);
     impl ImportEvents for ChangeSources {

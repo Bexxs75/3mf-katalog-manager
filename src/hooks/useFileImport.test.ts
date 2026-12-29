@@ -66,11 +66,12 @@ it('restores a missed terminal event from session storage', async () => {
   expect(invoke).toHaveBeenCalledWith('get_import_state', {jobId: 'j1'}); expect(refreshFiles).toHaveBeenCalledOnce();
 });
 it('opens pending archives and discards grants on cancellation', async () => {
-  vi.mocked(invoke).mockImplementation(async cmd => cmd === 'inspect_archives' ? [{path: '/a.zip', status: 'ok'}] : null);
+  vi.mocked(invoke).mockImplementation(async cmd => cmd === 'inspect_archives' ? [{path: '/a.zip', status: 'noModels'}] : null);
   const { result } = setup(); const value = finished(); value.groups.archive = [{path: '/a.zip', state: 'pending', grantId: 'g'}];
   await act(async () => events.handlers['import://finished']({payload: value}));
-  expect(result.current.pendingArchives).toEqual([{path: '/a.zip', status: 'ok'}]);
+  expect(result.current.pendingArchives).toEqual([{path: '/a.zip', status: 'noModels'}]);
   await act(async () => result.current.cancelArchives());
+  expect(result.current.result?.groups.archive[0]).toMatchObject({ cancelled: true, noModels: true });
   expect(invoke).toHaveBeenCalledWith('discard_archive_imports', {paths: ['/a.zip']}); expect(result.current.pendingArchives).toBeNull();
 });
 it('unsubscribes listeners on unmount', async () => {

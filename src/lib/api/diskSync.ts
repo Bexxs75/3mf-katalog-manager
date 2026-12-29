@@ -69,7 +69,7 @@ export const listKnownCopies = () => invoke<KnownCopyList>('list_known_copies');
 /** Forgets all remembered copies, so the next sync offers them again. Returns how many. */
 export const resetKnownCopies = () => invoke<number>('reset_known_copies');
 
-export const diskSyncErrorCodes = ['diskSyncStale', 'diskSyncPathChanged', 'diskSyncRootUnreachable', 'diskSyncImportFailed', 'diskSyncFailed'] as const;
+export const diskSyncErrorCodes = ['errStorageTimeout', 'diskSyncStale', 'diskSyncPathChanged', 'diskSyncRootUnreachable', 'diskSyncImportFailed', 'diskSyncFailed'] as const;
 export type DiskSyncErrorCode = typeof diskSyncErrorCodes[number] | 'importLockedHint';
 export interface DiskSyncError { code: DiskSyncErrorCode; paths: string[] }
 export function diskSyncError(error: unknown): DiskSyncError {

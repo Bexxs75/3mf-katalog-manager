@@ -3356,6 +3356,8 @@ export interface Translations {
   mcNone: string;
   mcFileMissing: string;
   mcApply: string;
+  sfiUnavailable: string;
+  impEmptyFolder: string;
   impSourceUnreachable: string;
   moveReasonAlreadyThere: string;
   moveReasonCode: string;
@@ -3802,6 +3804,9 @@ export interface Translations {
   errSourceFolderDisconnected: string;
   errSourceImportWriteFailed: string;
   webRestoreSourceMissing: string;
+  errStorageOffline: string;
+  errStorageFull: string;
+  errStorageTimeout: string;
   errCatalogRootNotMounted: string;
 }
 

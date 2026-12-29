@@ -6,15 +6,19 @@ import type { ImportJobResult } from '../types';
 import type { Translations } from '../i18n/types';
 import { countsWithArchiveModels } from '../lib/importCounts';
 import './import.css';
-const reasons: Record<string, keyof Translations> = { empty: 'impEmpty', invalid: 'impInvalid', failed: 'impReadFailed', sourceMissing: 'impSourceMissing', sourceUnreachable: 'impSourceUnreachable', unsupported: 'impUnsupported', notStarted: 'impNotStarted', cancelled: 'impReasonCancelled', targetMissing: 'impTargetMissing', moveFailed: 'impMoveFailed', protected: 'impProtected', jobFailed: 'impJobFailed', unsafe: 'impUnsafe', blocked: 'impBlocked', existing: 'impExisting', path: 'impPath', hash: 'impHash' };
+const reasons: Record<string, keyof Translations> = { emptyFolder: 'impEmptyFolder', storageFull: 'errStorageFull', storageOffline: 'errStorageOffline', empty: 'impEmpty', invalid: 'impInvalid', failed: 'impReadFailed', sourceMissing: 'impSourceMissing', sourceUnreachable: 'impSourceUnreachable', unsupported: 'impUnsupported', notStarted: 'impNotStarted', cancelled: 'impReasonCancelled', targetMissing: 'impTargetMissing', moveFailed: 'impMoveFailed', protected: 'impProtected', jobFailed: 'impJobFailed', unsafe: 'impUnsafe', blocked: 'impBlocked', existing: 'impExisting', path: 'impPath', hash: 'impHash' };
 function reasonText(t: ReturnType<typeof useT>, key: string) {
   return Object.prototype.hasOwnProperty.call(reasons, key) ? t(reasons[key]) as string : key;
 }
 
 export function firstImportIssue(result: ImportJobResult, t: ReturnType<typeof useT>) {
   for (const archive of result.groups.archive) {
-    if (archive.state === 'pending') continue;
-    if (archive.error && archive.error !== 'cancelled') return reasonText(t, archive.error);
+    if (archive.state === 'pending') {
+      if (archive.cancelled) return t(archive.noModels ? 'archiveStatusNoModels' : 'impPending');
+      continue;
+    }
+    if (archive.error === 'cancelled') return t('impArchiveCancelled');
+    if (archive.error) return reasonText(t, archive.error);
     if (archive.state === 'failed' && !archive.error) return t('impReadFailed');
     if (archive.deleteError) return archive.deleteError;
     const entry = archive.models.skipped[0];
@@ -22,7 +26,9 @@ export function firstImportIssue(result: ImportJobResult, t: ReturnType<typeof u
   }
   const entry = result.groups.skipped.find(r => r.reason !== 'notStarted')
     ?? result.groups.importedNotPlaced.find(r => r.reason !== 'cancelled');
-  return entry && reasonText(t, entry.reason);
+  if (!entry) return undefined;
+  const message = reasonText(t, entry.reason);
+  return ['emptyFolder', 'sourceUnreachable'].includes(entry.reason) ? message + ' · ' + entry.path : message;
 }
 
 const tabs = ['impTabSkipped', 'impTabDuplicate', 'impTabNotPlaced', 'impTabArchive'] as const;
@@ -47,7 +53,7 @@ export function ImportResultDialog({result, onClose, returnFocus, onSelectModel,
     };
     const archive: Row[] = [];
     for (const a of result.groups.archive) {
-      archive.push({path: a.path, reason: a.state === 'pending' ? t('impPending') : a.error ? (a.error === 'cancelled' ? t('impArchiveCancelled') : reason(a.error)) : a.state === 'failed' ? t('impReadFailed') : t('impExtracted').replace('{path}', a.extractedTo ?? '')});
+      archive.push({path: a.path, reason: a.state === 'pending' ? t(a.noModels ? 'archiveStatusNoModels' : 'impPending') : a.error ? (a.error === 'cancelled' ? t('impArchiveCancelled') : reason(a.error)) : a.state === 'failed' ? t('impReadFailed') : t('impExtracted').replace('{path}', a.extractedTo ?? '')});
       if (a.state !== 'pending') {
         const where = a.extractedTo ?? a.path;
         if (a.companionsAssigned > 0) archive.push({path: where, reason: formatCount(t('archiveSummaryCompanionsAssigned'), a.companionsAssigned), nested: true});

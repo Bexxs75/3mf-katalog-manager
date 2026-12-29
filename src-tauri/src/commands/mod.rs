@@ -1,4 +1,47 @@
 mod disk_sync;
+
+// A kernel filesystem call can outlive the dialog. Keep ownership and cleanup
+// on the blocking thread until it actually returns.
+async fn storage_task<T, E>(work: impl FnOnce() -> Result<T, E> + Send + 'static) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: Send + From<CmdError> + From<String> + 'static,
+{
+    storage_task_with_limit(std::time::Duration::from_secs(60), work).await
+}
+
+async fn storage_task_with_limit<T, E>(
+    limit: std::time::Duration,
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: Send + From<CmdError> + From<String> + 'static,
+{
+    tokio::time::timeout(limit, tauri::async_runtime::spawn_blocking(work))
+        .await
+        .map_err(|_| E::from(CmdError::coded(ErrorCode::StorageTimeout)))?
+        .map_err(|e| E::from(e.to_string()))?
+}
+
+#[test]
+fn blocked_storage_returns_a_timeout_and_worker_can_still_clean_up() {
+    use std::{sync::mpsc, time::Duration};
+    let (release, blocked) = mpsc::channel();
+    let (cleaned, done) = mpsc::channel();
+    let result: CmdResult<()> = tauri::async_runtime::block_on(storage_task_with_limit(
+        Duration::from_millis(25),
+        move || {
+            blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+            cleaned.send(()).unwrap();
+            Ok(())
+        },
+    ));
+    assert_eq!(result.unwrap_err().message, "storageTimeout");
+    release.send(()).unwrap();
+    done.recv_timeout(Duration::from_secs(5)).unwrap();
+}
+
 pub use disk_sync::*;
 mod runtime_environment;
 pub use runtime_environment::*;
