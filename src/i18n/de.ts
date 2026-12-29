@@ -3768,6 +3768,10 @@ export const de: Translations = {
   errStorageFull: "Am Ziel ist kein Speicherplatz mehr frei. Speicherplatz freigeben und erneut versuchen.",
   errStorageTimeout: "Das Laufwerk antwortet nicht rechtzeitig. Der Vorgang kann noch abgeschlossen werden. Vor einem neuen Versuch Verbindung und Dateien prüfen.",
   errCatalogRootNotMounted: 'Der Katalogordner „{0}“ ist leer, obwohl der Katalog dort Modelle führt. Vermutlich ist das Laufwerk oder die Netzfreigabe nicht eingehängt. Es wurde nichts geschrieben.',
+  unreachableRemoveTitle: "Nur aus dem Katalog entfernen?",
+  unreachableRemoveFolder: "Der Ordner „{folder}“ ist nicht erreichbar: gelöscht, nicht eingehängt oder die Netzfreigabe ist getrennt. Die Einträge darin können deshalb nicht in den Papierkorb gelegt werden.",
+  unreachableRemoveStorage: "Das Laufwerk oder die Netzfreigabe ist nicht erreichbar. Die betroffenen Einträge können deshalb nicht in den Papierkorb gelegt werden.",
+  unreachableRemoveHint: "Sie können stattdessen nur aus dem Katalog entfernt werden. Dateien werden dabei weder gelöscht noch verschoben, auch nicht, wenn der Ordner inzwischen wieder erreichbar ist. Die Einträge liegen danach 7 Tage im Papierkorb und lassen sich dort wiederherstellen.",
   storageSlow: "Der Zugriff auf das Laufwerk dauert länger als üblich. Der Vorgang läuft weiter, bitte warten.",
   errStorageBusy: "Der vorherige Vorgang auf dem Laufwerk läuft noch. Bitte warten, bis er beendet ist.",
 };

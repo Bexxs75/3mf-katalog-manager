@@ -4,6 +4,7 @@ import errorCodes from '../errorCodes.json';
 import { isReadOnly } from '../readOnly';
 import { fileOp, fileOpsBatch, trashFolderWeb } from '../fileOps';
 import { invoke } from '../transport';
+import { isUnreachableRefusal, offerUnreachableRemoval } from '../unreachableRemoval';
 import type { Folder, FolderTrashResult, FolderTrashSummary } from '../../types';
 
 export function listFolders() {
@@ -56,7 +57,18 @@ export function renameFolder(folderId: string, name: string) {
 export function folderTrashSummary(folderId: string) {
   return invoke<FolderTrashSummary>('folder_trash_summary', { folderId });
 }
-export function trashFolder(folderId: string, onProgress?: (done: number, total: number) => void) {
-  if (isReadOnly()) return trashFolderWeb(folderId, onProgress);
-  return invoke<FolderTrashResult>('trash_folder', { folderId });
+export async function trashFolder(folderId: string, onProgress?: (done: number, total: number) => void): Promise<FolderTrashResult> {
+  const run = () => isReadOnly() ? trashFolderWeb(folderId, onProgress) : invoke<FolderTrashResult>('trash_folder', { folderId });
+  const result = await run();
+  // Models of an unreachable folder stay behind; after the confirmation they leave the catalog only.
+  const refused = (result?.failed ?? []).filter(failure => isUnreachableRefusal(failure.reason));
+  if (!refused.length) return result;
+  const folder = refused[0].path.replace(/[\\/][^\\/]*$/, '') || null;
+  const removed = new Set(await offerUnreachableRemoval(refused.map(failure => failure.fileId), folder));
+  if (!removed.size) return result;
+  const merged = { ...result, trashedModelCount: result.trashedModelCount + removed.size, trashedFileIds: [...(result.trashedFileIds ?? []), ...removed], failed: result.failed.filter(failure => !removed.has(failure.fileId)) };
+  // The desktop keeps a folder's rows while a model is left in it; with all models gone a second run takes them.
+  if (isReadOnly() || merged.failed.length) return merged;
+  const rest = await run();
+  return { ...merged, failed: rest.failed, removedFolderCount: merged.removedFolderCount + rest.removedFolderCount, keptOnDisk: rest.keptOnDisk };
 }

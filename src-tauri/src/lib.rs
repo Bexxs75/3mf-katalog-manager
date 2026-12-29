@@ -609,6 +609,7 @@ pub fn run() {
             commands::set_sync_auto_add,
             commands::delete_files,
             commands::remove_files_from_catalog,
+            commands::remove_unreachable_files,
             commands::folder_removal_summary,
             commands::remove_folder_from_catalog,
             commands::folder_trash_summary,

@@ -3768,6 +3768,10 @@ export const es: Translations = {
   errStorageFull: "El destino está lleno. Libera espacio e inténtalo de nuevo.",
   errStorageTimeout: "La unidad tarda demasiado en responder. La operación aún puede completarse. Comprueba la conexión y los archivos antes de volver a intentarlo.",
   errCatalogRootNotMounted: "La carpeta del catálogo «{0}» está vacía aunque contiene modelos registrados. Es probable que la unidad o el recurso de red no esté montado. No se ha escrito nada.",
+  unreachableRemoveTitle: "¿Quitar solo del catálogo?",
+  unreachableRemoveFolder: "No se puede acceder a la carpeta «{folder}»: se ha eliminado, no está montada o el recurso de red está desconectado. Por eso sus entradas no se pueden mover a la papelera.",
+  unreachableRemoveStorage: "No se puede acceder a la unidad o al recurso de red. Por eso las entradas afectadas no se pueden mover a la papelera.",
+  unreachableRemoveHint: "En su lugar se pueden quitar solo del catálogo. No se elimina ni se mueve ningún archivo, tampoco si la carpeta vuelve a estar accesible entretanto. Las entradas permanecen después 7 días en la papelera y se pueden restaurar desde allí.",
   storageSlow: "El acceso a la unidad tarda más de lo habitual. La operación sigue en curso; espera, por favor.",
   errStorageBusy: "La operación anterior en la unidad sigue en curso. Espera a que termine.",
 };

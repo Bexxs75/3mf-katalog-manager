@@ -1,4 +1,5 @@
 import { invoke } from '../transport';
+import { deleteOrOfferRemoval } from '../unreachableRemoval';
 import type { ModelFile, ModelFileSummary, ModelImages, PlateOverview } from '../../types';
 import type { RestoreFileResult } from '../moveUndo';
 
@@ -44,11 +45,12 @@ export function previewDateRename(fileIds: string[], dateSource: DateRenameSourc
 export function applyDateRename(items: { id: string; newName: string }[]) {
   return invoke<DateRenameResult[]>('apply_date_rename', { items });
 }
+// A delete refused because the folder is unreachable offers the confirmed catalog-only removal.
 export function deleteFile(fileId: string) {
-  return invoke('delete_file', { fileId });
+  return deleteOrOfferRemoval([fileId], () => invoke('delete_file', { fileId }));
 }
 export function deleteFiles(fileIds: string[]) {
-  return invoke('delete_files', { fileIds });
+  return deleteOrOfferRemoval(fileIds, () => invoke('delete_files', { fileIds }));
 }
 export function restoreFile(fileId: string) {
   return invoke('restore_file', { fileId });

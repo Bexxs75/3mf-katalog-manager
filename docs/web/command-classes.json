@@ -203,6 +203,7 @@
     "remove_files_from_bundle": "web",
     "remove_files_from_catalog": "web",
     "remove_folder_from_catalog": "web",
+    "remove_unreachable_files": "B",
     "remove_from_queue": "web",
     "remove_printer_connection": "web",
     "remove_source_folder": "web",

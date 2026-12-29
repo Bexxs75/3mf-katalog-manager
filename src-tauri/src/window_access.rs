@@ -97,7 +97,7 @@ pub(crate) const MAIN_ONLY_COMMANDS: &[&str] = &[
     "import_dropped", "inspect_archives", "archive_target_conflicts", "extract_archives", "get_model_geometry",
     "export_model_as_stl", "start_file_drag", "thingiverse_search", "thingiverse_thing", "thingiverse_image",
     "open_thingiverse_thing", "open_source_url", "read_plate_overview", "open_in_slicer", "open_in_slicer_many", "scan_catalog_issues", "scan_catalog_disk",
-    "apply_catalog_disk_sync", "run_start_sync", "delete_files", "remove_files_from_catalog",
+    "apply_catalog_disk_sync", "run_start_sync", "delete_files", "remove_files_from_catalog", "remove_unreachable_files",
     "folder_removal_summary", "remove_folder_from_catalog", "folder_trash_summary", "trash_folder", "list_trash",
     "restore_file", "restore_files", "delete_file_permanently", "empty_trash", "list_collections",
     "create_collection", "rename_collection", "delete_collection", "add_files_to_collection",
@@ -139,7 +139,7 @@ mod tests {
         // The destructive and catalog-changing commands, slicer starts and the opener stay with the main window.
         for command in [
             "delete_files", "delete_file", "delete_file_permanently", "empty_trash", "trash_folder", "remove_folder_from_catalog",
-            "remove_files_from_catalog", "start_import", "start_dropped_import", "import_files", "import_folder", "extract_archives",
+            "remove_files_from_catalog", "remove_unreachable_files", "start_import", "start_dropped_import", "import_files", "import_folder", "extract_archives",
             "rename_file", "move_files_to_folder", "apply_date_rename", "apply_catalog_disk_sync", "open_in_slicer", "open_in_slicer_many",
             "delete_printer", "delete_filament_spool", "dissolve_bundle", "open_settings_window", "start_file_drag", "restore_files",
             "", "plugin:dialog|open",

@@ -181,6 +181,43 @@ pub(super) fn remove_folder_guarded(
     })
 }
 
+/// What `remove_unreachable_files` took out of the catalog.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnreachableRemoval {
+    file_ids: Vec<String>,
+    /// The backup taken before the removal (large removals only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backup_path: Option<String>,
+}
+
+/// The confirmed way out after a delete was refused because the storage is unreachable or looks
+/// unmounted: of the given models, the active ones whose file cannot be seen right now leave the
+/// catalog exactly like "remove from catalog" (trash without a file copy, undoable). Database
+/// only, no file or folder is touched. A model whose file is there (again) is skipped, so a share
+/// that came back in between keeps its entries and its files.
+pub(super) fn remove_unreachable_guarded(
+    conn: &Connection,
+    data_dir: &Path,
+    file_ids: Vec<String>,
+) -> CmdResult<UnreachableRemoval> {
+    let mut gone = Vec::new();
+    for id in &file_ids {
+        let file = db::get_file(conn, parse_id(id)?).map_err(|e| e.to_string())?;
+        if file.is_some_and(|f| f.deleted_at.is_none() && std::fs::metadata(&f.path).is_err())
+            && !gone.contains(id)
+        {
+            gone.push(id.clone());
+        }
+    }
+    let backup_path = if gone.is_empty() {
+        None
+    } else {
+        remove_files_guarded(conn, data_dir, gone.clone())?.backup_path
+    };
+    Ok(UnreachableRemoval { file_ids: gone, backup_path })
+}
+
 fn data_dir_of(state: &AppState) -> CmdResult<PathBuf> {
     state
         .db_path
@@ -200,6 +237,22 @@ pub async fn remove_files_from_catalog(
         let data_dir = data_dir_of(&state)?;
         let conn = lock_db(&state)?;
         remove_files_guarded(&conn, &data_dir, file_ids)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn remove_unreachable_files(
+    app: tauri::AppHandle,
+    file_ids: Vec<String>,
+) -> CmdResult<UnreachableRemoval> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let _catalog_share = state.import_jobs.gate.exclusive()?;
+        let data_dir = data_dir_of(&state)?;
+        let conn = lock_db(&state)?;
+        remove_unreachable_guarded(&conn, &data_dir, file_ids)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -265,6 +318,100 @@ mod tests {
         assert_eq!(models_text(25), "25 Modelle");
         let one = CatalogRemovalCount { model_count: 1, folder_count: 1, file_ids: vec![], backup_path: None };
         assert_eq!(removal_log_line(&one), "1 Modell und 1 Ordner aus dem Katalog entfernt");
+    }
+
+    /// 0.21.1 dropped these entries on "delete"; 0.21.2 refuses and offers this removal instead.
+    #[test]
+    fn a_refused_delete_can_be_finished_as_a_catalog_only_removal() {
+        let tmp = unique_test_dir("unreachable-removal");
+        let (root, lone, trash) = (tmp.join("root"), tmp.join("lone"), tmp.join("trash"));
+        for dir in [&root, &lone, &trash] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let conn = db::connect_in_memory().unwrap();
+        let root_id =
+            db::insert_folder_with_parent(&conn, "root", None, &root.to_string_lossy()).unwrap();
+        let model = |path: PathBuf, folder| {
+            std::fs::write(&path, b"model").unwrap();
+            db::test_insert_minimal_file(&conn, &path.to_string_lossy(), folder).unwrap()
+        };
+        let (a, b) = (model(root.join("a.stl"), Some(root_id)), model(root.join("b.stl"), Some(root_id)));
+        let outside = model(lone.join("c.stl"), None);
+        let kept = model(tmp.join("kept.stl"), None);
+        let delete = |id: i64| {
+            let file = db::get_file(&conn, id).unwrap().unwrap();
+            trash::delete_file_with_conn(&conn, &file, id, &trash)
+        };
+        let active = |id: i64| db::get_file(&conn, id).unwrap().unwrap().deleted_at.is_none();
+        // (b) a local catalog root emptied by hand, (a) the folder of a model outside every root is gone.
+        std::fs::remove_file(root.join("a.stl")).unwrap();
+        std::fs::remove_file(root.join("b.stl")).unwrap();
+        std::fs::remove_dir_all(&lone).unwrap();
+        assert_eq!(delete(a).unwrap_err().message, "catalogRootNotMounted");
+        let refused = delete(outside).unwrap_err();
+        assert_eq!(refused.message, "storageOffline");
+        assert_eq!(refused.params, [lone.to_string_lossy()]);
+        assert!(active(a) && active(outside));
+
+        // The "share" of `b` comes back between the refusal and the confirmation: it keeps entry and file.
+        std::fs::write(root.join("b.stl"), b"back").unwrap();
+        let ids = [a, b, outside, kept, a].map(|id| id.to_string()).to_vec();
+        let removed = remove_unreachable_guarded(&conn, &tmp, ids).unwrap();
+        assert_eq!(removed.file_ids, [a.to_string(), outside.to_string()]);
+        assert!(!active(a) && !active(outside) && active(b) && active(kept));
+        for id in [a, outside] {
+            assert_eq!(db::get_file(&conn, id).unwrap().unwrap().trash_path, None);
+        }
+        assert_eq!(std::fs::read(root.join("b.stl")).unwrap(), b"back");
+        assert_eq!(std::fs::read(tmp.join("kept.stl")).unwrap(), b"model");
+        assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 0);
+
+        // (a) a whole top-level catalog folder deleted outside the app.
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(delete(b).unwrap_err().message, "storageOffline");
+        let removed = remove_unreachable_guarded(&conn, &tmp, vec![b.to_string()]).unwrap();
+        assert_eq!(removed.file_ids, [b.to_string()]);
+        assert!(!root.exists() && !active(b));
+        // Nothing left to remove is not an error, and an entry in the trash is never touched.
+        let again = remove_unreachable_guarded(&conn, &tmp, vec![b.to_string()]).unwrap();
+        assert!(again.file_ids.is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Folder delete of a top-level catalog folder that was deleted outside the app: the models are
+    /// reported as refused, the confirmed removal takes them, and a second run takes the folder rows.
+    #[test]
+    fn a_folder_deleted_outside_the_app_leaves_the_catalog_after_the_confirmation() {
+        let tmp = unique_test_dir("unreachable-folder");
+        let (top, trash) = (tmp.join("top"), tmp.join("trash"));
+        std::fs::create_dir_all(top.join("sub")).unwrap();
+        std::fs::create_dir_all(&trash).unwrap();
+        let conn = db::connect_in_memory().unwrap();
+        let folder = |name: &str, parent, path: &Path| {
+            db::insert_folder_with_parent(&conn, name, parent, &path.to_string_lossy()).unwrap()
+        };
+        let top_id = folder("top", None, &top);
+        let sub_id = folder("sub", Some(top_id), &top.join("sub"));
+        let model = |path: PathBuf, folder| {
+            std::fs::write(&path, b"model").unwrap();
+            db::test_insert_minimal_file(&conn, &path.to_string_lossy(), Some(folder)).unwrap()
+        };
+        let ids = [model(top.join("a.stl"), top_id), model(top.join("sub").join("b.stl"), sub_id)];
+        std::fs::remove_dir_all(&top).unwrap();
+        let run = || folder_trash::trash_folder_result_for_test(&conn, top_id, &trash, &[]).unwrap();
+        let first = run();
+        let failed = first["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 2, "{first}");
+        assert!(failed.iter().all(|f| f["reason"] == "storageOffline"), "{first}");
+        assert_eq!(first["removedFolderCount"], 0);
+        let refused = failed.iter().map(|f| f["fileId"].as_str().unwrap().to_string()).collect();
+        let removed = remove_unreachable_guarded(&conn, &tmp, refused).unwrap();
+        assert_eq!(removed.file_ids, ids.map(|id| id.to_string()));
+        let second = run();
+        assert_eq!(second["failed"].as_array().unwrap().len(), 0, "{second}");
+        assert_eq!(second["removedFolderCount"], 2, "{second}");
+        assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     fn fixture() -> (Connection, i64, i64, i64, i64) {
