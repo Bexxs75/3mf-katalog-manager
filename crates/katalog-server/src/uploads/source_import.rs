@@ -132,23 +132,7 @@ fn classify(e: &io::Error, side: Side) -> ErrorCode {
     match e.raw_os_error() {
         Some(libc::ENOSPC | libc::EDQUOT) => ErrorCode::SourceImportSpace,
         _ if matches!(side, Side::Target) => ErrorCode::SourceImportWriteFailed,
-        _ if e.kind() == io::ErrorKind::NotFound => ErrorCode::SourceFolderMoved,
-        Some(
-            libc::ENOTCONN
-            | libc::EHOSTDOWN
-            | libc::EHOSTUNREACH
-            | libc::ETIMEDOUT
-            | libc::EIO
-            | libc::ESTALE,
-        ) => ErrorCode::SourceFolderDisconnected,
-        _ if matches!(
-            e.kind(),
-            io::ErrorKind::TimedOut | io::ErrorKind::NotConnected | io::ErrorKind::HostUnreachable
-        ) =>
-        {
-            ErrorCode::SourceFolderDisconnected
-        }
-        _ => ErrorCode::SourceFolderUnreadable,
+        _ => crate::source_dirs::source_error_code(e),
     }
 }
 
@@ -317,6 +301,9 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
     };
     if !target_allowed(app, &target) {
         return Err(ImportError::coded(ErrorCode::SourceRootNotAllowed));
+    }
+    if !in_place {
+        crate::web::fileops::check_destination(&app.config, &target)?;
     }
     import_files(app, rt, job, &source_root, &target, walked, in_place).map_err(|mut error| {
         // Only expose the same root label and relative path as the source picker.

@@ -2361,6 +2361,7 @@ export const es: Translations = {
   sfiBarLabel: "Progreso de la copia",
   sfiStop: "Cancelar importación",
   sfiStopping: "Cancelando …",
+  sfiNoFiles: "No se encontraron archivos compatibles. ¿Está conectada la unidad o el recurso compartido?",
   sfiDoneTitle: "Listo.",
   sfiDoneCopied: {"one": "{count} archivo copiado.", "other": "{count} archivos copiados."},
   sfiScanSkipped: "Entradas omitidas durante el análisis: {count}",

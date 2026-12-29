@@ -184,6 +184,14 @@ impl Directory {
     pub fn sync(&self) -> io::Result<()> {
         self.0.sync_all()
     }
+    #[cfg(target_os = "linux")]
+    pub fn is_cifs(&self) -> io::Result<bool> {
+        let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+        // SAFETY: the directory owns the fd and fstatfs initializes stat on success.
+        cvt(unsafe { libc::fstatfs(self.0.as_raw_fd(), stat.as_mut_ptr()) })?;
+        let magic = unsafe { stat.assume_init() }.f_type as u32;
+        Ok(matches!(magic, 0xff53_4d42 | 0xfe53_4d42))
+    }
     pub fn device(&self) -> io::Result<u64> {
         Ok(self.0.metadata()?.dev())
     }

@@ -225,7 +225,7 @@ pub(super) fn prepare(
             .create(&new)
             .map_err(|_| ErrorCode::RestoreFailed)?;
         catalog
-            .prepare_to(&app.config, &local, &local_sources, &mut output)
+            .prepare_to(&app.config, &local, &local_sources, &conn, &mut output)
             .map_err(|_| ErrorCode::BackupInvalidDatabase)?;
         files.db.sync().map_err(|_| ErrorCode::RestoreFailed)?;
         let backup = format!("restore-{}.db", record.id);

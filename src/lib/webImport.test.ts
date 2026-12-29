@@ -223,3 +223,7 @@ it('visibleJobs keeps only the latest two completed jobs and never hides running
   expect(visibleJobs(all).map(x => x.jobId)).toEqual(['f', 'b', 'r', 'c']);
   expect(visibleJobs(all.slice(0, 2)).map(x => x.jobId)).toEqual(['a', 'f']);
 });
+
+it('explains an unmounted upload destination instead of reporting a name conflict', () => {
+  expect(uploadErrorKey({ status: 409, message: 'catalogRootNotMounted' })).toBe('moveReasonRootNotMounted');
+});

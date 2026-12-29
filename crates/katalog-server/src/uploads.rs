@@ -309,14 +309,18 @@ pub(super) async fn upload(app: Arc<App>, session: Session, req: Request) -> Res
         .limits
         .max_mesh_file_bytes;
     let held = catalog_guard.clone();
+    let worker = app.clone();
     let mut pending = match tokio::task::spawn_blocking(move || {
         let _held = held;
-        store.begin_limited(length, &name, mesh_limit)
+        fileops::guard_target(&worker, &worker.config.upload.as_ref().unwrap().dir)?;
+        store
+            .begin_limited(length, &name, mesh_limit)
+            .map_err(|e| Box::new(fail(e)))
     })
     .await
     {
         Ok(Ok(p)) => p,
-        Ok(Err(e)) => return fail(e),
+        Ok(Err(e)) => return *e,
         Err(_) => return error(500, "upload_internal"),
     };
     let mut body = req.into_body();

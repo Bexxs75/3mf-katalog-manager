@@ -54,3 +54,20 @@ it('identifies a destination write failure', () => {
   show(0, 'sourceImportWriteFailed', ['Katalog']);
   expect(screen.getByRole('alert')).toHaveTextContent('Zielordner „Katalog“');
 });
+
+it.each(['sourceFolderMoved', 'sourceFolderUnreadable', 'sourceFolderDisconnected'])(
+  'names the selected folder before the first file for %s', kind => {
+    show(0, kind, ['NAS/Modelle']);
+    expect(screen.getByRole('alert')).toHaveTextContent('NAS/Modelle');
+  },
+);
+
+it('suggests checking the share when the selection has become empty', () => {
+  show(0);
+  expect(screen.getByRole('status')).toHaveTextContent('Freigabe verbunden?');
+});
+
+it('names an empty catalog mount when copying from a source', () => {
+  show(0, 'catalogRootNotMounted', ['Drucke']);
+  expect(screen.getByRole('alert')).toHaveTextContent('Drucke');
+});

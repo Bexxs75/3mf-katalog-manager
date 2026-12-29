@@ -33,6 +33,7 @@ export const importFinished = (job: WebImportJob) => ['completed', 'cancelled', 
 export function uploadErrorKey(error: unknown): UploadTextKey {
   const e = (error ?? {}) as Failure;
   if (e.kind === 'archive_format_unsupported') return 'webUploadArchives';
+  if (e.message === 'catalogRootNotMounted' || e.code === 'catalogRootNotMounted') return 'moveReasonRootNotMounted';
   if (e.kind === 'folders') return 'webUploadFolders';
   if (e.kind === 'cancelled') return 'webUploadCancelled';
   if (e.status === 503 && !e.retryAfter) return 'webUploadRestart';

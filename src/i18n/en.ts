@@ -2361,6 +2361,7 @@ export const en: Translations = {
   sfiBarLabel: "Copy progress",
   sfiStop: "Cancel import",
   sfiStopping: "Cancelling …",
+  sfiNoFiles: "No supported files found. Is the drive or share connected?",
   sfiDoneTitle: "Done.",
   sfiDoneCopied: {"one": "{count} file copied.", "other": "{count} files copied."},
   sfiScanSkipped: "Skipped during scan: {count}",

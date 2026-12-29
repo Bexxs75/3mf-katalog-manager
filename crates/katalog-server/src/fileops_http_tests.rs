@@ -4933,3 +4933,30 @@ async fn permanent_delete_asks_for_the_password_once_per_sign_in() {
     f.session = confirmed;
     assert_eq!(f.invoke("empty_trash_start", empty).await.status(), 200);
 }
+
+#[tokio::test]
+async fn empty_catalog_mount_refuses_restore_and_creation_without_touching_trash() {
+    let f = Fixture::new(true).await;
+    let folder = catalog_folder(&f, "NAS", 1);
+    let id = f.file("NAS/removed.3mf");
+    let r = f.invoke("delete_files", json!({"fileIds":[id]})).await;
+    assert_eq!(r.status(), 200);
+    let r = f.invoke("restore_file", json!({"fileId":id})).await;
+    assert_eq!(r.status(), 409);
+    assert_eq!(value(r).await["params"], json!(["NAS"]));
+    let r = f
+        .invoke("create_folder", json!({"parentId":folder,"name":"new"}))
+        .await;
+    assert_eq!(r.status(), 409);
+    assert_eq!(
+        std::fs::read_dir(f.dir.join("models/NAS")).unwrap().count(),
+        0
+    );
+    std::fs::write(f.dir.join("models/NAS/0.3mf"), "active").unwrap();
+    assert_eq!(
+        f.invoke("restore_file", json!({"fileId":id}))
+            .await
+            .status(),
+        200
+    );
+}

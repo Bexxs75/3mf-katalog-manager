@@ -2361,6 +2361,7 @@ export const fr: Translations = {
   sfiBarLabel: "Progression de la copie",
   sfiStop: "Annuler l'import",
   sfiStopping: "Annulation …",
+  sfiNoFiles: "Aucun fichier pris en charge trouvé. Le lecteur ou le partage est-il connecté ?",
   sfiDoneTitle: "Terminé.",
   sfiDoneCopied: {"one": "{count} fichier copié.", "other": "{count} fichiers copiés."},
   sfiScanSkipped: "Éléments ignorés lors de l’analyse : {count}",

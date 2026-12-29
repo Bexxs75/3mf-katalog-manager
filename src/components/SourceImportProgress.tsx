@@ -50,6 +50,10 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
     : job.kind === 'sourceFolderDisconnected' && params.length >= 2 ? t('errSourceFolderDisconnected')
     : job.kind === 'sourceFolderUnreadable' && params.length >= 2 ? t('sfiReadFailed')
     : job.kind === 'sourceFolderMoved' && params.length >= 2 ? t('sfiMoved')
+    : params.length === 1 && job.kind === 'catalogRootNotMounted' ? t('errCatalogRootNotMounted')
+    : params.length === 1 && job.kind === 'sourceFolderMoved' ? t('errSourceFolderMissing')
+    : params.length === 1 && job.kind === 'sourceFolderUnreadable' ? t('errSourceFolderUnreadable')
+    : params.length === 1 && job.kind === 'sourceFolderDisconnected' ? t('impSourceUnreachable')
     : null;
   // Older jobs carry only a code. Unknown failures still get a plain sentence.
   const failure: AppError | null = job.state === 'failed'
@@ -75,7 +79,12 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
         </div>
       )}
       {error && <p role="alert" className="text-small text-[var(--crit)] whitespace-pre-wrap [overflow-wrap:anywhere]"><ErrorText error={error} /></p>}
-      {!error && job.state === 'completed' && (
+      {!error && job.state === 'completed' && job.total === 0 && (
+        <div role="status" className={`${box} border-[var(--warn)] bg-[var(--warn-soft)]`}>
+          {displayName(sourceName)} – {t('sfiNoFiles')}
+        </div>
+      )}
+      {!error && job.state === 'completed' && job.total > 0 && (
         <div role="status" className={`${box} border-[var(--good)] bg-[var(--good-soft)]`}>
           <b className="font-semibold">{t('sfiDoneTitle')}</b> {count(t('sfiDoneCopied'), imported)}
           {duplicates > 0 && <> {count(t('sfiDoneSkipped'), duplicates)}</>} {originals}
@@ -89,7 +98,7 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
       {!error && failure && (
         <div role="alert" className={`${box} border-[var(--crit)] bg-[var(--crit-soft)]`}>
           <b className="font-semibold">{t('sfiFailedTitle')}</b>{' '}
-          <span className="whitespace-pre-wrap [overflow-wrap:anywhere]"><ErrorText error={failure} /></span>{' '}
+          <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{params.length === 1 && job.kind?.startsWith('sourceFolder') && <>{params[0]} – </>}<ErrorText error={failure} /></span>{' '}
           {!(detail && job.kind === 'sourceFolderDisconnected') && t('sfiFailedKept')}
         </div>
       )}

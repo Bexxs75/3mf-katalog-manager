@@ -1297,3 +1297,85 @@ fn reopening_one_archive_leaves_the_other_entries_of_the_job_alone() {
         UploadState::Importing
     );
 }
+
+#[test]
+fn cifs_publication_uses_one_name_and_keeps_identity_for_archives_and_uploads() {
+    let mut f = Fixture::new();
+    Arc::get_mut(&mut f.store).unwrap().cifs = true;
+    let entry = f.upload();
+    let original = f.store.checked_file(&entry).unwrap().metadata().unwrap();
+    assert_eq!(original.nlink(), 1);
+    let alias = f.root.join("alias");
+    std::fs::hard_link(f.store.path(&entry), &alias).unwrap();
+    assert_eq!(
+        f.store
+            .verify_published(&entry.name, &original)
+            .unwrap_err()
+            .kind,
+        "upload_changed"
+    );
+    std::fs::remove_file(alias).unwrap();
+    let archive = archive_upload(&f);
+    f.store.begin_import(&[archive.id.clone()], "job").unwrap();
+    let staged = stage(&f, &[("m.stl", b"solid m")]);
+    let children = f
+        .store
+        .adopt_extracted(
+            &archive.id,
+            "job",
+            &staged,
+            &HashSet::new(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+    assert!(!staged[0].dir.join("m.stl").exists());
+    assert_eq!(
+        f.store
+            .checked_file(&children[0])
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .nlink(),
+        1
+    );
+    let path = f.store.path(&entry);
+    std::fs::rename(&path, path.with_extension("old")).unwrap();
+    std::fs::write(&path, b"PK\x03\x04").unwrap();
+    assert_eq!(
+        f.store
+            .verify_published(&entry.name, &original)
+            .unwrap_err()
+            .kind,
+        "upload_changed"
+    );
+    assert_eq!(
+        f.store.checked_file(&entry).unwrap_err().kind,
+        "upload_changed"
+    );
+}
+
+#[test]
+fn interrupted_cifs_publication_only_removes_its_own_files() {
+    let mut f = Fixture::new();
+    Arc::get_mut(&mut f.store).unwrap().cifs = true;
+    let archive = archive_upload(&f);
+    f.store.begin_import(&[archive.id.clone()], "job").unwrap();
+    let staged = stage(&f, &[("a.stl", b"solid a"), ("b.stl", b"solid b")]);
+    f.store.crash_after_link.store(true, Ordering::SeqCst);
+    assert!(f
+        .store
+        .adopt_extracted(
+            &archive.id,
+            "job",
+            &staged,
+            &HashSet::new(),
+            serde_json::json!({})
+        )
+        .is_err());
+    let path = f.root.join("uploads/b.stl");
+    std::fs::rename(&path, path.with_extension("old")).unwrap();
+    std::fs::write(&path, "other").unwrap();
+    let _ = Fixture::open(&f.root, &HashSet::new());
+    assert!(!f.root.join("uploads/a.stl").exists());
+    assert_eq!(std::fs::read(path).unwrap(), b"other");
+}

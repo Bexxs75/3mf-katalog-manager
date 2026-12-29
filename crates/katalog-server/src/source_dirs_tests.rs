@@ -299,3 +299,42 @@ fn source_import_selection_skips_links_special_files_and_enforces_limits() {
     }
     assert!(f.fs().import_selection(0, "").is_err());
 }
+
+#[test]
+fn stalled_share_does_not_hide_local_files_or_renumber_roots() {
+    let mut f = Fixture::new();
+    let local = f.dir.join("local");
+    std::fs::create_dir(&local).unwrap();
+    std::fs::write(local.join("new.stl"), "solid").unwrap();
+    f.roots.push(local);
+    for idx in 0..2 {
+        f.write("add_source_folder", json!({"rootIdx":idx,"rel":""}))
+            .unwrap();
+    }
+    let root = f.roots[0].clone();
+    let (release, wait) = std::sync::mpsc::channel();
+    let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
+    let unavailable = available_roots(&[root], std::time::Duration::from_millis(50), move |_| {
+        let _ = wait.lock().unwrap().recv();
+        true
+    });
+    assert!(unavailable.is_empty());
+    let list = f.read("list_source_folders", json!({})).unwrap();
+    let scans = f.read("scan_source_folders", json!({})).unwrap();
+    release.send(()).unwrap();
+    assert!(list
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["path"] == "source" && r["reachable"] == false));
+    assert!(scans
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["folderPath"] == "source" && r["unreachable"] == true));
+    assert!(scans
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["files"][0]["path"] == "1/new.stl"));
+}

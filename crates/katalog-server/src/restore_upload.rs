@@ -48,6 +48,7 @@ impl CheckedCatalog {
         config: &Config,
         local: &katalog_core::db::thingiverse::LocalSettings,
         local_sources: &[katalog_core::db::models::SourceFolderRecord],
+        live: &rusqlite::Connection,
         output: &mut File,
     ) -> Result<(), ImportError> {
         self.path()
@@ -75,7 +76,16 @@ impl CheckedCatalog {
             &[],
             local,
         );
-        let result = prepared.and_then(|prepared| {
+        let result = prepared.and_then(|mut prepared| {
+            catalog_restore::trash_carry_over::adopt(
+                live,
+                prepared.connection(),
+                |source, prefix, original| {
+                    eligible_trash(&config.file_roots, source, prefix, original)
+                },
+            )
+            .map_err(|_| ImportError::coded(ErrorCode::RestoreFailed))?;
+
             drop(prepared);
             (|| -> std::io::Result<()> {
                 std::io::copy(&mut self.directory.read("inspection.db")?, output)?;
@@ -94,6 +104,42 @@ impl CheckedCatalog {
         result
     }
 }
+// Backup paths must never grant new filesystem authority. Only the original
+// root's private trash and an absent destination qualify for adoption.
+fn eligible_trash(roots: &[PathBuf], source: &str, prefix: &str, original: &str) -> bool {
+    let source = Path::new(source);
+    let original = Path::new(original);
+    let Some(root) = roots.iter().find(|r| original.starts_with(r)) else {
+        return false;
+    };
+    let Some(name) = source.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    if !name.starts_with(prefix)
+        || source.parent() != Some(root.join(katalog_core::fsops::TRASH).as_path())
+    {
+        return false;
+    }
+    let Ok(dir) = Directory::open(root) else {
+        return false;
+    };
+    let trash = dir.open_dir(katalog_core::fsops::TRASH);
+    let Ok(meta) = trash.and_then(|d| d.read(name)?.metadata()) else {
+        return false;
+    };
+    if meta.nlink() != 1 || dir.device().ok() != Some(meta.dev()) {
+        return false;
+    }
+    let Some(parent) = original.parent() else {
+        return false;
+    };
+    let Some(file) = original.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    Directory::open(parent)
+        .and_then(|d| d.entry_identity(file))
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
 impl Drop for CheckedCatalog {
     fn drop(&mut self) {
         clear_directory(&self.directory);
@@ -107,12 +153,14 @@ struct Entry {
 }
 /// One upload/inspection at a time, at most four outstanding previews per server.
 pub struct Runtime {
+    preview_timeout: Duration,
     entries: Mutex<HashMap<String, Entry>>,
     slot: Arc<tokio::sync::Semaphore>,
 }
 impl Default for Runtime {
     fn default() -> Self {
         Self {
+            preview_timeout: Duration::from_secs(12),
             entries: Mutex::new(HashMap::new()),
             slot: Arc::new(tokio::sync::Semaphore::new(1)),
         }
@@ -462,33 +510,39 @@ pub(super) async fn handle(
         Err(_) => return crate::barrier::maintenance(),
     };
     // Work owns both admission and cleanup even if the HTTP request disappears.
-    tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        let _catalog_guard = catalog_guard;
-        if !uploads::authenticated(&app, &session) {
-            return error(401, "session_expired");
-        }
-        match stage(&app.config, &bytes) {
-            Err(e) => *e,
-            Ok((catalog, report)) => {
-                if !uploads::authenticated(&app, &session) {
-                    return error(401, "session_expired");
-                }
-                let token = catalog.token.clone();
-                app.restore.entries.lock().unwrap().insert(
-                    token.clone(),
-                    Entry {
-                        owner: session.token,
-                        created: std::time::Instant::now(),
-                        catalog,
-                    },
-                );
-                Json(json!({"token":token,"report":report,"settings_ignored":true})).into_response()
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| error_coded(500, ErrorCode::WebServerInternal, &[]))
+    if !uploads::authenticated(&app, &session) {
+        return error(401, "session_expired");
+    }
+    let worker = app.clone();
+    let preview = tokio::task::spawn_blocking(move || {
+        let result = stage(&worker.config, &bytes);
+        (result, permit, catalog_guard)
+    });
+    // CIFS path validation may block in the kernel. A late result drops its
+    // private staging lease without ever publishing a token.
+    let (result, _permit, _guard) =
+        match tokio::time::timeout(app.restore.preview_timeout, preview).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => return error_coded(500, ErrorCode::WebServerInternal, &[]),
+            Err(_) => return error_coded(408, ErrorCode::WebRequestTimeout, &[]),
+        };
+    let (catalog, report) = match result {
+        Ok(result) => result,
+        Err(e) => return *e,
+    };
+    if !uploads::authenticated(&app, &session) {
+        return error(401, "session_expired");
+    }
+    let token = catalog.token.clone();
+    app.restore.entries.lock().unwrap().insert(
+        token.clone(),
+        Entry {
+            owner: session.token,
+            created: std::time::Instant::now(),
+            catalog,
+        },
+    );
+    Json(json!({"token":token,"report":report,"settings_ignored":true})).into_response()
 }
 
 #[cfg(test)]
