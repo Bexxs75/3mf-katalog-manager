@@ -341,3 +341,256 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
         }
     }
 }
+
+// These dense layouts can exceed the line protocol test driver's 10 s EOF
+// timeout in a debug build. Exercise the same operations without that timer.
+#[cfg(feature = "manifold")]
+fn in_process(command: &str, args: Value) -> Result<Value, EngineError> {
+    let out = Out {
+        writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
+        broken: Arc::new(AtomicBool::new(false)),
+    };
+    let mut progress = ProgressSink {
+        out: &out,
+        id: 1,
+        stage: "read",
+        last: None,
+    };
+    let operation = match command {
+        "plan_connectors" => crate::ops_add_connectors::plan,
+        "add_connectors" => crate::ops_add_connectors::run,
+        _ => unreachable!(),
+    };
+    operation(
+        serde_json::from_value(args).unwrap(),
+        DEFAULT_MAX_FILE_BYTES,
+        &AtomicBool::new(false),
+        &mut progress,
+    )
+}
+
+#[cfg(feature = "manifold")]
+fn apply_dense_layout(args: Value) -> Value {
+    in_process("add_connectors", args).unwrap()
+}
+
+#[cfg(feature = "manifold")]
+fn points_per_pair(plan: &Value) -> Vec<usize> {
+    let pairs = plan["pairs"].as_array().unwrap();
+    pairs
+        .iter()
+        .map(|p| p["points"].as_array().unwrap().len())
+        .collect()
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn adjacent_fit_faces_use_the_same_socket_clearance_in_preview_and_placement() {
+    for (width, depth, peg) in [
+        (250., 60., "body"),
+        (301., 40., "partial"),
+        (301., 40., "body"),
+    ] {
+        let dir = TestDir::new("fit-adjacent");
+        let path = save(&dir, &models::cuboid([width, depth, 120.]), true);
+        let mut printer = PrinterSpec::rect("Small", 100., 100., 100.);
+        printer.margin = 2.;
+        let spec = json!({"shape":"cylinder","peg":peg,"sizeMm":10,"lengthMm":12,"clearanceMm":0.2,"axialClearanceMm":0.2});
+        let count = json!({"kind":"area","cm2":4});
+        let options = json!({"printer":printer,"options":{"orientation": if width == 250. { "free" } else { "fixed" }}});
+        let fitted = fit(&dir, &path, "fit_to_printer", options.clone());
+        let mut args = connector_args_for(&dir, &fitted, spec.clone(), &printer);
+        args["count"] = count.clone();
+        args["minWallMm"] = json!(1.2);
+        args["minSpacingMm"] = json!(2);
+        args["upright"] = json!(width != 250.);
+        let mut preview = options;
+        preview["connectors"] = json!({"spec":spec,"count":count,"minWallMm":1.2,"minSpacingMm":2});
+        let plan = fit(&dir, &path, "plan_fit", preview).connectors.unwrap();
+        assert_eq!(plan.error, None);
+        let total: usize = plan.pairs.iter().map(|p| p.points.len()).sum();
+        assert!(total >= if width == 250. { 70 } else { 61 });
+        let saved_plan = call("plan_connectors", args.clone()).unwrap();
+        let saved_total: usize = saved_plan["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["points"].as_array().unwrap().len())
+            .sum();
+        assert_eq!(saved_total, total);
+        let result = apply_dense_layout(args);
+        assert_eq!(
+            result["parts"].as_array().unwrap().len(),
+            fitted.files.len() + if peg == "body" { total } else { 0 }
+        );
+    }
+}
+
+#[test]
+fn fit_pairs_both_sections_when_a_later_cut_divides_one_side() {
+    let dir = TestDir::new("fit-divided");
+    let path = save(&dir, &models::cuboid([240.; 3]), true);
+    let mut printer = PrinterSpec::rect("Small", 220., 220., 250.);
+    printer.margin = 5.;
+    let fitted = fit(&dir, &path, "fit_to_printer", json!({"printer":printer}));
+    assert_eq!(fitted.files.len(), 3, "{:?}", fitted.files);
+    assert!(
+        fitted
+            .files
+            .iter()
+            .all(|file| file.caps.len() == 2 && file.caps.iter().all(|cap| cap.cap.pair.is_some())),
+        "{:?}",
+        fitted.files
+    );
+    let mut args = connector_args_for(&dir, &fitted, pin(12.), &printer);
+    args["count"] = json!({"kind":"area","cm2":4});
+    args["spec"]["sizeMm"] = json!(10);
+    args["spec"]["clearanceMm"] = json!(0.2);
+    args["spec"]["axialClearanceMm"] = json!(0.2);
+    args["minWallMm"] = json!(1.2);
+    args["minSpacingMm"] = json!(2);
+    let planned = call("plan_connectors", args.clone()).unwrap();
+    assert_eq!(planned["pairs"].as_array().unwrap().len(), 3);
+    #[cfg(feature = "manifold")]
+    apply_dense_layout(args.clone());
+    args["spec"]["shape"] = json!("none");
+    args["rim"] = json!({"widthMm":3,"heightMm":4,"edgeDistanceMm":3,"clearanceMm":0.2});
+    assert_eq!(
+        call("plan_connectors", args.clone()).unwrap()["pairs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    #[cfg(feature = "manifold")]
+    {
+        let out = dir.0.join("rims");
+        std::fs::create_dir(&out).unwrap();
+        args["outputDir"] = json!(out);
+        apply_dense_layout(args);
+    }
+}
+
+#[test]
+fn two_large_cubes_keep_dowels_on_all_six_interfaces_within_the_part_limit() {
+    let dir = TestDir::new("fit-two-large");
+    let path = dir.0.join("two.3mf");
+    let left = models::cuboid([240.; 3]);
+    let mut right = left.clone();
+    for p in &mut right.positions {
+        p[0] += 420.;
+    }
+    let doc = Document::from_meshes(&[("Left", &left), ("Right", &right)]).unwrap();
+    std::fs::write(&path, doc.write().unwrap()).unwrap();
+    let mut printer = PrinterSpec::rect("Small", 220., 220., 250.);
+    printer.margin = 5.;
+    let spec = json!({"shape":"cylinder","peg":"body","sizeMm":10,"lengthMm":12,"clearanceMm":0.2});
+    let result = fit(
+        &dir,
+        &path,
+        "plan_fit",
+        json!({"printer":printer,"connectors":{"spec":spec}}),
+    );
+    let plan = result.connectors.unwrap();
+    assert_eq!(plan.error, None);
+    assert_eq!(plan.pairs.len(), 6);
+    assert!(plan.pairs.iter().all(|pair| !pair.points.is_empty()));
+    // The two ordinary faces keep the 64 dowels each had before the sections got any.
+    let full = plan.pairs.iter().filter(|p| p.points.len() == 64).count();
+    assert_eq!(full, 2);
+    assert!(
+        plan.pairs.iter().map(|p| p.points.len()).sum::<usize>() + 6
+            <= splitter_protocol::MAX_PARTS
+    );
+}
+
+/// Every shared face of a 240 mm model on a 220 mm bed, with 6 x 8 pegs by area.
+#[cfg(feature = "manifold")]
+fn fitted_240(dir: &TestDir, mesh: &splitter_mesh::Mesh) -> (usize, Value) {
+    let path = save(dir, mesh, true);
+    let mut printer = PrinterSpec::rect("Small", 220., 220., 250.);
+    printer.margin = 5.;
+    let fitted = fit(dir, &path, "fit_to_printer", json!({"printer":printer}));
+    let spec =
+        json!({"shape":"cylinder","peg":"partial","sizeMm":6,"lengthMm":8,"clearanceMm":0.2});
+    let mut args = connector_args_for(dir, &fitted, spec, &printer);
+    args["count"] = json!({"kind":"area","cm2":4});
+    (args["pairs"].as_array().unwrap().len(), args)
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn hollow_fit_parts_keep_their_connectors() {
+    let dir = TestDir::new("fit-hollow");
+    let (pairs, args) = fitted_240(&dir, &models::hollow_cube(240., 20.));
+    // The ring-shaped cap that a later cut divides on one side only gets no pair.
+    assert_eq!(pairs, 1);
+    let plan = in_process("plan_connectors", args.clone()).unwrap();
+    assert_eq!(points_per_pair(&plan), [28]);
+    apply_dense_layout(args);
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn a_section_without_room_does_not_refuse_the_other_faces() {
+    // A notch along one edge runs close behind the divided cap.
+    let notch = |n: f64| {
+        let (a, b) = (240., 240. - n);
+        models::extrude_polygon(&[[0., 0.], [a, 0.], [a, b], [b, b], [b, a], [0., a]], a)
+    };
+    let dir = TestDir::new("fit-notch");
+    let (pairs, mut args) = fitted_240(&dir, &notch(20.));
+    assert_eq!(pairs, 3);
+    let plan = in_process("plan_connectors", args.clone()).unwrap();
+    assert_eq!(points_per_pair(&plan), [64]);
+    apply_dense_layout(args.clone());
+    // A ridge on a section would push its part off the bed.
+    let out = dir.0.join("rims");
+    std::fs::create_dir(&out).unwrap();
+    args["outputDir"] = json!(out);
+    args["count"] = json!({"kind":"fixed","count":3});
+    args["rim"] = json!({"widthMm":3,"heightMm":4,"edgeDistanceMm":3,"clearanceMm":0.2});
+    let plan = in_process("plan_connectors", args.clone()).unwrap();
+    assert_eq!(points_per_pair(&plan), [3, 3]);
+    apply_dense_layout(args);
+    // Placing sets exactly the planned dowels, also where sections stay plain.
+    let dir = TestDir::new("fit-notch-dowels");
+    let (pairs, mut args) = fitted_240(&dir, &notch(50.));
+    assert_eq!(pairs, 3);
+    args["spec"]["peg"] = json!("body");
+    let plan = in_process("plan_connectors", args.clone()).unwrap();
+    assert_eq!(points_per_pair(&plan), [64]);
+    let placed = apply_dense_layout(args);
+    let parts = placed["parts"].as_array().unwrap();
+    assert_eq!(parts.iter().filter(|p| p["dowel"] == true).count(), 64);
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn a_rim_that_cannot_be_cut_is_refused_in_the_preview_already() {
+    let dir = TestDir::new("fit-rim-preview");
+    let path = save(&dir, &models::cuboid([150.; 3]), true);
+    let mut printer = PrinterSpec::rect("Small", 140., 140., 140.);
+    printer.margin = 5.;
+    let fitted = fit(&dir, &path, "fit_to_printer", json!({"printer":printer}));
+    let spec =
+        json!({"shape":"cylinder","peg":"partial","sizeMm":6,"lengthMm":8,"clearanceMm":0.2});
+    let mut args = connector_args_for(&dir, &fitted, spec, &printer);
+    args["count"] = json!({"kind":"fixed","count":4});
+    args["rim"] = json!({"widthMm":3,"heightMm":4,"edgeDistanceMm":3,"clearanceMm":0.2});
+    for tilt in [None, Some(15.)] {
+        if let Some(degrees) = tilt {
+            args["axis"] = json!("tilted");
+            args["tiltDeg"] = json!(degrees);
+        }
+        // Grooves of neighbouring faces meet at the shared edge.
+        for command in ["plan_connectors", "add_connectors"] {
+            let error = in_process(command, args.clone()).unwrap_err();
+            assert_eq!(
+                error.detail.as_deref(),
+                Some("rim_depth_collision"),
+                "{command}"
+            );
+        }
+    }
+}

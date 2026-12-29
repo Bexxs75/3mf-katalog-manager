@@ -16,6 +16,9 @@ export function insideRegion(region: CutRegion, uv: [number, number], margin = 0
   return Math.abs(x) <= region.width / 2 - margin && Math.abs(y) <= region.height / 2 - margin;
 }
 
+/** Points this close outside a cut face still count as in it (mm): the model's points are single precision, so a flush wall can lie just past the edge. */
+export const FLUSH_MM = 1e-3;
+
 const uvOf = (plane: CutPlane, point: Vec3): [number, number] => {
   const [u, v] = planeBasis(normalize(plane.normal));
   const q: Vec3 = [point[0] - plane.origin[0], point[1] - plane.origin[1], point[2] - plane.origin[2]];
@@ -25,7 +28,7 @@ const uvOf = (plane: CutPlane, point: Vec3): [number, number] => {
 /** Side of a plane a model point belongs to: 1 = part A, -1 = the rest. With a cut face, A is only "above the plane and in the face". */
 export function sideOfPoint(plane: CutPlane, point: Vec3): 1 | -1 {
   if (signedDistance(plane, point) < 0) return -1;
-  return !plane.region || insideRegion(plane.region, uvOf(plane, point)) ? 1 : -1;
+  return !plane.region || insideRegion(plane.region, uvOf(plane, point), -FLUSH_MM) ? 1 : -1;
 }
 
 /** Bounding box in the plane frame: `[uMin, vMin, uMax, vMax]`. */
@@ -35,7 +38,7 @@ export type UvBox = [number, number, number, number];
  * Approximation of "cut only fully enclosed sections" for the preview. The engine skips every section
  * (connected cross-section of the model with the plane) that the face does not cover completely. Here the
  * section outline (`segments` as `sectionSegments` returns them) is chained into closed outlines by its
- * end points; each outline that has a point on or outside the face edge gives its bounding box in the plane
+ * end points; each outline that has a point outside the face edge gives its bounding box in the plane
  * frame, and the preview keeps everything above the plane inside such a box with the rest. Boxes of
  * neighbouring or overhanging parts can differ from the engine's exact parts; at most `limit` boxes are
  * returned (more are merged into the last one).
@@ -84,7 +87,8 @@ export function sectionBoxes(segments: ArrayLike<number>, plane: CutPlane, scale
     for (const offset of [0, 3]) {
       const uv = uvOf(plane, [segments[s * 6 + offset], segments[s * 6 + offset + 1], segments[s * 6 + offset + 2]]);
       loop.box = [Math.min(loop.box[0], uv[0]), Math.min(loop.box[1], uv[1]), Math.max(loop.box[2], uv[0]), Math.max(loop.box[3], uv[1])];
-      if (!insideRegion(region, uv, margin)) loop.covered = false;
+      // A flush section creates no new prism wall and is cut by the engine.
+      if (!insideRegion(region, uv, -Math.max(margin, FLUSH_MM))) loop.covered = false;
     }
     loops.set(root, loop);
   }

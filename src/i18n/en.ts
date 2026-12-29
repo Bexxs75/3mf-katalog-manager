@@ -3377,7 +3377,7 @@ export const en: Translations = {
   splitPartName: "Part {0} ({1})",
   splitPartVolume: "{0} cm³",
   splitPartClosed: "Closed",
-  splitPartOpen: "Open – not printable",
+  splitPartOpen: "Mesh error – check before printing",
   splitSaveTitleCatalog: "Save as a new file in the catalog",
   splitSaveTitleExport: "Export as a new file",
   splitSaveExplainCatalog: "The parts are written as new files and added to the catalog. The original file “{0}” stays as it is.",

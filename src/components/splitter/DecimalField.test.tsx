@@ -72,7 +72,9 @@ describe('DecimalField', () => {
     expect(input().value).toBe('0,1');
     type('abc');
     fireEvent.blur(input());
-    expect(input().value).toBe('0,1');
+    expect(input()).toHaveValue('abc');
+    expect(input()).toBeInvalid();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
   });
 
   it.each(['de', 'es', 'fr', 'en'])('settles both separators in %s without rounding the value', language => {

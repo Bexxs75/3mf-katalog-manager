@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dragRegion, handleSpots, rayToPlaneUv, uvToModel, visibleHandles } from './regionHandles';
 import { insideRegion, sectionBoxes, sideOfPoint, skippedBoxes } from './regionPreview';
-import { cutPlaneOf, normalOf, planeBasis, type CutRegion, type PlaneSpec } from './splitPlanes';
+import { cutPlaneOf, normalOf, planeBasis, type CutPlane, type CutRegion, type PlaneSpec } from './splitPlanes';
 
 const rect: CutRegion = { shape: 'rect', width: 20, height: 10, centerU: 5, centerV: -2, rotationDeg: 0 };
 const turned: CutRegion = { shape: 'rect', width: 20, height: 10, centerU: 0, centerV: 0, rotationDeg: 90 };
@@ -180,4 +180,26 @@ describe('visibleHandles (handles that would melt together are left out)', () =>
     expect(visibleHandles(spots(40), 18).has('radius')).toBe(true);
     expect(visibleHandles(spots(10), 18).has('radius')).toBe(false);
   });
+});
+
+it('colours a flush 40 mm cube while skipping its neighbour across the rectangle edge', () => {
+  const plane: CutPlane = { origin: [75, 20, 20], normal: [0, 0, 1], region: {
+    shape: 'rect', width: 50, height: 80, centerU: 0, centerV: -15, rotationDeg: 0, onlyEnclosed: true,
+  } } as const;
+  const cube = (x: number) => [x, 0, 20, x + 40, 0, 20, x + 40, 0, 20, x + 40, 40, 20,
+    x + 40, 40, 20, x, 40, 20, x, 40, 20, x, 0, 20];
+  expect(skippedBoxes([...cube(20), ...cube(90)], plane, 110)).toEqual([[-20, 15, 20, 55]]);
+});
+
+it('takes a flush edge that single precision moved outwards as covered, but no real overhang', () => {
+  const plane: CutPlane = { origin: [0, 0, 0], normal: [0, 0, 1], region: {
+    shape: 'rect', width: 20.1, height: 20.1, centerU: 0, centerV: 0, rotationDeg: 0, onlyEnclosed: true,
+  } };
+  const square = (h: number) => new Float32Array([-h, -h, 0, h, -h, 0, h, -h, 0, h, h, 0, h, h, 0, -h, h, 0, -h, h, 0, -h, -h, 0]);
+  const edge = Math.fround(20.1) / 2;
+  expect(edge).toBeGreaterThan(20.1 / 2);
+  expect(skippedBoxes(square(edge), plane, 20.1)).toEqual([]);
+  expect(skippedBoxes(square(edge + 0.01), plane, 20.1)).toHaveLength(1);
+  expect(sideOfPoint(plane, [edge, edge, 1])).toBe(1);
+  expect(sideOfPoint(plane, [edge + 0.01, 0, 1])).toBe(-1);
 });

@@ -223,3 +223,13 @@ describe('printer palette', () => {
     expect(store.slots.find(s => s.filament === 1)?.color).toBe('#00ff00');
   });
 });
+
+it('keeps the initial and picked band within fractional model bounds', () => {
+  const thin = new PaintStore([], [], { min: [0, 0, 1.032], max: [1, 1, 1.038] });
+  expect(thin.settings.bandZ).toBeGreaterThanOrEqual(1.032);
+  expect(thin.settings.bandMm).toBe(0.1);
+  const store = new PaintStore([], [], { min: [0, 0, 0], max: [1, 1, 29.619] });
+  store.set({ bandZ: 29.619, bandMm: 29.619 });
+  expect(store.settings.bandZ).toBe(29.619);
+  expect(store.settings.bandMm).toBe(29.619);
+});

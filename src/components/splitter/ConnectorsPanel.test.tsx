@@ -284,3 +284,16 @@ it('ignores a hidden invalid peg size for a rim', async () => {
   expect(setButton()).toBeEnabled();
   await waitFor(() => expect(lastPlan()).toMatchObject({ spec: { shape: 'none', sizeMm: 3 } }));
 });
+
+it('keeps invalid custom sizes local without sending a bad request', async () => {
+  show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} />);
+  fireEvent.click(screen.getByLabelText(de.splitConnSizeCustom));
+  const size = screen.getByLabelText(de.splitConnSize);
+  fireEvent.change(size, { target: { value: 'abc' } });
+  fireEvent.blur(size);
+  fireEvent.submit(size.closest('form')!);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
+  expect(screen.getByRole('alert')).toHaveTextContent(de.splitInvalidNumber);
+  expect(setButton()).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalled();
+});

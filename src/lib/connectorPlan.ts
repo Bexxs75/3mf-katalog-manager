@@ -34,7 +34,7 @@ export function facePairs(parts: ConnectorSourcePart[]): FacePair[] {
       if (b <= a) continue;
       const other = parts[b].caps.find(c => c.capId === cap.pair?.capId);
       if (!other || other.pair?.capId !== cap.capId || other.pair.partId !== part.partId) continue;
-      pairs.push({ capA: cap.capId, capB: other.capId, partA: a, partB: b, areaMm2: cap.areaMm2, normal: cap.normal });
+      pairs.push({ capA: cap.capId, capB: other.capId, partA: a, partB: b, areaMm2: Math.min(cap.areaMm2, other.areaMm2), normal: cap.normal });
     }
   });
   return pairs;

@@ -204,14 +204,7 @@ pub(crate) fn cut_plane(
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("obj"))
             {
-                let options = splitter_mesh::io::ReadOptions {
-                    max_bytes,
-                    max_triangles: mesh_io::MAX_TRIANGLES as usize,
-                    ..Default::default()
-                };
-                splitter_mesh::io::read_obj(file, &options)
-                    .map_err(|_| EngineError::new(ErrorKind::MeshUnreadable).detail("invalid_obj"))?
-                    .mesh
+                crate::ops_mesh::obj_mesh(file, max_bytes)?
             } else {
                 let mesh = mesh_io::read_stl(file, size, &|| cancel.load(Ordering::Relaxed))
                     .map_err(|e| match e {

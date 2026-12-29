@@ -262,3 +262,11 @@ it('labels and selects the three stacked cut files as A and the remainder as B',
   expect(screen.getAllByRole('checkbox', { name: /\(A\)/, checked: true })).toHaveLength(3);
   expect(screen.getByRole('checkbox', { name: /\(B\)/, checked: false })).toBeInTheDocument();
 });
+
+it('warns about mesh defects without claiming that every failed edge check is an opening', () => {
+  cutPanel([{ ...cutPart(0, 'rest.3mf', -1), watertight: false }]);
+  expect(screen.getByText(de.splitPartOpen)).toHaveTextContent(/Netz/);
+  for (const language of [de, en, fr, es]) {
+    expect(language.splitPartOpen).not.toMatch(/offen|open|ouverte|abierta/i);
+  }
+});

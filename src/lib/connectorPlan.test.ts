@@ -99,6 +99,11 @@ describe('face pairs', () => {
       { capA: 'bc', capB: 'cb', partA: 1, partB: 2, areaMm2: 400, normal: [0, 0, 1] },
     ]);
   });
+  it('sizes connectors by the shared section when the opposite part was divided again', () => {
+    const slab = { ...parts[0], caps: [cap('ab', 'b', 'ba', 1800), cap('ac', 'c', 'ca', 1800)] };
+    const section = { ...parts[2], caps: [cap('ca', 'a', 'ac', 900, [0, 0, -1])] };
+    expect(facePairs([slab, parts[1], section]).map(p => p.areaMm2)).toEqual([900, 900]);
+  });
   it('ignores faces whose partner is missing or does not point back', () => {
     const broken = parts.map(p => p.partId === 'c' ? { ...p, caps: [cap('cb', 'b', 'other')] } : p);
     expect(facePairs(broken).map(p => p.capA)).toEqual(['ab']);

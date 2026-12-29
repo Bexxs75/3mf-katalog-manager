@@ -19,7 +19,7 @@ pub(super) fn failed(key: &str) -> EngineError {
 }
 
 pub(crate) fn obj_mesh(
-    file: std::fs::File,
+    file: impl std::io::Read,
     max_bytes: u64,
 ) -> Result<splitter_mesh::Mesh, EngineError> {
     let options = splitter_mesh::io::ReadOptions {
@@ -29,7 +29,10 @@ pub(crate) fn obj_mesh(
     };
     splitter_mesh::io::read_obj(file, &options)
         .map(|data| data.mesh)
-        .map_err(|_| EngineError::new(ErrorKind::MeshUnreadable).detail("invalid_obj"))
+        .map_err(|error| match error {
+            splitter_mesh::io::MeshIoError::Io(e) => jobs::io_error(&e),
+            _ => EngineError::new(ErrorKind::MeshUnreadable).detail("invalid_obj"),
+        })
 }
 
 pub(super) struct Input {
@@ -333,4 +336,21 @@ pub(super) fn retain_origins(
         &format!("[{}]", records.join(",")),
     );
     Ok(())
+}
+
+#[test]
+fn obj_disconnect_is_io_but_malformed_data_is_unreadable() {
+    struct Disconnected;
+    impl std::io::Read for Disconnected {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::ConnectionReset.into())
+        }
+    }
+    use std::io::Read;
+    let interrupted = b"v 0 0 0\n".as_slice().chain(Disconnected);
+    assert_eq!(obj_mesh(interrupted, 1024).unwrap_err().code, ErrorKind::Io);
+    assert_eq!(
+        obj_mesh(b"v oops\n".as_slice(), 1024).unwrap_err().code,
+        ErrorKind::MeshUnreadable
+    );
 }

@@ -3377,7 +3377,7 @@ export const de: Translations = {
   splitPartName: "Teil {0} ({1})",
   splitPartVolume: "{0} cm³",
   splitPartClosed: "Geschlossen",
-  splitPartOpen: "Offen – nicht druckbar",
+  splitPartOpen: "Netzfehler – vor dem Drucken prüfen",
   splitSaveTitleCatalog: "Als neue Datei im Katalog speichern",
   splitSaveTitleExport: "Als neue Datei exportieren",
   splitSaveExplainCatalog: "Die Teile werden als neue Dateien angelegt und in den Katalog aufgenommen. Die Originaldatei „{0}“ bleibt unverändert.",

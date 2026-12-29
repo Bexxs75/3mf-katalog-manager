@@ -198,7 +198,7 @@ describe('PlaneCutPanel cut face', () => {
     const current = () => ({ ...latest.planes[0], ...latest.planes[0].region })[key];
     fireEvent.change(input, { target: { value: '12,5' } });
     expect(input).toBeValid();
-    const applied = key === 'tilt' || key === 'tiltDirection' ? 13 : 12.5;
+    const applied = 12.5;
     expect(current()).toBe(applied);
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     expect(current()).toBe(applied + 1);

@@ -683,7 +683,7 @@ export function SplitPreview({ printerId, meshes, box, viewBox, planes, selected
     const regionSlot: number[] = [];
     previewPlanes.forEach((plane, k) => { if (plane.region && regionSlot.length < MAX_REGION_PLANES) regionSlot.push(k); });
     setRegionLimited(previewPlanes.filter(plane => plane.region).length > MAX_REGION_PLANES);
-    // "Only fully enclosed sections" in the preview is approximate: sections that touch the face edge keep their
+    // "Only fully enclosed sections" in the preview is approximate: sections that cross the face edge keep their
     // bounding box with the rest, except fully enclosed sections inside it (see `sectionBoxes`). Left out while dragging a very large model.
     const heavy = meshes.reduce((sum, mesh) => sum + mesh.index.length / 3, 0) > OUTLINE_WHILE_DRAGGING_LIMIT;
     const skipped = new Map<number, ReturnType<typeof sectionBoxes>>();

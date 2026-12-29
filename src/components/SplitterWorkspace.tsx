@@ -767,8 +767,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           </div>
         </div>
 
-        <div className="sticky bottom-0 min-[900px]:static flex-none p-3 border-t border-[var(--line)] bg-[var(--panel)] flex items-center gap-2">
-          {cancel && !resultPhase && <button type="button" className={`${catalogActionButton} flex-1 h-10 leading-tight`} disabled={!!saving} onClick={cancel.run}>{t(cancel.label)}</button>}
+        <div className="sticky bottom-0 min-[900px]:static flex-none p-3 border-t border-[var(--line)] bg-[var(--panel)] flex flex-wrap items-center gap-2">
+          {/* While the main action stays usable (colour analysis), Cancel gets its own row: beside it, it would push the action away from under a held mouse button and swallow the click. */}
+          {cancel && !resultPhase && <button type="button" className={`${catalogActionButton} ${primary.disabled ? 'flex-1' : 'basis-full'} h-10 leading-tight`} disabled={!!saving} onClick={cancel.run}>{t(cancel.label)}</button>}
           <button ref={setupFocusRef} type="button" data-primary className={`${primaryButton} flex-1 h-10 leading-tight`} disabled={primary.disabled}
             title={primaryReason ? t(primaryReason) : undefined} onClick={primary.run}>{resultPhase && <Icon name="save-parts" size={18} mono className="mr-1.5" />}{t(primary.label)}</button>
         </div>
