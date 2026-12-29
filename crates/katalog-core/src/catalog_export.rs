@@ -111,7 +111,7 @@ pub fn write_zip_atomically(db_file: &Path, settings_json: &str, dest: &Path) ->
     let (tmp_path, file) =
         crate::safe_file::create_private_temp(parent, &format!(".{base}"), ".tmp")?;
     let written = (|| {
-        crate::safe_file::sync_at(&write_zip(db_file, settings_json, file)?, dest)?;
+        crate::safe_file::sync_at(write_zip(db_file, settings_json, file)?, &tmp_path)?;
         std::fs::rename(&tmp_path, dest)
     })();
     if written.is_err() {

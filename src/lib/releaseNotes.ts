@@ -29,7 +29,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
         "fixed": [
           "Collection counts and the open collection update right after deleting or restoring models.",
           "Web version: very large 3MF files are now added with their picture, without a 3D preview.",
-          "Web version: attachments can be added to models in the upload folder."
+          "Web version: attachments can be added to models in the upload folder.",
+          "On a full network share, incomplete files are no longer reported as saved; the original stays where it is."
         ]
       },
       "de": {
@@ -40,7 +41,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
         "fixed": [
           "Die Zähler der Sammlungen und die geöffnete Sammlung stimmen direkt nach dem Löschen oder Wiederherstellen von Modellen.",
           "Web-Version: Sehr große 3MF-Dateien werden jetzt mit Bild aufgenommen, ohne 3D-Vorschau.",
-          "Web-Version: Bei Modellen im Upload-Ordner lassen sich Anhänge hinzufügen."
+          "Web-Version: Bei Modellen im Upload-Ordner lassen sich Anhänge hinzufügen.",
+          "Auf einer vollen Netzwerkfreigabe werden unvollständige Dateien nicht mehr als gespeichert gemeldet; das Original bleibt erhalten."
         ]
       },
       "es": {
@@ -62,7 +64,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
         "fixed": [
           "Les compteurs des collections et la collection ouverte se mettent à jour juste après la suppression ou la restauration de modèles.",
           "Version web : les très gros fichiers 3MF sont désormais ajoutés avec leur image, sans aperçu 3D.",
-          "Version web : on peut joindre des fichiers aux modèles du dossier de téléversement."
+          "Version web : on peut joindre des fichiers aux modèles du dossier de téléversement.",
+          "Sur un partage réseau plein, les fichiers incomplets ne sont plus signalés comme enregistrés ; l’original est conservé."
         ]
       }
     }
@@ -146,7 +149,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "«Restablecer catálogo» guarda siempre primero una copia de seguridad del catálogo y no vacía nada si esa copia falla.",
           "Ventana de ajustes: Ctrl+W (Cmd+W en macOS) la cierra, igual que Esc.",
           "Elección del modelo y ventana de ajustes: en Windows y macOS ahora permanecen delante de la ventana principal. La ventana de ajustes se cierra cuando abre algo en la ventana principal, y la zona de elección del modelo del divisor ya no se queda resaltada.",
-          "Enlace de origen de un modelo: un clic en el enlace abreviado abre la dirección completa guardada en el navegador predeterminado."
+          "Enlace de origen de un modelo: un clic en el enlace abreviado abre la dirección completa guardada en el navegador predeterminado.",
+          "En un recurso de red lleno, los archivos incompletos ya no se dan por guardados; el original se conserva."
         ]
       },
       "fr": {

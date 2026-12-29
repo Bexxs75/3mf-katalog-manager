@@ -349,7 +349,8 @@ impl<'g> Extractor<'g> {
             }
             file.write_all(&buf[..n])?;
         }
-        drop(file);
+        // The archive may be deleted after extracting: the file must really be complete.
+        crate::safe_file::sync_at(file, target)?;
         self.finish_file(target);
         Ok(())
     }

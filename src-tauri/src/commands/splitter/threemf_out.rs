@@ -184,10 +184,20 @@ pub(crate) fn copy_3mf_named(
         .write(true)
         .create_new(true)
         .open(target)?;
-    match renamed.or(reduced) {
+    let written = match renamed.or(reduced) {
         Some(bytes) => output.write_all(&bytes),
         None => io::copy(&mut std::fs::File::open(source)?, &mut output).map(|_| ()),
+    };
+    finish_new_file(written.map(|()| output), target)
+}
+
+/// Closes a file this module created; an incomplete one is removed again.
+fn finish_new_file(written: io::Result<std::fs::File>, target: &Path) -> io::Result<()> {
+    let done = written.and_then(|file| katalog_core::safe_file::sync_at(file, target));
+    if done.is_err() {
+        let _ = std::fs::remove_file(target);
     }
+    done.map(|_| ())
 }
 
 /// Reads the part STL `source` and writes it as a new 3MF `target` (never replaces a file).
@@ -199,6 +209,7 @@ pub(crate) fn write_part_3mf(source: &Path, target: &Path, name: &str) -> io::Re
         .write(true)
         .create_new(true)
         .open(target)?;
+    let written = (|| {
     let mut zip = zip::ZipWriter::new(io::BufWriter::new(file));
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
@@ -210,7 +221,12 @@ pub(crate) fn write_part_3mf(source: &Path, target: &Path, name: &str) -> io::Re
         zip.start_file(entry, options).map_err(io::Error::other)?;
         zip.write_all(content.as_bytes())?;
     }
-    zip.finish().map_err(io::Error::other)?.flush()
+    zip.finish()
+        .map_err(io::Error::other)?
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)
+    })();
+    finish_new_file(written, target)
 }
 
 #[cfg(test)]

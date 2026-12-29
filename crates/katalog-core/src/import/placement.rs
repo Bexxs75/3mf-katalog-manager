@@ -183,8 +183,7 @@ pub fn copy_file_new(from: &std::path::Path, to: &std::path::Path) -> std::io::R
         {
             let _ = dst.set_permissions(src_meta.permissions());
         }
-        let durability = crate::safe_file::sync_at(&dst, to)?;
-        drop(dst);
+        let durability = crate::safe_file::sync_at(dst, to)?;
         if durability != crate::safe_file::Durability::Full {
             super::rename::race_point("before-copy-check", to);
             let meta = std::fs::symlink_metadata(to)?;

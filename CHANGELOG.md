@@ -12,6 +12,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Collection counts and the open collection now update after deleting or restoring models on the desktop.
 - Web version: attachments can now be added to models in the upload folder.
 - The Thingiverse search is no longer labelled experimental.
+- On a full network share (SMB), incomplete copies are no longer reported as success: files are closed with error checking before the original is removed (import, restore, backup, splitter save/export, archive extraction).
 - Web imports now keep oversized 3MF files with their embedded picture and available print data when unpacking would exceed 1024 MiB (or a lower configured limit) or the mesh exceeds the vertex or triangle budget. The original remains downloadable. Rescans keep prior measurements only for a matching, known content hash. STL/OBJ limits are unchanged.
 
 ## [0.21.0] - 2026-12-25
@@ -1187,6 +1188,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Die Zähler der Sammlungen und die geöffnete Sammlung aktualisieren sich in der Desktop-App jetzt nach dem Löschen und Wiederherstellen von Modellen.
 - Web-Version: Bei Modellen im Upload-Ordner lassen sich jetzt Anhänge hinzufügen.
 - Die Thingiverse-Suche ist nicht mehr als experimentell gekennzeichnet.
+- Auf einer vollen Netzwerkfreigabe (SMB) gelten unvollständige Kopien nicht mehr als Erfolg: Dateien werden mit Fehlerprüfung geschlossen, bevor das Original entfernt wird (Import, Wiederherstellen, Sicherung, Splitter speichern/exportieren, Archiv entpacken).
 - Der Webimport übernimmt große 3MF-Dateien mit eingebettetem Bild und verfügbaren Druckdaten, wenn sie entpackt 1024 MiB (oder die niedrigere eingestellte Grenze) überschreiten oder zu viele Punkte oder Dreiecke enthalten. Das Original bleibt herunterladbar. Beim erneuten Einlesen bleiben frühere Maße nur bei bekanntem, identischem Inhaltshash erhalten. Die Grenzen für STL/OBJ bleiben unverändert.
 
 ## [0.21.0] - 2026-12-25

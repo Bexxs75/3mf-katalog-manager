@@ -368,10 +368,9 @@ pub fn add_companion(
             &mut Read::by_ref(&mut input).take(MAX_COMPANION_BYTES + 1 - head.len() as u64),
             &mut output,
         )?;
-        crate::safe_file::sync_at(&output, &target)?;
+        crate::safe_file::sync_at(output, &target)?;
         Ok(head.len() as u64 + rest)
     })();
-    drop(output);
     let size = match copied {
         Ok(size) if size <= MAX_COMPANION_BYTES => size,
         other => {

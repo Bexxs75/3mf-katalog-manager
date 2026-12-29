@@ -46,6 +46,35 @@ fn decide(
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
+    static CLOSE_ERROR: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_close_error(code: Option<i32>) {
+    CLOSE_ERROR.set(code);
+}
+
+fn close_checked(file: File) -> std::io::Result<()> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(code) = CLOSE_ERROR.get() {
+        return Err(std::io::Error::from_raw_os_error(code));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::fd::IntoRawFd;
+        // SAFETY: `into_raw_fd` hands over the only owner. Never retried: the descriptor
+        // is gone even when close fails.
+        if unsafe { libc::close(file.into_raw_fd()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    #[cfg(not(unix))]
+    drop(file);
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
     static SYNC_ERRORS: std::cell::Cell<(Option<i32>, Option<i32>)> = const { std::cell::Cell::new((None, None)) };
 }
 
@@ -81,8 +110,16 @@ pub fn sync_file(file: &File) -> std::io::Result<Durability> {
     })
 }
 
-pub(crate) fn sync_at(file: &File, path: &Path) -> std::io::Result<Durability> {
-    let durability = sync_file(file)?;
+/// Syncs and closes a finished file. SMB shares report "disk full" only at this close, which
+/// `drop` discards, and `stat` on the open file still shows the full size. Call this before
+/// reporting success or removing the source.
+pub fn sync_at(file: File, path: &Path) -> std::io::Result<Durability> {
+    let length = file.metadata()?.len();
+    let durability = sync_file(&file)?;
+    close_checked(file)?;
+    if std::fs::File::open(path)?.metadata()?.len() != length {
+        return Err(std::io::Error::other("file is incomplete after closing"));
+    }
     match durability {
         Durability::Full => {}
         Durability::Flushed => log::debug!(target: "datei", "Flushed: {}", path.display()),
@@ -357,5 +394,31 @@ mod tests {
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert!(create_new_private(&link).is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"KEEP");
+    }
+}
+
+#[cfg(test)]
+mod close_error_tests {
+    use crate::unique_test_dir;
+
+    /// A full SMB share reports "disk full" only at close: nothing may look finished then.
+    #[test]
+    fn a_failing_close_keeps_the_source_and_the_old_backup() {
+        let dir = unique_test_dir("close_error");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (source, target, archive) = (dir.join("a.stl"), dir.join("b.stl"), dir.join("k.zip"));
+        std::fs::write(&source, b"mesh").unwrap();
+        std::fs::write(&archive, b"old backup").unwrap();
+
+        super::set_close_error(Some(28));
+        let moved = crate::import::placement::move_file_by_copy(&source, &target);
+        let backup = crate::catalog_export::write_zip_atomically(&source, "{}", &archive);
+        super::set_close_error(None);
+
+        assert!(moved.is_err() && backup.is_err());
+        assert_eq!(std::fs::read(&source).unwrap(), b"mesh");
+        assert!(!target.exists());
+        assert_eq!(std::fs::read(&archive).unwrap(), b"old backup");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no temp file left");
     }
 }

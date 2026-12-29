@@ -453,8 +453,7 @@ pub(crate) fn replace_file_atomically(
         .unwrap_or(Path::new("."));
     let (temp, mut file) = create_temp_beside(dir)?;
     let result =
-        write(&mut file).and_then(|()| crate::safe_file::sync_at(&file, &temp).map(|_| ()));
-    drop(file);
+        write(&mut file).and_then(|()| crate::safe_file::sync_at(file, &temp).map(|_| ()));
     let result = result.and_then(|()| std::fs::rename(&temp, target));
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
@@ -474,8 +473,7 @@ fn create_file_without_replacing(
         .unwrap_or(Path::new("."));
     let (temp, mut file) = create_temp_beside(dir)?;
     let result =
-        write(&mut file).and_then(|()| crate::safe_file::sync_at(&file, &temp).map(|_| ()));
-    drop(file);
+        write(&mut file).and_then(|()| crate::safe_file::sync_at(file, &temp).map(|_| ()));
     let result = result.and_then(|()| match std::fs::hard_link(&temp, target) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
@@ -501,8 +499,7 @@ pub(crate) fn copy_into_new_file(temp: &Path, target: &Path) -> io::Result<()> {
     let mut out = options.open(target)?;
     let copied = File::open(temp)
         .and_then(|mut input| io::copy(&mut input, &mut out))
-        .and_then(|_| crate::safe_file::sync_at(&out, target).map(|_| ()));
-    drop(out);
+        .and_then(|_| crate::safe_file::sync_at(out, target).map(|_| ()));
     if copied.is_err() {
         let _ = std::fs::remove_file(target);
     }
@@ -546,5 +543,21 @@ fn copy_stl_on_share() {
     crate::safe_file::set_sync_errors(Some(libc::ENOTSUP), None);
     copy_into_new_file(&temp, &target).unwrap();
     assert_eq!(std::fs::read(target).unwrap(), b"mesh");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn a_failing_close_is_an_error_and_leaves_no_file() {
+    let dir = crate::unique_test_dir("stl_close_error");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (temp, target) = (dir.join("temp"), dir.join("out.stl"));
+    std::fs::write(&temp, b"mesh").unwrap();
+    crate::safe_file::set_close_error(Some(28));
+    let copied = copy_into_new_file(&temp, &target);
+    let replaced = replace_file_atomically(&target, |file| io::Write::write_all(file, b"mesh"));
+    crate::safe_file::set_close_error(None);
+    assert!(copied.is_err() && replaced.is_err());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "only the source is left");
     std::fs::remove_dir_all(dir).unwrap();
 }
