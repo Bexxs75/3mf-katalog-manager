@@ -351,7 +351,13 @@ pub fn run_models<A: ArchiveTypes>(
     } else {
         HashSet::new()
     };
-    let last_old_id = database.with_conn(|conn| last_import_id(conn))?;
+    // A job with a fixed folder (web upload) never discards rows, so it needs no lock for this;
+    // MAX counts every row as old, and old rows are never deleted.
+    let last_old_id = if job.options.fixed_folder.is_none() {
+        database.with_conn(|conn| last_import_id(conn))?
+    } else {
+        i64::MAX
+    };
     job.transition(ImportState::Importing);
     let mut batch = Vec::new();
     let mut imported = Vec::new();

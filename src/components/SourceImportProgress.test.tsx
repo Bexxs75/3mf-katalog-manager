@@ -59,3 +59,13 @@ it('identifies a destination write failure', () => {
   show(0, 'sourceImportWriteFailed', ['Katalog']);
   expect(screen.getByRole('alert')).toHaveTextContent('Zielordner „Katalog“');
 });
+
+it('hints at an empty folder without calling the copy a failure', () => {
+  localStorage.setItem('3mf-katalog-language', 'de');
+  render(<LanguageProvider>
+    <SourceImportProgress job={{ jobId: 'copy', state: 'completed', current: null, total: 0, done: 0, files: [], kind: null, empty: true }}
+      error={null} sourceName="NAS" onCancel={vi.fn()} onClose={vi.fn()} />
+  </LanguageProvider>);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('Ordner leer. Ist das Laufwerk oder die Netzfreigabe eingehängt?');
+});

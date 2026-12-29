@@ -132,26 +132,7 @@ pub fn delete_file(
     }
     match fs.metadata(Path::new(&file.path)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let path = Path::new(&file.path);
-            if path
-                .parent()
-                .is_some_and(|dir| !dir.as_os_str().is_empty() && fs.metadata(dir).is_err())
-            {
-                return Err(CmdError::coded(ErrorCode::StorageOffline));
-            }
-            if let Some(folder_id) = file.folder_id {
-                let roots: Vec<_> = db::list_folders(conn)?
-                    .into_iter()
-                    .filter(|f| f.id == folder_id && f.parent_id.is_none())
-                    .map(|f| PathBuf::from(f.path))
-                    .collect();
-                if let Err(root) = crate::root_guard::unmounted_root_of(conn, &roots, path) {
-                    return Err(CmdError::coded_with(
-                        ErrorCode::CatalogRootNotMounted,
-                        [root.display()],
-                    ));
-                }
-            }
+            crate::root_guard::check_missing_file(conn, id, Path::new(&file.path))?;
             let deleted_at = chrono::Utc::now().to_rfc3339();
             db::soft_delete_file(conn, id, None, &deleted_at)
                 .map_err(|e| CmdError::from(e.to_string()))?;
@@ -864,10 +845,38 @@ mod tests {
         let folder =
             db::insert_folder_with_parent(&f.conn, "share", None, &dir.to_string_lossy()).unwrap();
         db::update_file_folder(&f.conn, id, Some(folder), &path.to_string_lossy()).unwrap();
+        let (other, second) = f.model("share/sub/second.stl");
         std::fs::remove_file(&path).unwrap();
-        let err = delete_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &f.trash).unwrap_err();
-        assert_eq!(err.message, "catalogRootNotMounted");
-        assert!(f.file(id).deleted_at.is_none());
+        std::fs::remove_dir_all(second.parent().unwrap()).unwrap();
+        for id in [id, other] {
+            let err =
+                delete_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &f.trash).unwrap_err();
+            assert_eq!(err.message, "catalogRootNotMounted");
+            assert!(f.file(id).deleted_at.is_none());
+        }
+    }
+
+    #[test]
+    fn entries_of_a_deleted_subfolder_and_the_last_file_can_be_removed() {
+        let f = Fx::new("gone-subfolder");
+        let (id, path) = f.model("root/sub/deep/a.stl");
+        let (last, last_path) = f.model("root/b.stl");
+        let root = f.base.join("root");
+        db::insert_folder_with_parent(&f.conn, "root", None, &root.to_string_lossy()).unwrap();
+        std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
+        delete_files(&StdModelTrashFs, &f.conn, &f.trash, vec![id.to_string()]).unwrap();
+        assert!(f.file(id).deleted_at.is_some());
+        std::fs::remove_file(last_path).unwrap();
+        delete_file(&StdModelTrashFs, &f.conn, &f.file(last), last, &f.trash).unwrap();
+        assert!(f.file(last).deleted_at.is_some());
+        // The root itself is gone: nothing is known about the files in it.
+        let (offline, path) = f.model("root/sub/c.stl");
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(!path.exists());
+        let err = delete_file(&StdModelTrashFs, &f.conn, &f.file(offline), offline, &f.trash)
+            .unwrap_err();
+        assert_eq!(err.message, "storageOffline");
+        assert!(f.file(offline).deleted_at.is_none());
     }
 
     #[test]

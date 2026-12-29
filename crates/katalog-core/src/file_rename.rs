@@ -573,13 +573,13 @@ pub fn rename_file(
             ImportError::coded_with(ErrorCode::FileTargetExists, [new_path.display()]).into()
         }
         RenameFlowError::Disk(e) if e.kind() == io::ErrorKind::NotFound => {
-            if old_path
-                .parent()
-                .is_some_and(|p| fs.symlink_metadata(p).is_err())
-            {
-                ImportError::coded(ErrorCode::StorageOffline).into()
-            } else {
-                ImportError::coded_with(ErrorCode::FileMissingOnDisk, [old_path.display()]).into()
+            match crate::root_guard::check_missing_file(conn, id, &old_path) {
+                Ok(()) => ImportError::coded_with(
+                    ErrorCode::FileMissingOnDisk,
+                    [old_path.display()],
+                )
+                .into(),
+                Err(e) => e.into(),
             }
         }
         RenameFlowError::Disk(e) => match crate::import::placement::as_move_incomplete(&e) {
@@ -788,6 +788,17 @@ mod tests {
                 .message,
             "storageOffline"
         );
+    }
+
+    #[test]
+    fn rename_in_a_deleted_subfolder_reports_the_missing_file() {
+        let fx = Fx::new("gone-subfolder");
+        fx.model("stays.3mf");
+        std::fs::create_dir(fx.root.join("sub")).unwrap();
+        let (id, path) = fx.model("sub/Foo.3mf");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        let err = fx.rename(&StdFileRenameFs, id, "Bar.3mf", false).unwrap_err();
+        assert_eq!(err.message, "fileMissingOnDisk");
     }
 
     #[test]

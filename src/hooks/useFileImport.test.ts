@@ -267,10 +267,11 @@ it.each(['failed', 'existingSkipped', 'blockedSkipped'] as const)('keeps the arc
   } finally { vi.useRealTimers(); }
 });
 it('tracks a source folder import like any other job and hands start errors to the caller', async () => {
-  vi.mocked(invoke).mockImplementation(async cmd => cmd === 'import_source_files' ? { jobId: 'j7', unreachable: ['/share'] } : cmd === 'get_import_state' ? progress('j7') : null);
+  vi.mocked(invoke).mockImplementation(async cmd => cmd === 'import_source_files' ? { jobId: 'j7', unreachable: ['/share'], empty: ['/mnt/nas'] } : cmd === 'get_import_state' ? progress('j7') : null);
   const { result } = setup();
   await act(async () => { await result.current.importSourceFiles(['/dl/a.3mf']); });
   expect(result.current.unreachableSources).toEqual(['/share']);
+  expect(result.current.emptySources).toEqual(['/mnt/nas']);
   expect(invoke).toHaveBeenCalledWith('import_source_files', { paths: ['/dl/a.3mf'] });
   expect(result.current.jobId).toBe('j7'); expect(result.current.jobActive).toBe(true);
   vi.mocked(invoke).mockRejectedValueOnce({ message: 'Importlauf aktiv', expected: true });

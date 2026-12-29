@@ -12,6 +12,7 @@
 use super::operations::{observe, rename_checked, Observed};
 use super::*;
 use crate::companions::extras_dir_for;
+use crate::file_error::FileError;
 use rusqlite::{params, Connection};
 use std::path::Path;
 
@@ -179,7 +180,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         };
         let r = match self.context.resolve(path, Access::extras(model)) {
             Ok(r) => r,
-            Err(e @ (Error::Internal | Error::Protected)) => return Err(e),
+            Err(e) if e.is_unreadable() || e == Error::Protected => return Err(e),
             Err(_) => return Ok(unsafe_dir),
         };
         match r.parent.entry_identity(&r.name) {
@@ -190,16 +191,19 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                     handle: None,
                 })
             }
+            Err(e) if FileError::classify(&e) == FileError::Offline => return Err(e.into()),
             Err(_) => return Ok(unsafe_dir),
             Ok(_) => (),
         }
         let id = match self.context.extras_identity(&r) {
             Ok(id) => id,
-            Err(Error::Internal) => return Err(Error::Internal),
+            Err(e) if e.is_unreadable() => return Err(e),
             Err(_) => return Ok(unsafe_dir),
         };
-        let Ok(handle) = r.parent.open_dir(&r.name) else {
-            return Ok(unsafe_dir);
+        let handle = match r.parent.open_dir(&r.name) {
+            Ok(handle) => handle,
+            Err(e) if FileError::classify(&e) == FileError::Offline => return Err(e.into()),
+            Err(_) => return Ok(unsafe_dir),
         };
         Ok(Probe {
             state: if source == Some(id) {
@@ -239,13 +243,13 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                                 Ok(fi) if fi.dev == root_dev => found = Some(fi),
                                 Ok(_) => *unsafe_files += 1,
                                 Err(Error::NotFound) => (),
-                                Err(Error::Internal) => return Err(Error::Internal),
+                                Err(e) if e.is_unreadable() => return Err(e),
                                 Err(_) => *unsafe_files += 1,
                             }
                         }
                     }
                     Err(Error::NotFound) => (),
-                    Err(Error::Internal) => return Err(Error::Internal),
+                    Err(e) if e.is_unreadable() => return Err(e),
                     Err(_) => *unsafe_files += 1,
                 }
             }

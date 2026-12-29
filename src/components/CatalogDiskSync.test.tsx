@@ -13,6 +13,8 @@ import { es } from '../i18n/es';
 import { fr } from '../i18n/fr';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+const drive = vi.hoisted(() => ({ slow: false }));
+vi.mock('./StorageSlowNotice', () => ({ useStorageSlow: () => drive.slow }));
 const empty: DiskScan = { newFiles: [], newFolders: [], renamedFiles: [], duplicateFiles: [], missingFiles: [], missingFolders: [], unreachableRoots: [], skippedPaths: [], trashBlockedCount: 0, knownCopyCount: 0 };
 const changes: DiskScan = {
   ...empty,
@@ -24,7 +26,7 @@ const renderSync = (onApplied = vi.fn().mockResolvedValue(undefined)) => {
   return onApplied;
 };
 const removeBox = (dictionary: { diskSyncRemove: string } = de) => screen.getByRole('checkbox', { name: dictionary.diskSyncRemove });
-beforeEach(() => { vi.resetAllMocks(); localStorage.clear(); });
+beforeEach(() => { vi.resetAllMocks(); localStorage.clear(); drive.slow = false; });
 
 describe('catalog disk sync', () => {
   it('keeps a click on the first commit before passive effects run', async () => {
@@ -69,6 +71,26 @@ describe('catalog disk sync', () => {
     const item = within(await screen.findByRole('dialog')).getByRole('listitem');
     expect(within(item).getByText(folderLabel).parentElement).toHaveTextContent('Neu');
     expect(within(item).queryByText({ de: 'Datei', en: 'File', es: 'Archivo', fr: 'Fichier' }[language]!)).toBeNull();
+  });
+  it.each([false, true])('stays open while applying unless the drive is slow (%s), and never applies twice', async slow => {
+    let finish!: (value: unknown) => void;
+    vi.mocked(invoke).mockResolvedValueOnce(changes).mockReturnValueOnce(new Promise(r => { finish = r; }));
+    const onApplied = renderSync();
+    fireEvent.keyDown(document, { key: 'F5' });
+    const dialog = await screen.findByRole('dialog');
+    drive.slow = slow;
+    fireEvent.click(within(dialog).getByRole('button', { name: de.diskSyncApply }));
+    expect(within(dialog).getByRole('button', { name: de.diskSyncRunning })).toBeDisabled();
+    const later = within(dialog).getByRole('button', { name: de.diskSyncLater });
+    if (!slow) expect(later).toBeDisabled();
+    else {
+      fireEvent.click(later);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.keyDown(document, { key: 'F5' });
+    }
+    expect(invoke).toHaveBeenCalledTimes(2);
+    await act(async () => finish({ fileIds: ['7'], folderIds: [], removedCount: 0, renamedCount: 0, notedCopyCount: 0, failedPaths: [] }));
+    expect(onApplied).toHaveBeenCalledOnce();
   });
   it('runs via F5, prevents duplicate scans and reports unchanged catalogs', async () => {
     let resolve!: (scan: DiskScan) => void;

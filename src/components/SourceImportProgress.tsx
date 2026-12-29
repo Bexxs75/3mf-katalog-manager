@@ -80,6 +80,7 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
         <div role="status" className={`${box} border-[var(--good)] bg-[var(--good-soft)]`}>
           <b className="font-semibold">{t('sfiDoneTitle')}</b> {count(t('sfiDoneCopied'), imported)}
           {duplicates > 0 && <> {count(t('sfiDoneSkipped'), duplicates)}</>} {originals}
+          {job.empty && <> {t('impEmptyFolder')}</>}
         </div>
       )}
       {!error && job.state === 'cancelled' && (

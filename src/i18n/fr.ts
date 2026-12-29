@@ -3757,6 +3757,7 @@ export const fr: Translations = {
   errSourceImportWriteFailed: "Could not write to the destination folder “{0}”.",
   webRestoreSourceMissing: "Le fichier n’existe plus. L’entrée reste hors du catalogue et peut être supprimée définitivement.",
   sfiUnavailable: "« {0} » est vide ou inaccessible. Le lecteur ou le partage réseau est-il monté ?",
+  errSourceFolderEmpty: "« {0} » est vide. Le lecteur ou le partage réseau est-il monté ?",
   impEmptyFolder: "Dossier vide. Le lecteur ou le partage réseau est-il monté ?",
   impSourceUnreachable: "Source inaccessible (lecteur ou partage réseau déconnecté ?), fichier ignoré",
   moveReasonAlreadyThere: "Le fichier se trouve déjà dans le dossier de destination",
@@ -3766,4 +3767,6 @@ export const fr: Translations = {
   errStorageFull: "La destination est pleine. Libérez de l’espace et réessayez.",
   errStorageTimeout: "Le lecteur met trop de temps à répondre. L’opération peut encore aboutir. Vérifiez la connexion et les fichiers avant de réessayer.",
   errCatalogRootNotMounted: "Le dossier du catalogue « {0} » est vide alors que des modèles y sont enregistrés. Le lecteur ou le partage réseau est probablement démonté. Aucune donnée écrite.",
+  storageSlow: "L’accès au lecteur prend plus de temps que d’habitude. L’opération continue, veuillez patienter.",
+  errStorageBusy: "L’opération précédente sur le lecteur est encore en cours. Attendez qu’elle soit terminée.",
 };

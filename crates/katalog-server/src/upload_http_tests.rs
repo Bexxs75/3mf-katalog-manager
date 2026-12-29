@@ -2722,13 +2722,13 @@ async fn source_import_http_cancel_keeps_source_and_releases_worker_guard() {
 }
 
 #[tokio::test]
-async fn source_import_names_an_empty_mount_before_copying() {
+async fn source_import_tells_an_empty_folder_from_a_missing_one() {
     let f = source_fixture(false);
     std::fs::remove_file(f.app.config.source_roots[0].join("source.obj")).unwrap();
     let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
     let result = wait_result(&f, &start["jobId"]).await;
-    assert_eq!(result["kind"], "sourceFolderDisconnected");
-    assert_eq!(result["params"], json!(["source"]));
+    assert_eq!(result["state"], "completed", "{result}");
+    assert_eq!((&result["kind"], &result["empty"]), (&json!(null), &json!(true)));
     std::fs::remove_dir(&f.app.config.source_roots[0]).unwrap();
     let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
     let result = wait_result(&f, &start["jobId"]).await;

@@ -3757,6 +3757,7 @@ export const de: Translations = {
   errSourceImportWriteFailed: "In den Zielordner „{0}“ konnte nicht geschrieben werden.",
   webRestoreSourceMissing: "Die Datei gibt es nicht mehr. Der Eintrag bleibt entfernt; er kann endgültig gelöscht werden.",
   sfiUnavailable: "„{0}“ ist leer oder nicht erreichbar. Ist das Laufwerk oder die Netzfreigabe eingehängt?",
+  errSourceFolderEmpty: "„{0}“ ist leer. Ist das Laufwerk oder die Netzfreigabe eingehängt?",
   impEmptyFolder: "Ordner leer. Ist das Laufwerk oder die Netzfreigabe eingehängt?",
   impSourceUnreachable: "Quelle nicht erreichbar (Laufwerk oder Netzfreigabe getrennt?), übersprungen",
   moveReasonAlreadyThere: "Datei liegt bereits im Zielordner",
@@ -3766,4 +3767,6 @@ export const de: Translations = {
   errStorageFull: "Am Ziel ist kein Speicherplatz mehr frei. Speicherplatz freigeben und erneut versuchen.",
   errStorageTimeout: "Das Laufwerk antwortet nicht rechtzeitig. Der Vorgang kann noch abgeschlossen werden. Vor einem neuen Versuch Verbindung und Dateien prüfen.",
   errCatalogRootNotMounted: 'Der Katalogordner „{0}“ ist leer, obwohl der Katalog dort Modelle führt. Vermutlich ist das Laufwerk oder die Netzfreigabe nicht eingehängt. Es wurde nichts geschrieben.',
+  storageSlow: "Der Zugriff auf das Laufwerk dauert länger als üblich. Der Vorgang läuft weiter, bitte warten.",
+  errStorageBusy: "Der vorherige Vorgang auf dem Laufwerk läuft noch. Bitte warten, bis er beendet ist.",
 };

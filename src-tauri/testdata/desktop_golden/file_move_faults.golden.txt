@@ -1026,7 +1026,8 @@
   {
     "result": {
       "ok": [
-        "Metadata <ROOT>/dst"
+        "Metadata <ROOT>/dst",
+        "SymlinkMetadata <ROOT>/dst"
       ]
     },
     "step": "reading the target folder is refused: disk calls"
@@ -1106,7 +1107,8 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/dst",
-        "Metadata <ROOT>/src/f16.3mf"
+        "Metadata <ROOT>/src/f16.3mf",
+        "SymlinkMetadata <ROOT>/src/f16.3mf"
       ]
     },
     "step": "reading the source file is refused: disk calls"

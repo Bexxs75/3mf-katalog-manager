@@ -448,6 +448,8 @@ error_codes! {
     StorageFull => "storageFull",
     StorageTimeout => "storageTimeout",
     CatalogRootNotMounted => "catalogRootNotMounted",
+    StorageBusy => "storageBusy",
+    SourceFolderEmpty => "sourceFolderEmpty",
 }
 
 #[cfg(test)]

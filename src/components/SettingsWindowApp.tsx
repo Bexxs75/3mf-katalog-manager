@@ -26,6 +26,7 @@ import { ImportLockContext } from '../hooks/ImportLockContext';
 import { SettingsRefreshContext } from '../hooks/SettingsRefreshContext';
 import { SlicerReportsContext, useSlicerReports } from '../hooks/SlicerReportsContext';
 import { IDLE_REREAD_STATE, PrintDataRereadContext, type PrintDataRereadApi } from '../hooks/usePrintDataReread';
+import { StorageSlowNotice } from './StorageSlowNotice';
 import { SettingsPanel } from './SettingsPanel';
 import { SizePromptDialog } from './SizePromptDialog';
 
@@ -276,6 +277,7 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
       <MirroredPrintDataReread state={main.reread}>
         <ForwardedSlicerInbox onOpen={openSlicerInbox}>
           <div className="h-screen bg-[var(--bg)] text-[var(--ink)] overflow-hidden" style={{ fontSize: 'var(--fs-body)' }}>
+            <StorageSlowNotice />
             <SettingsRefreshContext.Provider value={revision}>
               <SettingsPanel
                 overlay

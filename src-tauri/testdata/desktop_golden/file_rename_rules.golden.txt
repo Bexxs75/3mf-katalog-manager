@@ -174,8 +174,11 @@
   {
     "result": {
       "err": {
-        "expected": false,
-        "message": "<io error: not found>"
+        "expected": true,
+        "message": "fileMissingOnDisk",
+        "params": [
+          "<ROOT>/cat/gone.3mf"
+        ]
       }
     },
     "step": "file missing on disk"

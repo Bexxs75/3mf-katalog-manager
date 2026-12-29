@@ -1,7 +1,7 @@
 mod disk_sync;
 
-// A kernel filesystem call can outlive the dialog. Keep ownership and cleanup
-// on the blocking thread until it actually returns.
+// Only for looking something up: the answer can be given up on, because nothing is written.
+// A kernel filesystem call can outlive the dialog; it stays on the blocking thread.
 async fn storage_task<T, E>(work: impl FnOnce() -> Result<T, E> + Send + 'static) -> Result<T, E>
 where
     T: Send + 'static,
@@ -22,6 +22,105 @@ where
         .await
         .map_err(|_| E::from(CmdError::coded(ErrorCode::StorageTimeout)))?
         .map_err(|e| E::from(e.to_string()))?
+}
+
+/// Told to every window: `true` while a storage job runs longer than usual, then `false`.
+const STORAGE_SLOW_EVENT: &str = "storage-slow";
+const STORAGE_SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// For work that writes, or that a later step builds on. It is awaited to its real end: a slow
+/// drive is no failure, and a blocked call cannot be cancelled anyway. The windows only learn
+/// that it takes long.
+async fn storage_job<T, E>(
+    app: &tauri::AppHandle,
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: Send + From<String> + 'static,
+{
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tauri::Emitter;
+    static SLOW: AtomicUsize = AtomicUsize::new(0);
+    let report = |slow: bool| {
+        let others = if slow {
+            SLOW.fetch_add(1, Ordering::AcqRel)
+        } else {
+            SLOW.fetch_sub(1, Ordering::AcqRel) - 1
+        };
+        let _ = app.emit(STORAGE_SLOW_EVENT, slow || others > 0);
+    };
+    storage_job_reporting(STORAGE_SLOW_AFTER, report, work).await
+}
+
+async fn storage_job_reporting<T, E>(
+    after: std::time::Duration,
+    report: impl Fn(bool),
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: Send + From<String> + 'static,
+{
+    let mut job = tauri::async_runtime::spawn_blocking(work);
+    let result = match tokio::time::timeout(after, &mut job).await {
+        Ok(result) => result,
+        Err(_) => {
+            report(true);
+            let result = job.await;
+            report(false);
+            result
+        }
+    };
+    result.map_err(|e| E::from(e.to_string()))?
+}
+
+/// One run at a time, until the previous one has really ended.
+#[derive(Debug)]
+struct RunGuard(&'static std::sync::atomic::AtomicBool);
+impl RunGuard {
+    fn start(running: &'static std::sync::atomic::AtomicBool) -> CmdResult<Self> {
+        if running.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            return Err(CmdError::coded(ErrorCode::StorageBusy));
+        }
+        Ok(Self(running))
+    }
+}
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+#[test]
+fn a_slow_storage_job_is_announced_and_still_delivers_its_result() {
+    use std::{sync::Mutex, time::Duration};
+    let run = |after: u64, work: u64| {
+        let told = Mutex::new(Vec::new());
+        let result: CmdResult<u8> = tauri::async_runtime::block_on(storage_job_reporting(
+            Duration::from_millis(after),
+            |slow| told.lock().unwrap().push(slow),
+            move || {
+                std::thread::sleep(Duration::from_millis(work));
+                Ok(7)
+            },
+        ));
+        (result.unwrap(), told.into_inner().unwrap())
+    };
+    assert_eq!(run(20, 200), (7, vec![true, false]));
+    assert_eq!(run(10_000, 0), (7, vec![]));
+}
+
+#[test]
+fn a_second_run_is_refused_until_the_first_has_ended() {
+    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let first = RunGuard::start(&RUNNING).unwrap();
+    assert_eq!(
+        RunGuard::start(&RUNNING).unwrap_err().message,
+        "storageBusy"
+    );
+    drop(first);
+    assert!(RunGuard::start(&RUNNING).is_ok());
 }
 
 #[test]

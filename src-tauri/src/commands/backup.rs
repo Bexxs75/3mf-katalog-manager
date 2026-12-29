@@ -9,6 +9,8 @@ pub(super) use imported_paths::validate_path as validate_imported_local_path;
 /// connection may be in WAL mode, and fs::copy could catch an inconsistent state.
 #[tauri::command]
 pub async fn export_catalog(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<bool> {
+    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let _running = RunGuard::start(&RUNNING)?;
     let filename = format!(
         "3mf-katalog-backup_{}.zip",
         chrono::Utc::now().format("%Y-%m-%d")
@@ -34,7 +36,7 @@ pub async fn export_catalog(app: tauri::AppHandle, state: State<'_, AppState>) -
             .ok_or_else(|| CmdError::coded(ErrorCode::UiSettingsUnavailable))?,
     )
     .map_err(CmdError::coded)?;
-    storage_task(move || {
+    storage_job(&app.clone(), move || {
         use tauri::Manager;
         write_catalog_backup(&app.state::<AppState>().db, &dest_path, &settings_json)
     })

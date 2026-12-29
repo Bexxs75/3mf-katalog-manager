@@ -1387,14 +1387,7 @@ pub(crate) fn write_parts(
                 )
             }
             // The engine's file already has the wanted format: copy it as it is.
-            (PartFormat::Stl, false) => std::fs::File::open(&source).and_then(|mut input| {
-                let mut output = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)?;
-                std::io::copy(&mut input, &mut output)?;
-                katalog_core::safe_file::sync_at(output, &target).map(|_| ())
-            }),
+            (PartFormat::Stl, false) => threemf_out::copy_new(&source, &target),
             (PartFormat::ThreeMf, false) => threemf_out::write_part_3mf(&source, &target, stem),
             (PartFormat::Stl, true) => katalog_core::read::load_render_meshes(&source)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))
@@ -1406,13 +1399,17 @@ pub(crate) fn write_parts(
                         .collect();
                     stl::write_stl_file_new_as(&target, Some(&source), &refs, StlFormat::Binary)
                         .map(|_| ())
-                        .map_err(std::io::Error::other)
+                        .map_err(|e| match e {
+                            stl::StlWriteError::Io(e) => e,
+                            stl::StlWriteError::TargetExists => {
+                                std::io::ErrorKind::AlreadyExists.into()
+                            }
+                            other => std::io::Error::other(other),
+                        })
                 }),
         };
+        // Each writer removes its own incomplete file; anything else at `target` is not ours.
         if let Err(e) = result {
-            if e.kind() != std::io::ErrorKind::AlreadyExists {
-                let _ = std::fs::remove_file(&target);
-            }
             return Err(fail(&written, e));
         }
         written.push(target);
@@ -1643,6 +1640,9 @@ pub async fn splitter_plan_save(
     })
 }
 
+/// Saving and exporting parts share it: a slow run must not be repeated beside itself.
+static SAVING_PARTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Saves parts of a session as new catalog models (by default next to the original), and
 /// groups the original with them as a "parts" bundle (or adds them to the bundle the
 /// original already belongs to). The original file is never written: the parts get new
@@ -1663,6 +1663,7 @@ pub async fn splitter_save_to_catalog(
     bundle_name: Option<String>,
     labels: Option<Vec<String>>,
 ) -> CmdResult<SavedPartsDto> {
+    let _saving = RunGuard::start(&SAVING_PARTS)?;
     // Held until the parts are imported and linked: the catalog cannot be replaced meanwhile.
     let _catalog = catalog_share(&state).await?;
     // The pin keeps the session's files until they are written, even if the window discards it.
@@ -1680,7 +1681,7 @@ pub async fn splitter_save_to_catalog(
         let conn = lock_db(&state)?;
         check_bundle_capacity(&conn, file_id, file_count(&parts))?;
     }
-    let written = storage_task({
+    let written = storage_job(&app, {
         let (folder, stem, source) = (folder.clone(), stem.clone(), source.clone());
         let labels = labels.unwrap_or_default();
         move || {
@@ -1930,6 +1931,7 @@ pub async fn splitter_export_parts(
             return Ok(None);
         };
         let folder = picked.into_path().map_err(|e| e.to_string())?;
+        let app = app.clone();
         let folder = storage_task(move || -> CmdResult<_> {
             let state = app.state::<AppState>();
             let conn = db::open_read_only(&state.db_path)?;
@@ -1940,8 +1942,9 @@ pub async fn splitter_export_parts(
         .await?;
         (folder, Naming::NextFree)
     };
+    let _saving = RunGuard::start(&SAVING_PARTS)?;
     let stem = base_name(name.as_deref(), &source);
-    let written = storage_task({
+    let written = storage_job(&app, {
         let folder = folder.clone();
         let labels = labels.unwrap_or_default();
         move || {

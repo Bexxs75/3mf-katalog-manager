@@ -581,7 +581,8 @@
   {
     "result": {
       "ok": [
-        "Metadata <ROOT>/ghost"
+        "Metadata <ROOT>/ghost",
+        "SymlinkMetadata <ROOT>/ghost"
       ]
     },
     "step": "target folder missing on disk: disk calls"
@@ -631,7 +632,8 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/dst",
-        "Metadata <ROOT>/src/gone.3mf"
+        "Metadata <ROOT>/src/gone.3mf",
+        "SymlinkMetadata <ROOT>/src/gone.3mf"
       ]
     },
     "step": "source missing on disk: disk calls"
@@ -681,7 +683,8 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/dst",
-        "Metadata <ROOT>/src/dirmodel.3mf"
+        "Metadata <ROOT>/src/dirmodel.3mf",
+        "SymlinkMetadata <ROOT>/src/dirmodel.3mf"
       ]
     },
     "step": "source is a directory: disk calls"

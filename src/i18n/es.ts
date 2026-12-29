@@ -3757,6 +3757,7 @@ export const es: Translations = {
   errSourceImportWriteFailed: "Could not write to the destination folder “{0}”.",
   webRestoreSourceMissing: "El archivo ya no existe. La entrada sigue fuera del catálogo y se puede eliminar definitivamente.",
   sfiUnavailable: "«{0}» está vacía o no está disponible. ¿Está montada la unidad o el recurso de red?",
+  errSourceFolderEmpty: "«{0}» está vacía. ¿Está montada la unidad o el recurso de red?",
   impEmptyFolder: "Carpeta vacía. ¿Está montada la unidad o el recurso de red?",
   impSourceUnreachable: "Origen inaccesible (¿unidad o recurso compartido de red desconectado?), archivo omitido",
   moveReasonAlreadyThere: "El archivo ya está en la carpeta de destino",
@@ -3766,4 +3767,6 @@ export const es: Translations = {
   errStorageFull: "El destino está lleno. Libera espacio e inténtalo de nuevo.",
   errStorageTimeout: "La unidad tarda demasiado en responder. La operación aún puede completarse. Comprueba la conexión y los archivos antes de volver a intentarlo.",
   errCatalogRootNotMounted: "La carpeta del catálogo «{0}» está vacía aunque contiene modelos registrados. Es probable que la unidad o el recurso de red no esté montado. No se ha escrito nada.",
+  storageSlow: "El acceso a la unidad tarda más de lo habitual. La operación sigue en curso; espera, por favor.",
+  errStorageBusy: "La operación anterior en la unidad sigue en curso. Espera a que termine.",
 };

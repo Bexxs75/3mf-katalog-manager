@@ -3757,6 +3757,7 @@ export const en: Translations = {
   errSourceImportWriteFailed: "Could not write to the destination folder “{0}”.",
   webRestoreSourceMissing: "The file no longer exists. The entry stays removed; it can be deleted permanently.",
   sfiUnavailable: "“{0}” is empty or unavailable. Is the drive or network share mounted?",
+  errSourceFolderEmpty: "“{0}” is empty. Is the drive or network share mounted?",
   impEmptyFolder: "Folder empty. Is the drive or network share mounted?",
   impSourceUnreachable: "Source not reachable (drive or network share disconnected?), skipped",
   moveReasonAlreadyThere: "File is already in the destination folder",
@@ -3766,4 +3767,6 @@ export const en: Translations = {
   errStorageFull: "The destination is full. Free up space and try again.",
   errStorageTimeout: "The drive is taking too long to respond. The operation may still finish. Check the connection and the files before retrying.",
   errCatalogRootNotMounted: 'The catalog folder "{0}" is empty although the catalog lists models there. The drive or network share is probably not mounted. Nothing was written.',
+  storageSlow: "Access to the drive is taking longer than usual. The operation is still running, please wait.",
+  errStorageBusy: "The previous operation on the drive is still running. Please wait until it has finished.",
 };

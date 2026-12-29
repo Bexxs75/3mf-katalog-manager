@@ -88,11 +88,22 @@ impl std::fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
+impl Error {
+    /// The place could not be looked at. That says nothing about what is there, so it
+    /// must never be read as "missing", "foreign" or "unsafe".
+    pub fn is_unreadable(&self) -> bool {
+        matches!(self, Self::Internal | Self::StorageOffline)
+    }
+}
 #[cfg(unix)]
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         if e.kind() == std::io::ErrorKind::InvalidData {
             return Self::PathUnresolvable;
+        }
+        // A read error may just as well be a damaged disk.
+        if e.raw_os_error() == Some(libc::EIO) {
+            return Self::Internal;
         }
         use crate::file_error::FileError;
         match FileError::classify(&e) {

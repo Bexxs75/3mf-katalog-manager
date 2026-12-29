@@ -53,6 +53,14 @@ describe('check notice', () => {
     expect(screen.getByRole('button', { name: 'Später' })).toBeInTheDocument();
   });
 
+  it('only hints at an empty folder and never calls it unreachable', async () => {
+    vi.mocked(api.scanSourceFolders).mockResolvedValue([scan({ folderPath: '/mnt/nas', files: [], empty: true })]);
+    setup(); check();
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent('„/mnt/nas“ ist leer. Ist das Laufwerk oder die Netzfreigabe eingehängt?');
+    expect(notice).not.toHaveTextContent('nicht erreichbar');
+  });
+
   it('counts folders when several have new files', async () => {
     vi.mocked(api.scanSourceFolders).mockResolvedValue([scan(), scan({ folderId: 'f2', folderPath: '/home/a/Bambu', files: [file('x.3mf')] }), scan({ folderId: 'f3', folderPath: '/leer', files: [] })]);
     setup(); check();

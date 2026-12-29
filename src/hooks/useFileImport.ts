@@ -44,6 +44,7 @@ export function useFileImport(args: UseFileImportArgs) {
   const [lastJob, setLastJob] = useState<{ meta: ImportJobMeta; progress: ImportProgress } | null>(null);
   const [error, setError] = useState<ReturnType<typeof toAppError> | null>(null);
   const [unreachableSources, setUnreachableSources] = useState<string[]>([]);
+  const [emptySources, setEmptySources] = useState<string[]>([]);
   const [pendingArchives, setPendingArchives] = useState<ArchiveInfo[] | null>(null);
   // Folder a drop landed on: the archive dialog of that drop suggests it as extraction folder.
   const [archiveDropTarget, setArchiveDropTarget] = useState<string | null>(null);
@@ -207,10 +208,11 @@ export function useFileImport(args: UseFileImportArgs) {
     },
     importFolder: () => track(api.startImport('folder'), {source: 'folder'}),
     // Start errors reach the caller (the source folder dialog shows them); progress problems go to `error`.
-    unreachableSources, dismissUnreachableSources: () => setUnreachableSources([]),
+    unreachableSources, emptySources, dismissUnreachableSources: () => { setUnreachableSources([]); setEmptySources([]); },
     importSourceFiles: async (paths: string[]) => {
       const started = await importSourceFiles(paths);
       setUnreachableSources(started.unreachable ?? []);
+      setEmptySources(started.empty ?? []);
       if (!started.jobId) return;
       await track(Promise.resolve(started), {source: 'files', targetName: args.catalogBaseDir ?? undefined});
     },

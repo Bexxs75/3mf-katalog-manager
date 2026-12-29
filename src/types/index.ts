@@ -836,6 +836,8 @@ export interface SourceScan {
   truncated: boolean;
   /** The folder could not be checked (missing, moved, or no longer allowed). */
   unreachable: boolean;
+  /** The folder holds nothing at all: empty, or a mount point without its drive. */
+  empty?: boolean;
 }
 
 /** A catalog row whose path lies outside the folders the web server serves. Never a usable path. */

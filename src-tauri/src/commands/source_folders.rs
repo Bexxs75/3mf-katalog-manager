@@ -158,6 +158,7 @@ pub(super) fn accepted_import_selection(
 pub struct SourceImportStart {
     job_id: Option<String>,
     unreachable: Vec<String>,
+    empty: Vec<String>,
 }
 
 /// Takes the chosen files into the catalog through the normal import job, which moves
@@ -174,6 +175,7 @@ pub async fn import_source_files(
             paths,
             roots,
             unreachable,
+            empty,
         } = accepted_import_selection(&state, &paths, MAX_SCAN_ENTRIES)?;
         let job_id = if paths.is_empty() {
             None
@@ -184,6 +186,7 @@ pub async fn import_source_files(
         Ok(SourceImportStart {
             job_id,
             unreachable,
+            empty,
         })
     })
     .await

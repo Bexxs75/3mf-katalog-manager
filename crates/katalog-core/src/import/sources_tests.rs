@@ -712,18 +712,27 @@ fn disconnected_selection_only_submits_freshly_listed_files() {
     std::fs::remove_file(share.join("part.stl")).unwrap();
     let empty = accepted_import_selection(&f.state(), &chosen, MAX_SCAN_ENTRIES).unwrap();
     assert_eq!(empty.paths, [local.join("part.stl")]);
-    assert_eq!(empty.unreachable, [share.to_string_lossy()]);
+    // An empty folder is named, but never called disconnected.
+    assert_eq!(empty.empty, [share.to_string_lossy()]);
+    assert!(empty.unreachable.is_empty());
+    let scan = f.scan().into_iter().find(|s| s.empty).unwrap();
+    assert_eq!(scan.folder_path, share.to_string_lossy());
+    assert!(!scan.unreachable && scan.files.is_empty());
+    let error = reject_with_state(&f.state(), &chosen, MAX_SCAN_ENTRIES).unwrap_err();
+    assert_eq!(error.message, "sourceFolderEmpty");
+    assert_eq!(error.params, [share.to_string_lossy()]);
+    std::fs::remove_dir_all(&share).unwrap();
+    let select = |paths: &[String]| accepted_import_selection(&f.state(), paths, MAX_SCAN_ENTRIES);
+    let result = select(&chosen).unwrap();
+    assert_eq!(result.paths, [local.join("part.stl")]);
+    assert_eq!(result.unreachable, [share.to_string_lossy()]);
+    assert!(result.empty.is_empty());
     assert_eq!(
         reject_with_state(&f.state(), &chosen, MAX_SCAN_ENTRIES)
             .unwrap_err()
             .message,
         "storageOffline"
     );
-    std::fs::remove_dir_all(&share).unwrap();
-    let select = |paths: &[String]| accepted_import_selection(&f.state(), paths, MAX_SCAN_ENTRIES);
-    let result = select(&chosen).unwrap();
-    assert_eq!(result.paths, [local.join("part.stl")]);
-    assert_eq!(result.unreachable, [share.to_string_lossy()]);
     assert!(!result.roots.contains(&share));
     let offline = [share.join("part.stl").to_string_lossy().into_owned()];
     assert!(select(&offline).unwrap().paths.is_empty());

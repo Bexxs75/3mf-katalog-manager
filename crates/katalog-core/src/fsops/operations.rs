@@ -589,7 +589,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             .context
             .resolve(path, Access::Trash)
             .map_err(|e| match e {
-                Error::Internal => Error::Internal,
+                e if e.is_unreadable() => e,
                 Error::NotFound => Error::TrashMissing,
                 _ => Error::TrashForeign,
             })?;
@@ -599,7 +599,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         match FileIdentity::read(&source) {
             Ok(i) if i.dev == self.context.roots[root].identity.dev => Ok(source),
             Err(Error::NotFound) => Err(Error::TrashMissing),
-            Err(e @ (Error::Internal | Error::Changed)) => Err(e),
+            Err(e) if e.is_unreadable() || e == Error::Changed => Err(e),
             _ => Err(Error::TrashForeign),
         }
     }
@@ -790,7 +790,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         let place = self
             .context
             .resolve(path, Access::Trash)
-            .map_err(|_| Error::TrashForeign)?;
+            .map_err(|e| if e.is_unreadable() { e } else { Error::TrashForeign })?;
         if place.root != root || !place.name.starts_with(&format!("{}-", s.id)) {
             return Err(Error::TrashForeign);
         }

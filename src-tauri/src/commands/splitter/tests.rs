@@ -223,6 +223,53 @@ fn the_engine_reads_stl_and_3mf_directly() {
 }
 
 #[test]
+#[cfg(unix)]
+fn every_conversion_names_a_full_share_and_leaves_nothing_behind() {
+    let dir = TempDir::new("all-close");
+    let session = dir.0.join("session");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    cube_stl(&session.join("out/part.stl"));
+    threemf_out::write_part_3mf(
+        &session.join("out/part.stl"),
+        &session.join("out/part.3mf"),
+        "part",
+    )
+    .unwrap();
+    let target = dir.0.join("target");
+    std::fs::create_dir(&target).unwrap();
+    for (file, format) in [
+        ("part.stl", PartFormat::Stl),
+        ("part.stl", PartFormat::ThreeMf),
+        ("part.3mf", PartFormat::Stl),
+        ("part.3mf", PartFormat::ThreeMf),
+    ] {
+        katalog_core::safe_file::set_close_error(Some(libc::ENOSPC));
+        let result = write_any(&session, &[&part(file)], &target, "part", format);
+        katalog_core::safe_file::set_close_error(None);
+        assert_eq!(result.unwrap_err().message, "storageFull", "{file} {format:?}");
+        assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+    }
+}
+
+/// A name taken between the check and the write belongs to someone else.
+#[test]
+fn a_failed_save_never_removes_a_file_it_did_not_create() {
+    let dir = TempDir::new("foreign");
+    let session = dir.0.join("session");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    cube_stl(&session.join("out/part.stl"));
+    let target = dir.0.join("foreign.stl");
+    std::fs::write(&target, b"foreign").unwrap();
+    let error = threemf_out::copy_new(&session.join("out/part.stl"), &target).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read(&target).unwrap(), b"foreign");
+    // The engine's file is gone: no empty target appears.
+    let missing = part("missing.stl");
+    assert!(write_any(&session, &[&missing], &dir.0, "new", PartFormat::Stl).is_err());
+    assert!(!dir.0.join("new.stl").exists());
+}
+
+#[test]
 fn parts_in_one_engine_file_are_written_once_and_a_3mf_converts_to_stl() {
     let dir = TempDir::new("shared");
     let stl = dir.0.join("cube.stl");

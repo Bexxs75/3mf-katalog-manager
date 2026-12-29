@@ -111,7 +111,7 @@ export function SourceFilesDialog({ scans, onClose, onImport, onImported, onReje
   };
 
   const hasDuplicates = scans.some(s => s.files.some(f => f.duplicateOfId !== null));
-  const shown = scans.filter(s => s.files.length > 0 || s.unreachable);
+  const shown = scans.filter(s => s.files.length > 0 || s.unreachable || s.empty);
   let first = true;
   return (
     <CatalogActionDialog title={t('sfDialogTitle')} onClose={onClose} busy={busy || sourceImport.running} wide returnFocus={returnFocus}>
@@ -135,6 +135,7 @@ export function SourceFilesDialog({ scans, onClose, onImport, onImported, onReje
             )}
           </div>
           {scan.unreachable && <p className="text-small text-[var(--crit)] mb-1">{t('sfUnreachable')}</p>}
+          {scan.empty && <p className="text-small text-[var(--ink-2)] mb-1">{t('impEmptyFolder')}</p>}
           {scan.truncated && <p className="text-small text-[var(--ink-2)] mb-1">{t('sfTruncated')}</p>}
           {scan.skipped > 0 && <p className="text-small text-[var(--ink-2)] mb-1">{count(t('sfSkippedEntries'), scan.skipped)}</p>}
           <ul className="space-y-1">

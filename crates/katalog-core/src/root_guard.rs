@@ -1,5 +1,10 @@
 //! An empty mount point can still be a writable local directory.
-use crate::{db, disk_sync::DiskRoot};
+use crate::{
+    db,
+    disk_sync::DiskRoot,
+    error_code::ErrorCode,
+    import::{ImportError, ImportResult},
+};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
@@ -37,6 +42,59 @@ fn has_active_models(conn: &Connection, root: &DiskRoot) -> bool {
             log::error!("Cannot check catalog root: {error}");
             true
         }
+    }
+}
+
+/// `path` of the active model `id` is not on disk. `Ok` when the file is simply gone (also with
+/// its subfolder); an error when its catalog root is unreachable or looks unmounted, because
+/// then nothing is known about the file. A model outside every root is judged by its folder.
+pub fn check_missing_file(conn: &Connection, id: i64, path: &Path) -> ImportResult<()> {
+    let mut roots: Vec<PathBuf> = db::list_folders(conn)?
+        .into_iter()
+        .filter(|f| f.parent_id.is_none())
+        .map(|f| PathBuf::from(f.path))
+        .filter(|root| path.starts_with(root))
+        .collect();
+    if roots.is_empty() {
+        roots.extend(path.parent().map(Path::to_path_buf));
+    }
+    for root in roots.iter().filter(|r| !r.as_os_str().is_empty()) {
+        if !std::fs::metadata(root).is_ok_and(|m| m.is_dir()) {
+            return Err(ImportError::coded(ErrorCode::StorageOffline));
+        }
+        let empty = std::fs::read_dir(root)
+            .map_err(|_| ImportError::coded(ErrorCode::StorageOffline))?
+            .next()
+            .is_none();
+        // An emptied folder and an unused mount point look the same. Other models that should be
+        // there speak for the mount point; the disk sync offers the confirmed way out.
+        if empty
+            && !is_mount_point(root)
+            && db::list_issue_rows(conn)?
+                .iter()
+                .any(|row| row.id != id && Path::new(&row.path).starts_with(root))
+        {
+            return Err(ImportError::coded_with(
+                ErrorCode::CatalogRootNotMounted,
+                [root.display()],
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Something is mounted here right now, so an empty listing is the truth.
+fn is_mount_point(dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
+        dir.parent().is_some_and(|parent| dev(dir) != dev(parent))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        false
     }
 }
 

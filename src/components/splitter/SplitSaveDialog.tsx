@@ -6,6 +6,7 @@ import { toAppError } from '../../lib/errors';
 import { ErrorText } from '../../diagnostics/ErrorText';
 import { catalogActionBase, catalogActionButton, CatalogActionDialog } from '../CatalogActionDialog';
 import { Icon } from '../Icon';
+import { useStorageSlow } from '../StorageSlowNotice';
 
 const primaryButton = `${catalogActionBase} border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink,white)] hover:brightness-110`;
 const field = 'w-full h-8 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small';
@@ -67,6 +68,9 @@ export function SplitSaveDialog({ target, sessionId, indices, format, originalNa
   const [planError, setPlanError] = useState<ReactNode>(null);
   const [checking, setChecking] = useState(true);
   const catalog = target === 'catalog';
+  // A slow drive must not hold the window: the save goes on and its result still arrives.
+  const slow = useStorageSlow();
+  const locked = busy && !slow;
   const indexKey = indices.join(',');
 
   useEffect(() => {
@@ -104,13 +108,13 @@ export function SplitSaveDialog({ target, sessionId, indices, format, originalNa
 
   const footer = (
   <div className="flex flex-wrap justify-end gap-2 pt-1">
-    <button type="button" className={catalogActionButton} disabled={busy} onClick={onCancel}>{t('splitCancel')}</button>
+    <button type="button" className={catalogActionButton} disabled={locked} onClick={onCancel}>{t(busy ? 'diskSyncClose' : 'splitCancel')}</button>
     <button type="submit" form={`${id}-form`} className={`${primaryButton} inline-flex items-center gap-1.5`} disabled={!ready}>{catalog && <Icon name="save-parts" size={18} mono />}{t(onSetConnectors ? 'splitSaveAnyway' : catalog ? 'splitSaveConfirmCatalog' : 'splitSaveConfirmExport')}</button>
   </div>
   );
 
   return (
-    <CatalogActionDialog title={t(catalog ? 'splitSaveTitleCatalog' : 'splitSaveTitleExport')} busy={busy} onClose={onCancel} footer={footer}>
+    <CatalogActionDialog title={t(catalog ? 'splitSaveTitleCatalog' : 'splitSaveTitleExport')} busy={locked} onClose={onCancel} footer={footer}>
       <form id={`${id}-form`} className="space-y-4" onSubmit={submit} aria-describedby={`${id}-explain`}>
         {onSetConnectors && <div role="note" aria-labelledby={`${id}-conn`} className="space-y-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel-2)] px-3 py-2 text-small">
           <p id={`${id}-conn`} className="m-0 font-semibold">{t('splitSaveNoConnectors')}</p>

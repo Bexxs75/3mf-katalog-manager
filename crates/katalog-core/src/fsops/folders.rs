@@ -792,7 +792,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                         if r.root == root
                             && r.name.starts_with(&companion_trash_prefix(row.id)) =>
                     {}
-                    Err(Error::Internal) => return Err(Error::Internal),
+                    Err(e) if e.is_unreadable() => return Err(e),
                     _ => facts.rows_foreign_trash += 1,
                 }
                 continue;
@@ -805,11 +805,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 Ok(r) => match FileIdentity::read(&r) {
                     Ok(fi) if fi.dev == root_dev => (),
                     Err(Error::NotFound) => (),
-                    Err(Error::Internal) => return Err(Error::Internal),
+                    Err(e) if e.is_unreadable() => return Err(e),
                     _ => facts.rows_unsafe += 1,
                 },
                 Err(Error::NotFound) => (),
-                Err(Error::Internal) => return Err(Error::Internal),
+                Err(e) if e.is_unreadable() => return Err(e),
                 Err(_) => facts.rows_unsafe += 1,
             }
         }

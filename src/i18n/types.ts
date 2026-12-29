@@ -3357,6 +3357,7 @@ export interface Translations {
   mcFileMissing: string;
   mcApply: string;
   sfiUnavailable: string;
+  errSourceFolderEmpty: string;
   impEmptyFolder: string;
   impSourceUnreachable: string;
   moveReasonAlreadyThere: string;
@@ -3808,6 +3809,8 @@ export interface Translations {
   errStorageFull: string;
   errStorageTimeout: string;
   errCatalogRootNotMounted: string;
+  storageSlow: string;
+  errStorageBusy: string;
 }
 
 export function formatCount(forms: PluralForms, n: number, language: Language = 'de'): string {

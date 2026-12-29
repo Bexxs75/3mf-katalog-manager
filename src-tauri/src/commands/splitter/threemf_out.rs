@@ -180,15 +180,25 @@ pub(crate) fn copy_3mf_named(
         splitter_3mf::rename::rename_objects(&mut doc, &names).ok()?;
         doc.write().ok()
     });
+    match renamed.or(reduced) {
+        Some(bytes) => write_new(&mut bytes.as_slice(), target),
+        None => copy_new(source, target),
+    }
+}
+
+/// Copies `source` to the new file `target` (never replaces a file).
+pub(crate) fn copy_new(source: &Path, target: &Path) -> io::Result<()> {
+    // Opened first, so a missing source leaves no empty target behind.
+    write_new(&mut std::fs::File::open(source)?, target)
+}
+
+fn write_new(input: &mut dyn io::Read, target: &Path) -> io::Result<()> {
     let mut output = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(target)?;
-    let written = match renamed.or(reduced) {
-        Some(bytes) => output.write_all(&bytes),
-        None => io::copy(&mut std::fs::File::open(source)?, &mut output).map(|_| ()),
-    };
-    finish_new_file(written.map(|()| output), target)
+    let written = io::copy(input, &mut output);
+    finish_new_file(written.map(|_| output), target)
 }
 
 /// Closes a file this module created; an incomplete one is removed again.
@@ -218,11 +228,11 @@ pub(crate) fn write_part_3mf(source: &Path, target: &Path, name: &str) -> io::Re
         ("_rels/.rels", RELS),
         ("3D/3dmodel.model", xml.as_str()),
     ] {
-        zip.start_file(entry, options).map_err(io::Error::other)?;
+        zip.start_file(entry, options).map_err(io::Error::from)?;
         zip.write_all(content.as_bytes())?;
     }
     zip.finish()
-        .map_err(io::Error::other)?
+        .map_err(io::Error::from)?
         .into_inner()
         .map_err(io::IntoInnerError::into_error)
     })();

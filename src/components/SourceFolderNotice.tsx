@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useT, useFormatCount } from '../i18n/LanguageContext';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { displayName } from '../lib/displayName';
+import { fillParams } from '../lib/errorMessage';
 import { Icon } from './Icon';
 import type { SourceNotice } from '../hooks/useSourceFolderCheck';
 
@@ -13,7 +14,7 @@ export function SourceFolderNotice({ notice, onView, onClose }: { notice: Source
   const t = useT();
   const count = useFormatCount();
   // Informational results expire; discoveries and problems wait for the user.
-  const transient = notice.kind === 'noFolders' || (notice.kind === 'none' && !notice.truncated && notice.skipped === 0 && notice.unreachable === 0);
+  const transient = notice.kind === 'noFolders' || (notice.kind === 'none' && !notice.truncated && notice.skipped === 0 && notice.unreachable === 0 && !notice.empty?.length);
   useEffect(() => {
     if (!transient) return;
     const timer = setTimeout(onClose, 6000);
@@ -30,13 +31,15 @@ export function SourceFolderNotice({ notice, onView, onClose }: { notice: Source
       : count(t('sfFoundMany'), notice.count).replace('{folders}', String(notice.folderCount));
   } else if (notice.kind === 'none') text = t('sfFoundNone');
   else if (notice.kind === 'noFolders') text = t('sfNoFolders');
-  else if (notice.kind === 'disconnected') text = count(t('sfUnreachableFolders'), notice.paths.length) + ' ' + notice.paths.map(path => displayName(path)).join(' · ');
+  else if (notice.kind === 'disconnected') text = notice.paths.length === 0 ? '' : count(t('sfUnreachableFolders'), notice.paths.length) + ' ' + notice.paths.map(path => displayName(path)).join(' · ');
   else text = '';
   const extras = notice.kind === 'found' || notice.kind === 'none' ? [
     ...(notice.truncated ? [t('sfTruncated')] : []),
     ...(notice.skipped > 0 ? [count(t('sfSkippedEntries'), notice.skipped)] : []),
     ...(notice.unreachable > 0 ? [[count(t('sfUnreachableFolders'), notice.unreachable), ...(notice.paths ?? []).map(path => displayName(path))].join(' · ')] : []),
   ] : [];
+  // Neutral: an empty source folder is normal, an unused mount point looks the same.
+  if ('empty' in notice) extras.push(...(notice.empty ?? []).map(path => fillParams(t('errSourceFolderEmpty'), [displayName(path)])));
 
   return (
     <div role={notice.kind === 'error' ? 'alert' : 'status'} className="pointer-events-auto max-w-[min(90vw,480px)] flex items-start gap-2.5 px-3.5 py-2.5 rounded-[4px] border border-[var(--line)] bg-[var(--panel)] shadow-[var(--shadow)] text-[length:var(--font-size-title)] text-[var(--ink)]">

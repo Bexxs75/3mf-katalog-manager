@@ -879,13 +879,20 @@ fn upload_as_root_still_rejects_incoming_targets() {
 
 #[test]
 fn unreadable_owned_trash_is_not_misclassified_as_foreign() {
-    for errno in [libc::EACCES, libc::EIO] {
+    for (errno, expected) in [
+        (libc::EACCES, Error::Internal),
+        (libc::EIO, Error::Internal),
+        (libc::EHOSTDOWN, Error::StorageOffline),
+        (libc::ESTALE, Error::StorageOffline),
+    ] {
         let mut f = Fixture::new();
         f.add(1, "a.stl");
         f.ops.delete_file(1).unwrap();
         let trash = f.ops.state(1).unwrap().trash_path.unwrap();
         crate::upload_fs::FSOPS_READ_ERROR.with(|h| h.set(Some(errno)));
-        assert_eq!(f.ops.delete_file_permanently(1), Err(Error::Internal));
+        assert_eq!(f.ops.restore_file(1), Err(expected.clone()));
+        crate::upload_fs::FSOPS_READ_ERROR.with(|h| h.set(Some(errno)));
+        assert_eq!(f.ops.delete_file_permanently(1), Err(expected));
         assert!(f.ops.state(1).is_ok());
         assert!(std::path::Path::new(&trash).exists());
     }

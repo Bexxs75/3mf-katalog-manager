@@ -67,6 +67,7 @@ pub(super) async fn start(app: Arc<App>, session: Session, args: Value) -> Respo
             files: Vec::new(),
             kind: None,
             source: true,
+            empty: false,
         }),
         cancel: AtomicBool::new(false),
     });
@@ -374,6 +375,7 @@ fn import_files(
         view.state = "importing".into();
         view.total = walked.files.len();
         view.skipped = walked.skipped;
+        view.empty = walked.empty;
     }
     let finish = |record| {
         {
