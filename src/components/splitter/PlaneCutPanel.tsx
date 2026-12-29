@@ -244,7 +244,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
               <div className="flex items-center gap-2">
                 <DecimalField id={`${id}-tilt`} className={`${fieldClass} w-20`} describedBy={`${id}-tilt-hint`}
                   commit="range" constraints={{ min: -MAX_TILT, max: MAX_TILT, step: 1, message: t('splitInvalidNumber') }}
-                  value={selected.tilt} onValue={value => update({ tilt: clamp(Math.round(value), -MAX_TILT, MAX_TILT) })} />
+                  value={selected.tilt} onValue={value => update({ tilt: roundFine(value) })} />
                 <span className="text-small text-[var(--ink-2)]">°</span>
                 <button type="button" className={catalogActionButton} disabled={selected.tilt === 0} onClick={() => update({ tilt: 0 })}>{t('splitTiltReset')}</button>
               </div>
@@ -255,7 +255,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
               <div className="flex items-center gap-2">
                 <DecimalField id={`${id}-direction`} className={`${fieldClass} w-20`} disabled={selected.tilt === 0} describedBy={`${id}-direction-hint`}
                   commit="range" constraints={{ min: -360, max: 360, step: 1, message: t('splitInvalidNumber') }}
-                  value={selected.tiltDirection} onValue={value => update({ tiltDirection: ((Math.round(value) % 360) + 360) % 360 })} />
+                  value={selected.tiltDirection} onValue={value => update({ tiltDirection: roundFine(((value % 360) + 360) % 360) % 360 })} />
                 <span className="text-small text-[var(--ink-2)]">°</span>
               </div>
               <p id={`${id}-direction-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">

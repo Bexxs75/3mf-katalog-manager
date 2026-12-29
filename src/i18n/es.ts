@@ -3376,7 +3376,7 @@ export const es: Translations = {
   splitPartName: "Parte {0} ({1})",
   splitPartVolume: "{0} cm³",
   splitPartClosed: "Cerrada",
-  splitPartOpen: "Abierta – no imprimible",
+  splitPartOpen: "Error de malla – comprueba antes de imprimir",
   splitSaveTitleCatalog: "Guardar como archivo nuevo en el catálogo",
   splitSaveTitleExport: "Exportar como archivo nuevo",
   splitSaveExplainCatalog: "Las piezas se crean como archivos nuevos y se añaden al catálogo. El archivo original «{0}» no cambia.",

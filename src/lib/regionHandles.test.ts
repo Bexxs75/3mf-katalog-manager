@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dragRegion, handleSpots, rayToPlaneUv, uvToModel, visibleHandles } from './regionHandles';
 import { insideRegion, sectionBoxes, sideOfPoint, skippedBoxes } from './regionPreview';
-import { cutPlaneOf, normalOf, planeBasis, type CutRegion, type PlaneSpec } from './splitPlanes';
+import { cutPlaneOf, normalOf, planeBasis, type CutPlane, type CutRegion, type PlaneSpec } from './splitPlanes';
 
 const rect: CutRegion = { shape: 'rect', width: 20, height: 10, centerU: 5, centerV: -2, rotationDeg: 0 };
 const turned: CutRegion = { shape: 'rect', width: 20, height: 10, centerU: 0, centerV: 0, rotationDeg: 90 };
@@ -180,4 +180,13 @@ describe('visibleHandles (handles that would melt together are left out)', () =>
     expect(visibleHandles(spots(40), 18).has('radius')).toBe(true);
     expect(visibleHandles(spots(10), 18).has('radius')).toBe(false);
   });
+});
+
+it('colours a flush 40 mm cube while skipping its neighbour across the rectangle edge', () => {
+  const plane: CutPlane = { origin: [75, 20, 20], normal: [0, 0, 1], region: {
+    shape: 'rect', width: 50, height: 80, centerU: 0, centerV: -15, rotationDeg: 0, onlyEnclosed: true,
+  } } as const;
+  const cube = (x: number) => [x, 0, 20, x + 40, 0, 20, x + 40, 0, 20, x + 40, 40, 20,
+    x + 40, 40, 20, x, 40, 20, x, 40, 20, x, 0, 20];
+  expect(skippedBoxes([...cube(20), ...cube(90)], plane, 110)).toEqual([[-20, 15, 20, 55]]);
 });

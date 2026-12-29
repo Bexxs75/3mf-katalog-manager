@@ -35,7 +35,7 @@ export type UvBox = [number, number, number, number];
  * Approximation of "cut only fully enclosed sections" for the preview. The engine skips every section
  * (connected cross-section of the model with the plane) that the face does not cover completely. Here the
  * section outline (`segments` as `sectionSegments` returns them) is chained into closed outlines by its
- * end points; each outline that has a point on or outside the face edge gives its bounding box in the plane
+ * end points; each outline that has a point outside the face edge gives its bounding box in the plane
  * frame, and the preview keeps everything above the plane inside such a box with the rest. Boxes of
  * neighbouring or overhanging parts can differ from the engine's exact parts; at most `limit` boxes are
  * returned (more are merged into the last one).
@@ -84,7 +84,8 @@ export function sectionBoxes(segments: ArrayLike<number>, plane: CutPlane, scale
     for (const offset of [0, 3]) {
       const uv = uvOf(plane, [segments[s * 6 + offset], segments[s * 6 + offset + 1], segments[s * 6 + offset + 2]]);
       loop.box = [Math.min(loop.box[0], uv[0]), Math.min(loop.box[1], uv[1]), Math.max(loop.box[2], uv[0]), Math.max(loop.box[3], uv[1])];
-      if (!insideRegion(region, uv, margin)) loop.covered = false;
+      // A flush section creates no new prism wall and is cut by the engine.
+      if (!insideRegion(region, uv)) loop.covered = false;
     }
     loops.set(root, loop);
   }

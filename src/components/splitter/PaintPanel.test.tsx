@@ -39,9 +39,9 @@ const spool = (unitId: string, slotIndex: number, colorHex: string, color: strin
 function manager(printers: unknown[], spools: unknown[]) {
   vi.mocked(invoke).mockImplementation(async (command: string) => (command === 'list_printers' ? printers : command === 'list_filament_spools' ? spools : undefined));
 }
-function paintStore() {
+function paintStore(height = 0) {
   const meshes = [{ position: new Float32Array([0, 0, 0, 10, 0, 0, 0, 20, 0]), normal: null, index: new Uint32Array([0, 1, 2]) }];
-  const store = new PaintStore(meshes, [], { min: [0, 0, 0], max: [10, 20, 0] });
+  const store = new PaintStore(meshes, [], { min: [0, 0, 0], max: [10, 20, height] });
   store.mesh = buildPaintMesh(meshes, [], { targetEdgeMm: 100 });
   return store;
 }
@@ -135,10 +135,27 @@ it.each([de.splitPaintBandHeight, de.splitPaintBandThickness])('blocks the band 
 });
 
 it('does not block the band for a height set by a click that is off the field step', () => {
-  const store = paintStore();
+  const store = paintStore(40.035);
   store.set({ bandMm: 0.1 });
   show(<PaintPanel {...props()} store={store} active simplified={false} sourceTriangles={1} />);
   fireEvent.click(screen.getByRole('radio', { name: de.splitPaintModeHeight }));
-  act(() => store.set({ bandZ: 0.03 }));
+  act(() => store.set({ bandZ: 29.61 }));
+  const centre = screen.getByRole('textbox', { name: de.splitPaintBandHeight });
+  expect(centre).toHaveValue('29,61');
+  expect(centre).toBeValid();
   expect(screen.getByRole('button', { name: de.splitPaintBandApply })).toBeEnabled();
+  fireEvent.change(centre, { target: { value: '40,04' } });
+  expect(centre).toBeInvalid();
+  expect(store.settings.bandZ).toBe(29.61);
+});
+
+it('keeps an out-of-range brush draft out of the paint settings', () => {
+  const store = paintStore();
+  const original = store.settings.brushMm;
+  show(<PaintPanel {...props()} store={store} active simplified={false} sourceTriangles={1} />);
+  const field = screen.getByRole('textbox', { name: de.splitPaintBrushSize });
+  fireEvent.change(field, { target: { value: '99999' } });
+  fireEvent.blur(field);
+  expect(field).toBeInvalid();
+  expect(store.settings.brushMm).toBe(original);
 });

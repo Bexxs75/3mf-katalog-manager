@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use splitter_3mf::{document::BuildObject, transform::Transform};
 use splitter_connectors as c;
 use splitter_mesh::{
-    math::{dist, dot},
+    math::{dist, dot, sub},
     Mesh,
 };
 use splitter_protocol::{add_connectors as wire, CapInfo, EngineError};
@@ -160,6 +160,7 @@ fn region(mesh: &Mesh, cap: &CapInfo, frame: &c::Frame) -> Result<c::Region2, En
 }
 
 /// The request's settings in the connector crate's terms, checked before any file is read.
+#[derive(Clone)]
 struct Settings {
     spec: c::ConnectorSpec,
     rim: Option<c::RimSpec>,
@@ -172,6 +173,7 @@ struct Settings {
     tilt_deg: Option<f64>,
 }
 
+#[derive(Clone)]
 struct Bed {
     printer: splitter_fit::PrinterSpec,
     upright: bool,
@@ -298,6 +300,8 @@ struct Owner<'a> {
     ca: &'a CapInfo,
     b: usize,
     cb: &'a CapInfo,
+    /// Index of the undivided part when its cap has several opposite sections.
+    whole: Option<usize>,
 }
 
 /// Checks every selected pair before any file is read. For parts that lie on the bed, side A
@@ -327,7 +331,21 @@ fn owners<'a>(
         if !mutual || ca.plane != cb.plane || dot(ca.normal, cb.normal) > -1.0 + 1e-7 {
             return Err(ops_mesh::bad("cap_pair_mismatch"));
         }
+        let whole = [(ia, ca, cb), (ib, cb, ca)]
+            .into_iter()
+            .find_map(|(i, cap, other)| {
+                (cap.area_mm2 > other.area_mm2
+                    && args.parts[i].caps.iter().any(|sibling| {
+                        sibling.cap_id != cap.cap_id
+                            && sibling.plane == cap.plane
+                            && sibling.area_mm2 == cap.area_mm2
+                            && sibling.centroid == cap.centroid
+                            && sibling.normal == cap.normal
+                    }))
+                .then_some(i)
+            });
         let mut o = Owner {
+            whole,
             a: ia,
             ca,
             b: ib,
@@ -337,8 +355,14 @@ fn owners<'a>(
         if s.protrudes() && pair.positions.is_none() {
             if let (Some(pa), Some(pb)) = (args.parts[ia].placement, args.parts[ib].placement) {
                 let (ua, ub) = (bed::up_of(&Transform(pa)), bed::up_of(&Transform(pb)));
-                if !bed::may_protrude(ca.normal, ua) && dot(cb.normal, ub) > dot(ca.normal, ua) {
+                // Put protrusions on the individual sections when possible.
+                // The uncut slab can already span the entire bed diagonally.
+                if (whole == Some(ia) && bed::may_protrude(cb.normal, ub))
+                    || (!bed::may_protrude(ca.normal, ua)
+                        && dot(cb.normal, ub) > dot(ca.normal, ua))
+                {
                     o = Owner {
+                        whole,
                         a: ib,
                         ca: cb,
                         b: ia,
@@ -500,9 +524,32 @@ fn faces<'m>(
     for o in owners {
         let frame = c::Frame::from_normal(o.ca.centroid, o.ca.normal)
             .ok_or_else(|| ops_mesh::bad("invalid_cap"))?;
-        let ra = region(mesh(o.a), o.ca, &frame)?;
-        let rb = region(mesh(o.b), o.cb, &frame)?;
+        let mut ra = region(mesh(o.a), o.ca, &frame)?;
+        let mut rb = region(mesh(o.b), o.cb, &frame)?;
         let tol = cap_tolerance(o.ca.area_mm2);
+        // For a subdivided fit cap the opposite part defines the shared
+        // footprint. Verify containment against every supporting edge of
+        // the whole cap. This also rejects concave or perforated parents.
+        if let Some(index) = o.whole {
+            let (whole, section) = if index == o.a {
+                (&mut ra, &rb)
+            } else {
+                (&mut rb, &ra)
+            };
+            if whole.loops().count() != 1
+                || whole.segments().any(|(a, b)| {
+                    let slack = tol * c::geom2::dist(a, b);
+                    whole
+                        .outer()
+                        .iter()
+                        .chain(section.outer())
+                        .any(|&p| c::geom2::orient(a, b, p) < -slack)
+                })
+            {
+                return Err(ops_mesh::bad("cap_pair_mismatch"));
+            }
+            *whole = section.clone();
+        }
         if (ra.area() - rb.area()).abs() > tol * tol.max(1.0)
             || ra.loops().flatten().any(|&p| rb.boundary_distance(p) > tol)
             || rb.loops().flatten().any(|&p| ra.boundary_distance(p) > tol)
@@ -544,15 +591,32 @@ fn placement_blocked(part: usize) -> EngineError {
     ops_mesh::failed("connector_placement_blocked").param("part", part)
 }
 
-/// Connector positions of `spec` on one face pair, the same for planning and for the real run.
-fn placements(
+// Reserve the volume of earlier sockets on each part. A later face can meet
+// them at a right angle even when both faces have ample room in isolation.
+// Project the boxes once per face, not once per candidate on the sampling grid.
+type SocketBoxes = BTreeMap<usize, Vec<([f64; 3], [f64; 3])>>;
+
+fn socket_sides(face: &Face, spec: &c::ConnectorSpec) -> impl Iterator<Item = (usize, c::Side)> {
+    std::iter::once((face.b, c::Side::SocketPart))
+        .chain((spec.peg == c::PegKind::Body).then_some((face.a, c::Side::PegPart)))
+}
+
+fn reserve_sockets(
+    boxes: &mut SocketBoxes,
     face: &Face,
-    pair: &wire::ConnectorPair,
-    s: &Settings,
     spec: &c::ConnectorSpec,
-) -> Result<Vec<c::Placement>, EngineError> {
-    let (ra_c, rb_c) = connector_regions(face, s)?;
-    placements_in(&ra_c, &rb_c, pair, s, spec)
+    placements: &[c::Placement],
+) -> Result<(), EngineError> {
+    for p in placements {
+        let tools = c::build_solids(spec, &face.frame, p)
+            .map_err(|_| ops_mesh::bad("invalid_connector_spec"))?;
+        for (part, socket) in [(face.a, tools.socket_a), (face.b, Some(tools.socket_b))] {
+            if let Some(bounds) = socket.and_then(|m| m.bounding_box()) {
+                boxes.entry(part).or_default().push(bounds);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Both faces of a pair without the rim zone: connectors stay inside the ridge.
@@ -566,14 +630,41 @@ fn connector_regions(face: &Face, s: &Settings) -> Result<(c::Region2, c::Region
     })
 }
 
-/// [`placements`] on faces already reduced by [`connector_regions`].
+/// Positions on faces already reduced by [`connector_regions`].
 fn placements_in(
+    face: &Face,
+    boxes: &SocketBoxes,
     ra_c: &c::Region2,
     rb_c: &c::Region2,
     pair: &wire::ConnectorPair,
     s: &Settings,
     spec: &c::ConnectorSpec,
 ) -> Result<Vec<c::Placement>, EngineError> {
+    let clearance = |rotation| -> Result<_, EngineError> {
+        let mut blocked = Vec::new();
+        for (part, side) in socket_sides(face, spec) {
+            let Some(previous) = boxes.get(&part) else {
+                continue;
+            };
+            let local = c::shape::keepout_local(spec, rotation, s.params.min_wall_mm, side)
+                .map_err(|_| ops_mesh::bad("invalid_connector_spec"))?;
+            let (lo, hi) = c::to_world_tilted(&local, &face.frame, [0.; 2], spec.tilt)
+                .bounding_box()
+                .expect("nonempty socket");
+            for (min, max) in previous {
+                blocked.push((sub(*min, hi), sub(*max, lo)));
+            }
+        }
+        Ok(move |pos| {
+            if blocked.is_empty() {
+                return true;
+            }
+            let offset = sub(face.frame.to_world(pos, 0.), face.frame.origin);
+            blocked
+                .iter()
+                .all(|(lo, hi)| (0..3).any(|k| offset[k] < lo[k] || offset[k] > hi[k]))
+        })
+    };
     let mut placements = Vec::new();
     if !s.connectors {
     } else if let Some(manual) = &pair.positions {
@@ -594,10 +685,14 @@ fn placements_in(
                         _ => ops_mesh::failed("connector_face_too_small"),
                     })?;
             }
+            if !clearance(p.rotation)?(p.pos) {
+                return Err(ops_mesh::failed("connector_collision"));
+            }
             placements.push(candidate);
         }
     } else {
-        let placed = c::place_auto(ra_c, spec, &s.params)
+        let clear = clearance(s.params.rotation)?;
+        let placed = c::place_auto_with(ra_c, spec, &s.params, &clear)
             .map_err(|_| ops_mesh::bad("invalid_connector_spec"))?;
         if placed.placements.len() != placed.requested || placed.placements.is_empty() {
             return Err(ops_mesh::failed("connector_face_too_small"));
@@ -624,11 +719,8 @@ fn sockets_fit(
     min_wall_mm: f64,
 ) -> Result<bool, EngineError> {
     for p in placements {
-        let mut sides = vec![(c::Side::SocketPart, mb)];
-        if spec.peg == c::PegKind::Body {
-            sides.push((c::Side::PegPart, ma));
-        }
-        for (side, part) in sides {
+        for (index, side) in socket_sides(face, spec) {
+            let part = if index == face.a { ma } else { mb };
             if !c::depth_clear(part, &face.frame, spec, p, side, min_wall_mm)
                 .map_err(|_| ops_mesh::bad("invalid_connector_spec"))?
             {
@@ -644,26 +736,30 @@ fn sockets_fit(
 /// sockets do not fit that way, try the other tilts (or directions of the asked angle) until
 /// every socket stays inside both parts.
 fn layout(
+    boxes: &SocketBoxes,
     face: &Face,
     pair: &wire::ConnectorPair,
     s: &Settings,
     ma: &Mesh,
     mb: &Mesh,
-    min_wall_mm: f64,
     cancel: &AtomicBool,
 ) -> Result<(c::ConnectorSpec, Vec<c::Placement>), EngineError> {
+    let (ra_c, rb_c) = connector_regions(face, s)?;
     if !s.connectors || s.axis == wire::ConnectorAxis::Normal {
-        return Ok((s.spec, placements(face, pair, s, &s.spec)?));
+        return Ok((
+            s.spec,
+            placements_in(face, boxes, &ra_c, &rb_c, pair, s, &s.spec)?,
+        ));
     }
+    let min_wall_mm = s.params.min_wall_mm;
     let depth = s.spec.socket_depth() + min_wall_mm;
     let preferred = c::tilt::centerline_tilt(ma, mb, &face.frame, &face.ra, depth);
-    let (ra_c, rb_c) = connector_regions(face, s)?;
     let mut refused: Option<EngineError> = None;
     let mut collided = false;
     for tilt in c::tilt::tilt_candidates(preferred, s.tilt_deg) {
         jobs::check_cancel(cancel)?;
         let spec = c::ConnectorSpec { tilt, ..s.spec };
-        match placements_in(&ra_c, &rb_c, pair, s, &spec) {
+        match placements_in(face, boxes, &ra_c, &rb_c, pair, s, &spec) {
             Ok(p) => {
                 if sockets_fit(face, &spec, &p, ma, mb, min_wall_mm)? {
                     return Ok((spec, p));
@@ -680,6 +776,66 @@ fn layout(
     } else {
         refused.unwrap_or_else(|| ops_mesh::failed("connector_face_too_small"))
     })
+}
+
+/// Resolve every face against the same unmodified geometry in preview and
+/// execution. The Boolean pass still checks the resulting mesh for safety.
+fn checked_layouts<'m>(
+    args: &wire::AddConnectorsArgs,
+    s: &Settings,
+    faces: &[Face],
+    mesh: &dyn Fn(usize) -> &'m Mesh,
+    cancel: &AtomicBool,
+) -> Result<Vec<(c::ConnectorSpec, Vec<c::Placement>)>, EngineError> {
+    let mut boxes = SocketBoxes::new();
+    let mut layouts = Vec::new();
+    let mut part_count = args.parts.len();
+    // Each loose dowel becomes a file. Cap automatic density across the
+    // whole model, leaving fixed counts and manual positions untouched.
+    let mut s = s.clone();
+    if s.spec.peg == c::PegKind::Body
+        && matches!(s.params.count, c::CountRule::AreaPerConnector { .. })
+        && args.pairs.iter().all(|p| p.positions.is_none())
+    {
+        let targets: Vec<_> = faces
+            .iter()
+            .map(|f| c::place::target_count(f.ra.area(), &s.spec, s.params.count))
+            .collect();
+        while s.params.max_count > 1
+            && part_count
+                + targets
+                    .iter()
+                    .map(|&n| n.min(s.params.max_count))
+                    .sum::<usize>()
+                > splitter_protocol::MAX_PARTS
+        {
+            s.params.max_count -= 1;
+        }
+    }
+    for (pair, face) in args.pairs.iter().zip(faces) {
+        jobs::check_cancel(cancel)?;
+        let (ma, mb) = (mesh(face.a), mesh(face.b));
+        let (spec, placements) = layout(&boxes, face, pair, &s, ma, mb, cancel)?;
+        if spec.peg == c::PegKind::Body {
+            part_count += placements.len();
+            if part_count > splitter_protocol::MAX_PARTS {
+                return Err(EngineError::new(splitter_protocol::ErrorKind::TooManyParts));
+            }
+        }
+        if s.axis == wire::ConnectorAxis::Normal
+            && !sockets_fit(face, &spec, &placements, ma, mb, args.min_wall_mm)?
+        {
+            return Err(ops_mesh::failed("connector_collision"));
+        }
+        if let Some(r) = &s.rim {
+            if !rim_depth_fits(mb, &face.frame, r, args.min_wall_mm) {
+                return Err(ops_mesh::failed("rim_depth_collision"));
+            }
+        }
+        reserve_sockets(&mut boxes, face, &spec, &placements)?;
+        layouts.push((spec, placements));
+    }
+    Ok(layouts)
 }
 
 /// Whether part B keeps enough material behind the groove of a rim.
@@ -744,19 +900,9 @@ fn plan_loaded(
     let faces = faces(owners, &|i| &meshes[&i])?;
     // Per part on the bed: what will stick out of it (tips and face normals) and which faces.
     let mut grown: BTreeMap<usize, Grown<'_>> = BTreeMap::new();
+    let layouts = checked_layouts(args, s, &faces, &|i| &meshes[&i], cancel)?;
     let mut pairs = Vec::new();
-    for (pair, face) in args.pairs.iter().zip(&faces) {
-        jobs::check_cancel(cancel)?;
-        let (ma, mb) = (&meshes[&face.a], &meshes[&face.b]);
-        let (spec, placements) = layout(face, pair, s, ma, mb, args.min_wall_mm, cancel)?;
-        if !sockets_fit(face, &spec, &placements, ma, mb, args.min_wall_mm)? {
-            return Err(ops_mesh::failed("connector_collision"));
-        }
-        if let Some(r) = &s.rim {
-            if !rim_depth_fits(mb, &face.frame, r, args.min_wall_mm) {
-                return Err(ops_mesh::failed("rim_depth_collision"));
-            }
-        }
+    for (face, (spec, placements)) in faces.iter().zip(layouts) {
         if s.bed.is_some() && s.protrudes() && args.parts[face.a].placement.is_some() {
             let entry = grown.entry(face.a).or_default();
             entry.protruding.push(face.frame.n);
@@ -939,18 +1085,9 @@ pub(crate) fn run(
     // Per part: normals of its faces with pegs or a ridge, and those faces.
     let mut grown: BTreeMap<usize, Grown<'_>> = BTreeMap::new();
     progress.set_stage("connectors");
-    for (i, (pair, face)) in args.pairs.iter().zip(&faces).enumerate() {
+    let layouts = checked_layouts(&args, &s, &faces, &|i| &parts[&i].mesh, cancel)?;
+    for (i, (face, (spec, placements))) in faces.iter().zip(layouts).enumerate() {
         jobs::check_cancel(cancel)?;
-        let (spec, placements) = {
-            let (ma, mb) = (&parts[&face.a].mesh, &parts[&face.b].mesh);
-            layout(face, pair, &s, ma, mb, args.min_wall_mm, cancel)?
-        };
-        if s.connectors
-            && spec.peg == c::PegKind::Body
-            && dowels.len() + placements.len() + args.parts.len() > splitter_protocol::MAX_PARTS
-        {
-            return Err(EngineError::new(splitter_protocol::ErrorKind::TooManyParts));
-        }
         if s.protrudes() {
             let entry = grown.entry(face.a).or_default();
             entry.protruding.push(face.frame.n);

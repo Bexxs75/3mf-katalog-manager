@@ -103,7 +103,8 @@ export class PaintStore {
     const height = box.max[2] - box.min[2];
     this.settings = {
       mode: 'brush', filament: this.slots[1]?.filament ?? this.slots[0].filament, brushMm: 3, angleDeg: DEFAULT_ANGLE_DEG,
-      bandZ: Math.round(((box.min[2] + box.max[2]) / 2) * 10) / 10, bandMm: Math.max(0.2, Math.round((height / 20) * 10) / 10),
+      bandZ: clamp(Math.round(((box.min[2] + box.max[2]) / 2) * 10) / 10, [box.min[2], box.max[2]]),
+      bandMm: clamp(Math.max(0.2, Math.round((height / 20) * 10) / 10), [0.1, Math.max(0.1, height)]),
     };
   }
 
@@ -159,8 +160,8 @@ export class PaintStore {
     next.brushMm = Math.round(clamp(next.brushMm, BRUSH_RANGE) * 100) / 100;
     next.angleDeg = Math.round(clamp(next.angleDeg, ANGLE_RANGE) * 10) / 10;
     const height = Math.max(0.1, this.box.max[2] - this.box.min[2]);
-    next.bandMm = Math.round(clamp(next.bandMm, [0.1, height]) * 100) / 100;
-    next.bandZ = Math.round(clamp(next.bandZ, [this.box.min[2], this.box.max[2]]) * 100) / 100;
+    next.bandMm = clamp(Math.round(next.bandMm * 100) / 100, [0.1, height]);
+    next.bandZ = clamp(Math.round(next.bandZ * 100) / 100, [this.box.min[2], this.box.max[2]]);
     this.settings = next;
     if (next.mode !== 'bucket') this.wholeObjectNote = false;
     this.changed();

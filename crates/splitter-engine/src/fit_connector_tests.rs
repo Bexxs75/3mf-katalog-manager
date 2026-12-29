@@ -341,3 +341,144 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
         }
     }
 }
+
+// These dense layouts can exceed the line protocol test driver's 10 s EOF
+// timeout in a debug build. Exercise the same operation without that timer.
+#[cfg(feature = "manifold")]
+fn apply_dense_layout(args: Value) -> Value {
+    let out = Out {
+        writer: Arc::new(Mutex::new(Box::new(std::io::sink()))),
+        broken: Arc::new(AtomicBool::new(false)),
+    };
+    let mut progress = ProgressSink {
+        out: &out,
+        id: 1,
+        stage: "read",
+        last: None,
+    };
+    crate::ops_add_connectors::run(
+        serde_json::from_value(args).unwrap(),
+        DEFAULT_MAX_FILE_BYTES,
+        &AtomicBool::new(false),
+        &mut progress,
+    )
+    .unwrap()
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn adjacent_fit_faces_use_the_same_socket_clearance_in_preview_and_placement() {
+    for (width, depth, peg) in [
+        (250., 60., "body"),
+        (301., 40., "partial"),
+        (301., 40., "body"),
+    ] {
+        let dir = TestDir::new("fit-adjacent");
+        let path = save(&dir, &models::cuboid([width, depth, 120.]), true);
+        let mut printer = PrinterSpec::rect("Small", 100., 100., 100.);
+        printer.margin = 2.;
+        let spec = json!({"shape":"cylinder","peg":peg,"sizeMm":10,"lengthMm":12,"clearanceMm":0.2,"axialClearanceMm":0.2});
+        let count = json!({"kind":"area","cm2":4});
+        let options = json!({"printer":printer,"options":{"orientation": if width == 250. { "free" } else { "fixed" }}});
+        let fitted = fit(&dir, &path, "fit_to_printer", options.clone());
+        let mut args = connector_args_for(&dir, &fitted, spec.clone(), &printer);
+        args["count"] = count.clone();
+        args["minWallMm"] = json!(1.2);
+        args["minSpacingMm"] = json!(2);
+        args["upright"] = json!(width != 250.);
+        let mut preview = options;
+        preview["connectors"] = json!({"spec":spec,"count":count,"minWallMm":1.2,"minSpacingMm":2});
+        let plan = fit(&dir, &path, "plan_fit", preview).connectors.unwrap();
+        assert_eq!(plan.error, None);
+        let total: usize = plan.pairs.iter().map(|p| p.points.len()).sum();
+        assert!(total >= if width == 250. { 70 } else { 61 });
+        let saved_plan = call("plan_connectors", args.clone()).unwrap();
+        let saved_total: usize = saved_plan["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["points"].as_array().unwrap().len())
+            .sum();
+        assert_eq!(saved_total, total);
+        let result = apply_dense_layout(args);
+        assert_eq!(
+            result["parts"].as_array().unwrap().len(),
+            fitted.files.len() + if peg == "body" { total } else { 0 }
+        );
+    }
+}
+
+#[test]
+fn fit_pairs_both_sections_when_a_later_cut_divides_one_side() {
+    let dir = TestDir::new("fit-divided");
+    let path = save(&dir, &models::cuboid([240.; 3]), true);
+    let mut printer = PrinterSpec::rect("Small", 220., 220., 250.);
+    printer.margin = 5.;
+    let fitted = fit(&dir, &path, "fit_to_printer", json!({"printer":printer}));
+    assert_eq!(fitted.files.len(), 3, "{:?}", fitted.files);
+    assert!(
+        fitted
+            .files
+            .iter()
+            .all(|file| file.caps.len() == 2 && file.caps.iter().all(|cap| cap.cap.pair.is_some())),
+        "{:?}",
+        fitted.files
+    );
+    let mut args = connector_args_for(&dir, &fitted, pin(12.), &printer);
+    args["count"] = json!({"kind":"area","cm2":4});
+    args["spec"]["sizeMm"] = json!(10);
+    args["spec"]["clearanceMm"] = json!(0.2);
+    args["spec"]["axialClearanceMm"] = json!(0.2);
+    args["minWallMm"] = json!(1.2);
+    args["minSpacingMm"] = json!(2);
+    let planned = call("plan_connectors", args.clone()).unwrap();
+    assert_eq!(planned["pairs"].as_array().unwrap().len(), 3);
+    #[cfg(feature = "manifold")]
+    apply_dense_layout(args.clone());
+    args["spec"]["shape"] = json!("none");
+    args["rim"] = json!({"widthMm":3,"heightMm":4,"edgeDistanceMm":3,"clearanceMm":0.2});
+    assert_eq!(
+        call("plan_connectors", args.clone()).unwrap()["pairs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    #[cfg(feature = "manifold")]
+    {
+        let out = dir.0.join("rims");
+        std::fs::create_dir(&out).unwrap();
+        args["outputDir"] = json!(out);
+        apply_dense_layout(args);
+    }
+}
+
+#[test]
+fn two_large_cubes_keep_dowels_on_all_six_interfaces_within_the_part_limit() {
+    let dir = TestDir::new("fit-two-large");
+    let path = dir.0.join("two.3mf");
+    let left = models::cuboid([240.; 3]);
+    let mut right = left.clone();
+    for p in &mut right.positions {
+        p[0] += 420.;
+    }
+    let doc = Document::from_meshes(&[("Left", &left), ("Right", &right)]).unwrap();
+    std::fs::write(&path, doc.write().unwrap()).unwrap();
+    let mut printer = PrinterSpec::rect("Small", 220., 220., 250.);
+    printer.margin = 5.;
+    let spec = json!({"shape":"cylinder","peg":"body","sizeMm":10,"lengthMm":12,"clearanceMm":0.2});
+    let result = fit(
+        &dir,
+        &path,
+        "plan_fit",
+        json!({"printer":printer,"connectors":{"spec":spec}}),
+    );
+    let plan = result.connectors.unwrap();
+    assert_eq!(plan.error, None);
+    assert_eq!(plan.pairs.len(), 6);
+    assert!(plan.pairs.iter().all(|pair| !pair.points.is_empty()));
+    assert!(
+        plan.pairs.iter().map(|p| p.points.len()).sum::<usize>() + 6
+            <= splitter_protocol::MAX_PARTS
+    );
+}

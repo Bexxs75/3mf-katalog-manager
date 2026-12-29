@@ -565,6 +565,7 @@ fn execute(
         jobs::check_cancel(cancel)?;
         let executed = execution.map_err(|_| failed("execute_plan_failed"))?;
         let mut object_pieces = Vec::new();
+        let mut sections = BTreeMap::<u32, Vec<_>>::new();
         for (i, mesh) in executed.into_iter().enumerate() {
             let piece = executor.attrs.borrow().decode(mesh);
             let mut regions = caps::regions_with(&piece, i, |n| {
@@ -575,7 +576,8 @@ fn execute(
                     .cut
             });
             let prefix = format!("{run_id}/{}", object.object_id);
-            for (_, cap) in &mut regions {
+            for (j, (number, cap)) in regions.iter_mut().enumerate() {
+                sections.entry(*number).or_default().push((i, j));
                 cap.cap_id = format!("{prefix}/{}", cap.cap_id);
             }
             let part_labels = regions
@@ -611,6 +613,12 @@ fn execute(
             });
         }
         caps::pair(&mut object_pieces);
+        for mut group in sections.into_values() {
+            group.retain(|&(i, j)| object_pieces[i].caps[j].pair.is_none());
+            if group.len() > 2 {
+                pair_divided_face(&mut object_pieces, &mut labels[pieces.len()..], group);
+            }
+        }
         pieces.extend(object_pieces);
     }
     Ok(Executed {
@@ -619,6 +627,51 @@ fn execute(
         labels,
         placements,
     })
+}
+
+/// A later cut can divide just one side of a numbered face. Give the
+/// undivided cap one selectable pair per opposite section. Keep its actual
+/// measurements so the connector step can verify it against the part file.
+fn pair_divided_face(
+    pieces: &mut [geometry::Piece],
+    labels: &mut [Vec<String>],
+    mut group: Vec<(usize, usize)>,
+) {
+    use splitter_protocol::CapPair;
+    group.sort_by(|&(i, a), &(j, b)| {
+        pieces[i].caps[a]
+            .area_mm2
+            .total_cmp(&pieces[j].caps[b].area_mm2)
+    });
+    let (i, j) = group.pop().unwrap();
+    let whole = pieces[i].caps[j].clone();
+    let area: f64 = group.iter().map(|&(p, c)| pieces[p].caps[c].area_mm2).sum();
+    if (area - whole.area_mm2).abs() > 1e-5 * whole.area_mm2
+        || group.iter().any(|&(p, c)| {
+            p == i || splitter_mesh::math::dot(whole.normal, pieces[p].caps[c].normal) > -0.999999
+        })
+    {
+        return;
+    }
+    for (n, (p, c)) in group.into_iter().enumerate() {
+        let mut section = whole.clone();
+        section.cap_id = format!("{}/section-{n}", whole.cap_id);
+        section.pair = Some(CapPair {
+            part_id: pieces[p].part_id.clone(),
+            cap_id: pieces[p].caps[c].cap_id.clone(),
+        });
+        pieces[p].caps[c].pair = Some(CapPair {
+            part_id: pieces[i].part_id.clone(),
+            cap_id: section.cap_id.clone(),
+        });
+        if n == 0 {
+            pieces[i].caps[j] = section;
+        } else {
+            pieces[i].caps.push(section);
+            let label = labels[i][j].clone();
+            labels[i].push(label);
+        }
+    }
 }
 
 /// Plans connectors on every shared cut face of the executed parts, as `add_connectors` would

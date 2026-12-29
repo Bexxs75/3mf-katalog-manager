@@ -1,4 +1,4 @@
-import { useLanguage } from '../../i18n/LanguageContext';
+import { useLanguage, useT } from '../../i18n/LanguageContext';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react';
 
 /** Reads typed text as a number. Point and comma both count as the decimal separator; half-typed text ("-", "1.", "") gives `null`. */
@@ -79,24 +79,24 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
   useLayoutEffect(() => { if (settled > 0) setDraft(formatDecimal(value, language)); }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const input = useRef<HTMLInputElement>(null);
-  const invalid = !!constraints && !isValidDecimal(parseDecimal(draft), constraints, commit);
+  const t = useT();
+  const message = constraints?.message ?? t('splitInvalidNumber');
+  const invalid = !disabled && !isValidDecimal(parseDecimal(draft), constraints, commit);
   useLayoutEffect(() => {
-    input.current?.setCustomValidity(invalid && constraints ? constraints.message : '');
-  }, [invalid, constraints]);
+    input.current?.setCustomValidity(invalid ? message : '');
+  }, [invalid, message]);
 
   const updateCount = useContext(InvalidDecimalCount);
-  // Only junk or out-of-range blocks: a click into the model sets values off the field's step.
-  const blocking = !!constraints && !isValidDecimal(parseDecimal(draft), constraints, 'range');
   useLayoutEffect(() => {
-    if (!blocking || !updateCount) return;
+    if (!invalid || !updateCount) return;
     updateCount(count => count + 1);
     return () => updateCount(count => count - 1);
-  }, [blocking, updateCount]);
+  }, [invalid, updateCount]);
 
   const settle = () => { rangeStart.current = null; setSettled(n => n + 1); };
   // Only Enter asks for the native bubble: on blur it would pull the focus back and trap the user in the field.
   const finish = (report: boolean) => {
-    if (commit && invalid) {
+    if (invalid) {
       if (report) input.current?.reportValidity();
       return;
     }
@@ -143,6 +143,6 @@ export function DecimalField({ id, value, onValue, className, describedBy, disab
       }}
       onBlur={commit ? () => finish(false) : () => { if (!invalid) settle(); }}
       onKeyDown={onKeyDown} />
-    {invalid && constraints && <span role="alert" className="order-last basis-full w-full text-caption text-[var(--crit)]">{constraints.message}</span>}</>
+    {invalid && <span role="alert" className="order-last basis-full w-full text-caption text-[var(--crit)]">{message}</span>}</>
   );
 }

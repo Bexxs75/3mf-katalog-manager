@@ -3376,7 +3376,7 @@ export const fr: Translations = {
   splitPartName: "Pièce {0} ({1})",
   splitPartVolume: "{0} cm³",
   splitPartClosed: "Fermée",
-  splitPartOpen: "Ouverte – non imprimable",
+  splitPartOpen: "Erreur de maillage – vérifier avant impression",
   splitSaveTitleCatalog: "Enregistrer comme nouveau fichier dans le catalogue",
   splitSaveTitleExport: "Exporter comme nouveau fichier",
   splitSaveExplainCatalog: "Les pièces sont créées comme nouveaux fichiers et ajoutées au catalogue. Le fichier d’origine « {0} » reste inchangé.",
