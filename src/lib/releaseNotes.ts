@@ -11,7 +11,7 @@ export interface ReleaseNote {
 }
 export const releaseNotes: Record<string, ReleaseNote> = {
   "0.21.1": {
-    "date": "2026-12-28",
+    "date": "2026-12-29",
     "desktopOnly": {
       "improved": [
         0
