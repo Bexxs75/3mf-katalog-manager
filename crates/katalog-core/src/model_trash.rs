@@ -85,15 +85,29 @@ pub fn delete_missing_file(conn: &Connection, id: i64) -> CmdResult<()> {
     db::soft_delete_file(conn, id, None, &deleted_at).map_err(|e| e.to_string().into())
 }
 
+fn bounded_model_name(name: &str, prefix: &str, suffix: &str) -> String {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map_or(0, |s| s.len() + 1);
+    let (stem, extension) = name.split_at(name.len() - ext);
+    let mut end = stem.len().min(255usize.saturating_sub(prefix.len() + suffix.len() + ext));
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{prefix}{}{suffix}{extension}", &stem[..end])
+}
+
 /// Keep the row id first for backup validation. Only move_file can claim the name.
 fn free_trash_path(fs: &dyn ModelTrashFs, trash_dir: &Path, id: i64, name: &str) -> PathBuf {
-    let plain = trash_dir.join(format!("{id}-{name}"));
+    let candidate = |prefix: String| trash_dir.join(bounded_model_name(name, &prefix, ""));
+    let plain = candidate(format!("{id}-"));
     let free = |path: &Path| fs.metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
     if free(&plain) {
         return plain;
     }
     (2..=999)
-        .map(|n| trash_dir.join(format!("{id}-{n}-{name}")))
+        .map(|n| candidate(format!("{id}-{n}-")))
         .find(|path| free(path))
         .unwrap_or(plain)
 }
@@ -118,9 +132,7 @@ pub fn delete_file(
     }
     match fs.metadata(Path::new(&file.path)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            // Path unreachable (renamed folder, unmounted drive): nothing to move, but
-            // still only soft-delete, because the file is usually not really gone. Other
-            // errors like PermissionDenied go through the error path below.
+            crate::root_guard::check_missing_file(conn, id, Path::new(&file.path))?;
             let deleted_at = chrono::Utc::now().to_rfc3339();
             db::soft_delete_file(conn, id, None, &deleted_at)
                 .map_err(|e| CmdError::from(e.to_string()))?;
@@ -166,6 +178,7 @@ pub fn delete_files(
     trash_dir: &Path,
     file_ids: Vec<String>,
 ) -> CmdResult<()> {
+    let mut storage_error = None;
     for file_id in file_ids {
         let id: i64 = match file_id.parse() {
             Ok(id) => id,
@@ -187,9 +200,15 @@ pub fn delete_files(
         // Same function as for single deletes, so the move-back compensation applies here too.
         if let Err(e) = delete_file(fs, conn, &file, id, trash_dir) {
             log::warn!(target: "cleanup", "übersprungen: {} ({e})", file.path);
+            if matches!(
+                e.message.as_str(),
+                "storageOffline" | "storageFull" | "catalogRootNotMounted"
+            ) {
+                storage_error.get_or_insert(e);
+            }
         }
     }
-    Ok(())
+    storage_error.map_or(Ok(()), Err)
 }
 
 /// Brings a model back, and the companions that went to the trash together with it.
@@ -287,7 +306,11 @@ fn restore_one_of_batch(
     }
     if let Err(e) = restore_file(fs, conn, &file, id, sensitive_dirs) {
         log::warn!(target: "trash", "restore skipped: {} ({e})", file.path);
-        let reason = if e.message.contains("geschuetzt") {
+        let reason = if e.message == "storageFull" {
+            "storageFull"
+        } else if e.message == "storageOffline" {
+            "storageOffline"
+        } else if e.message.contains("geschuetzt") {
             "sensitive_path"
         } else {
             "error"
@@ -345,17 +368,17 @@ fn restore_model(
     }
     let original = Path::new(&file.path);
     let target_path = if fs.exists(original) {
-        let stem = original
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("datei");
-        let ext = original.extension().and_then(|s| s.to_str());
-        let parent = original.parent().unwrap_or_else(|| Path::new("."));
-        let new_name = match ext {
-            Some(ext) => format!("{stem} (wiederhergestellt).{ext}"),
-            None => format!("{stem} (wiederhergestellt)"),
-        };
-        parent.join(new_name)
+        let name = original.file_name().and_then(|s| s.to_str()).unwrap_or("datei");
+        let candidate = |suffix: &str| original.with_file_name(bounded_model_name(name, "", suffix));
+        let first = candidate(" (wiederhergestellt)");
+        if fs.exists(&first) {
+            (2..=999)
+                .map(|n| candidate(&format!(" (wiederhergestellt {n})")))
+                .find(|path| !fs.exists(path))
+                .unwrap_or(first)
+        } else {
+            first
+        }
     } else {
         original.to_path_buf()
     };
@@ -804,6 +827,75 @@ mod tests {
     }
 
     #[test]
+    fn disconnected_parent_does_not_silently_trash_a_row() {
+        let f = Fx::new("offline");
+        let (id, path) = f.model("share/item.stl");
+        std::fs::rename(path.parent().unwrap(), f.base.join("disconnected")).unwrap();
+        let err =
+            delete_files(&StdModelTrashFs, &f.conn, &f.trash, vec![id.to_string()]).unwrap_err();
+        assert_eq!(err.message, "storageOffline");
+        assert!(f.file(id).deleted_at.is_none());
+    }
+
+    #[test]
+    fn empty_registered_mount_keeps_the_entry_active() {
+        let f = Fx::new("empty-share");
+        let (id, path) = f.model("share/item.stl");
+        let dir = path.parent().unwrap();
+        let folder =
+            db::insert_folder_with_parent(&f.conn, "share", None, &dir.to_string_lossy()).unwrap();
+        db::update_file_folder(&f.conn, id, Some(folder), &path.to_string_lossy()).unwrap();
+        let (other, second) = f.model("share/sub/second.stl");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir_all(second.parent().unwrap()).unwrap();
+        for id in [id, other] {
+            let err =
+                delete_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &f.trash).unwrap_err();
+            assert_eq!(err.message, "catalogRootNotMounted");
+            assert!(f.file(id).deleted_at.is_none());
+        }
+    }
+
+    #[test]
+    fn entries_of_a_deleted_subfolder_and_the_last_file_can_be_removed() {
+        let f = Fx::new("gone-subfolder");
+        let (id, path) = f.model("root/sub/deep/a.stl");
+        let (last, last_path) = f.model("root/b.stl");
+        let root = f.base.join("root");
+        db::insert_folder_with_parent(&f.conn, "root", None, &root.to_string_lossy()).unwrap();
+        std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
+        delete_files(&StdModelTrashFs, &f.conn, &f.trash, vec![id.to_string()]).unwrap();
+        assert!(f.file(id).deleted_at.is_some());
+        std::fs::remove_file(last_path).unwrap();
+        delete_file(&StdModelTrashFs, &f.conn, &f.file(last), last, &f.trash).unwrap();
+        assert!(f.file(last).deleted_at.is_some());
+        // The root itself is gone: nothing is known about the files in it.
+        let (offline, path) = f.model("root/sub/c.stl");
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(!path.exists());
+        let err = delete_file(&StdModelTrashFs, &f.conn, &f.file(offline), offline, &f.trash)
+            .unwrap_err();
+        assert_eq!(err.message, "storageOffline");
+        assert!(f.file(offline).deleted_at.is_none());
+    }
+
+    #[test]
+    fn long_trash_names_preserve_id_extension_and_distinct_copies() {
+        let f = Fx::new("long_names");
+        for len in 253..=255 {
+            let name = format!("{}ä.stl", "a".repeat(len - 6));
+            let (id, _) = f.trashed(&name);
+            let first = f.file(id).trash_path.unwrap();
+            assert!(first.ends_with(".stl"));
+            let second = free_trash_path(&StdModelTrashFs, &f.trash, id, &name);
+            assert_ne!(second, Path::new(&first));
+            assert!(second.file_name().unwrap().len() <= 255);
+            restore_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &[]).unwrap();
+            assert_eq!(std::fs::read(f.base.join(name)).unwrap(), b"model");
+        }
+    }
+
+    #[test]
     fn a_metadata_permission_error_changes_nothing() {
         let f = Fx::new("meta");
         let (id, path) = f.model("m.3mf");
@@ -932,6 +1024,20 @@ mod tests {
         restore_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &[]).unwrap();
         assert_eq!(std::fs::read(path).unwrap(), b"model");
         assert!(f.file(id).deleted_at.is_none());
+    }
+
+    #[test]
+    fn restoring_a_long_name_keeps_both_occupants() {
+        let f = Fx::new("occupied_long");
+        let name = format!("{}ä.stl", "a".repeat(249));
+        let (id, path) = f.trashed(&name);
+        let other = f.base.join(bounded_model_name(&name, "", " (wiederhergestellt)"));
+        std::fs::write(&path, b"occupant").unwrap();
+        std::fs::write(&other, b"second").unwrap();
+        restore_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &[]).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"occupant");
+        assert_eq!(std::fs::read(other).unwrap(), b"second");
+        assert_eq!(std::fs::read(f.file(id).path).unwrap(), b"model");
     }
 
     #[test]

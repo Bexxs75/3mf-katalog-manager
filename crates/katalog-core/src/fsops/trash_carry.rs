@@ -56,7 +56,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     ) -> Result<TrashFile> {
         let r = match self.context.resolve(trash_path, Access::Trash) {
             Ok(r) => r,
-            Err(Error::Internal) => return Err(Error::Internal),
+            Err(e) if e.is_unreadable() => return Err(e),
             Err(_) => return Ok(TrashFile::Outside),
         };
         if r.root != root || !r.name.starts_with(&companion_trash_prefix(row.id)) {
@@ -67,7 +67,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 Ok(TrashFile::Present(r.relative, i))
             }
             Err(Error::NotFound) => Ok(TrashFile::Gone),
-            Err(e @ (Error::Internal | Error::Changed)) => Err(e),
+            Err(e) if e.is_unreadable() || e == Error::Changed => Err(e),
             _ => Ok(TrashFile::Unsafe),
         }
     }

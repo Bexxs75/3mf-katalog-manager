@@ -80,6 +80,7 @@ fn recovery_decision_untrusted_state_is_manual() {
 #[test]
 fn io_errors_map_by_errno() {
     let e = |n| Error::from(std::io::Error::from_raw_os_error(n));
+    assert_eq!(e(libc::EHOSTDOWN), Error::StorageOffline);
     assert_eq!(e(libc::EXDEV), Error::CrossDevice);
     assert_eq!(e(libc::ENOENT), Error::NotFound);
     assert_eq!(e(libc::ENOSPC), Error::InsufficientStorage);

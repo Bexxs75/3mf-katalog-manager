@@ -70,6 +70,7 @@ pub mod write;
 
 pub mod catalog_restore;
 pub mod date_rename;
+pub mod file_error;
 pub mod file_move;
 pub mod file_rename;
 pub mod folder_create;

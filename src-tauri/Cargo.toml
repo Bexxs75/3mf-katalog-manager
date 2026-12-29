@@ -31,6 +31,7 @@ step-preview = ["katalog-core/step-preview"]
 preview = []
 
 [dependencies]
+tokio = { version = "1", features = ["time", "sync"] }
 katalog-core = { path = "../crates/katalog-core", default-features = false }
 # Optional manufacturer picture packs (signed, validated, kept in the app data folder).
 image-pack = { path = "../crates/image-pack" }
@@ -70,6 +71,10 @@ os_info = "3"
 gethostname = "1"
 # Prototype P5-7: native drag-out of catalog files into other programs (off by default).
 drag = "2.1.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
 
 [dev-dependencies]
 tempfile = "3"

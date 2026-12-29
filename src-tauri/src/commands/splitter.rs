@@ -241,6 +241,9 @@ fn sweep_jobs(root: &Path) {
 }
 
 fn write_failed(e: &std::io::Error) -> CmdError {
+    if let Some(code) = katalog_core::file_error::FileError::classify(e).code() {
+        return CmdError::coded(code);
+    }
     CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
 }
 
@@ -472,9 +475,7 @@ pub(crate) fn job_input(source: &Path, job: &Path, cancel: &AtomicBool) -> CmdRe
 
 /// A new folder for one job's input copy below `root` (removed when the job ends).
 fn job_dir(root: &Path) -> CmdResult<JobDir> {
-    JobDir::create(root).map_err(|e| {
-        CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
-    })
+    JobDir::create(root).map_err(|e| write_failed(&e))
 }
 
 fn check_planes(planes: &[CutPlane]) -> CmdResult<()> {
@@ -1353,7 +1354,7 @@ pub(crate) fn write_parts(
         for path in written {
             let _ = std::fs::remove_file(path);
         }
-        CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
+        write_failed(&e)
     };
     for (file, name) in files.into_iter().zip(names) {
         let source = session_dir.join("out").join(file);
@@ -1386,13 +1387,7 @@ pub(crate) fn write_parts(
                 )
             }
             // The engine's file already has the wanted format: copy it as it is.
-            (PartFormat::Stl, false) => std::fs::File::open(&source).and_then(|mut input| {
-                let mut output = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)?;
-                std::io::copy(&mut input, &mut output).map(|_| ())
-            }),
+            (PartFormat::Stl, false) => threemf_out::copy_new(&source, &target),
             (PartFormat::ThreeMf, false) => threemf_out::write_part_3mf(&source, &target, stem),
             (PartFormat::Stl, true) => katalog_core::read::load_render_meshes(&source)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))
@@ -1404,13 +1399,17 @@ pub(crate) fn write_parts(
                         .collect();
                     stl::write_stl_file_new_as(&target, Some(&source), &refs, StlFormat::Binary)
                         .map(|_| ())
-                        .map_err(std::io::Error::other)
+                        .map_err(|e| match e {
+                            stl::StlWriteError::Io(e) => e,
+                            stl::StlWriteError::TargetExists => {
+                                std::io::ErrorKind::AlreadyExists.into()
+                            }
+                            other => std::io::Error::other(other),
+                        })
                 }),
         };
+        // Each writer removes its own incomplete file; anything else at `target` is not ours.
         if let Err(e) = result {
-            if e.kind() != std::io::ErrorKind::AlreadyExists {
-                let _ = std::fs::remove_file(&target);
-            }
             return Err(fail(&written, e));
         }
         written.push(target);
@@ -1499,7 +1498,15 @@ pub(crate) fn save_folder(
             path
         }
     };
-    if !folder.is_dir() {
+    let is_dir = std::fs::metadata(&folder)
+        .map(|meta| meta.is_dir())
+        .or_else(
+            |e| match katalog_core::file_error::FileError::classify(&e).code() {
+                Some(code) => Err(CmdError::coded(code)),
+                None => Ok(false),
+            },
+        )?;
+    if !is_dir {
         return Err(CmdError::coded_with(
             ErrorCode::FileMissingOnDisk,
             [folder.to_string_lossy()],
@@ -1507,6 +1514,39 @@ pub(crate) fn save_folder(
     }
     check_catalog_root(conn, &folder)?;
     Ok(folder)
+}
+
+// Folder probes can block just like writes. Use a separate read connection
+// so a disconnected share cannot hold the application's database mutex.
+async fn checked_save_folder(
+    app: &tauri::AppHandle,
+    source: &Path,
+    folder: Option<String>,
+) -> CmdResult<PathBuf> {
+    let app = app.clone();
+    let source = source.to_owned();
+    let intended = folder.clone().unwrap_or_else(|| {
+        source
+            .parent()
+            .unwrap_or(Path::new(""))
+            .to_string_lossy()
+            .into_owned()
+    });
+    storage_task(move || -> CmdResult<_> {
+        let state = app.state::<AppState>();
+        let approved = app.state::<super::archives::ApprovedTargets>();
+        let conn = db::open_read_only(&state.db_path)?;
+        let folder = save_folder(&conn, &approved, &source, folder.as_deref())?;
+        reject_if_sensitive_path(&folder, &state.sensitive_dirs)?;
+        Ok(folder)
+    })
+    .await
+    .map_err(|mut error| {
+        if error.params.last() != Some(&intended) {
+            error.params.push(intended);
+        }
+        error
+    })
 }
 
 /// How many files the chosen parts become (several parts can share one engine file).
@@ -1550,9 +1590,9 @@ pub struct SavePlanDto {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn splitter_plan_save(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     splitter: State<'_, SplitterState>,
-    approved: State<'_, super::archives::ApprovedTargets>,
     session_id: String,
     indices: Vec<usize>,
     format: PartFormat,
@@ -1561,41 +1601,47 @@ pub async fn splitter_plan_save(
     labels: Option<Vec<String>>,
 ) -> CmdResult<SavePlanDto> {
     let (_, file_id, parts, source, _) = save_source(&state, &splitter, &session_id, &indices)?;
-    let (folder, existing_bundle) = {
-        let conn = lock_db(&state)?;
-        (
-            save_folder(&conn, &approved, &source, folder.as_deref())?,
-            original_bundle(&conn, file_id),
-        )
-    };
-    let stem = base_name(name.as_deref(), &source);
-    let names = save_names(
-        &folder,
-        &stem,
-        file_count(&parts),
-        format.extension(),
-        &labels_per_file(&parts, &labels.unwrap_or_default()),
-    );
-    // The original itself is never a target; the dialog says so instead of "file exists".
-    let hits_original = names
-        .taken
-        .iter()
-        .any(|n| is_same_file(&folder.join(n), &source));
-    Ok(SavePlanDto {
-        folder: folder.to_string_lossy().into_owned(),
-        default_folder: source
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        original_file: source
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        names,
-        hits_original,
-        existing_bundle,
+    let existing_bundle = original_bundle(&*lock_db(&state)?, file_id);
+    let folder = checked_save_folder(&app, &source, folder).await?;
+    let intended = folder.to_string_lossy().into_owned();
+    storage_task(move || -> CmdResult<_> {
+        let stem = base_name(name.as_deref(), &source);
+        let names = save_names(
+            &folder,
+            &stem,
+            file_count(&parts),
+            format.extension(),
+            &labels_per_file(&parts, &labels.unwrap_or_default()),
+        );
+        // The original itself is never a target; the dialog says so instead of "file exists".
+        let hits_original = names
+            .taken
+            .iter()
+            .any(|n| is_same_file(&folder.join(n), &source));
+        Ok(SavePlanDto {
+            folder: folder.to_string_lossy().into_owned(),
+            default_folder: source
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            original_file: source
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            names,
+            hits_original,
+            existing_bundle,
+        })
+    })
+    .await
+    .map_err(|mut error| {
+        error.params.push(intended);
+        error
     })
 }
+
+/// Saving and exporting parts share it: a slow run must not be repeated beside itself.
+static SAVING_PARTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Saves parts of a session as new catalog models (by default next to the original), and
 /// groups the original with them as a "parts" bundle (or adds them to the bundle the
@@ -1608,7 +1654,6 @@ pub async fn splitter_save_to_catalog(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     splitter: State<'_, SplitterState>,
-    approved: State<'_, super::archives::ApprovedTargets>,
     session_id: String,
     indices: Vec<usize>,
     format: PartFormat,
@@ -1618,6 +1663,7 @@ pub async fn splitter_save_to_catalog(
     bundle_name: Option<String>,
     labels: Option<Vec<String>>,
 ) -> CmdResult<SavedPartsDto> {
+    let _saving = RunGuard::start(&SAVING_PARTS)?;
     // Held until the parts are imported and linked: the catalog cannot be replaced meanwhile.
     let _catalog = catalog_share(&state).await?;
     // The pin keeps the session's files until they are written, even if the window discards it.
@@ -1629,17 +1675,13 @@ pub async fn splitter_save_to_catalog(
     } else {
         Naming::NextFree
     };
-    let folder = {
-        let conn = lock_db(&state)?;
-        save_folder(&conn, &approved, &source, folder.as_deref())?
-    };
-    reject_if_sensitive_path(&folder, &state.sensitive_dirs)?;
+    let folder = checked_save_folder(&app, &source, folder).await?;
     let stem = base_name(name.as_deref(), &source);
     if link_original.unwrap_or(true) {
         let conn = lock_db(&state)?;
         check_bundle_capacity(&conn, file_id, file_count(&parts))?;
     }
-    let written = tauri::async_runtime::spawn_blocking({
+    let written = storage_job(&app, {
         let (folder, stem, source) = (folder.clone(), stem.clone(), source.clone());
         let labels = labels.unwrap_or_default();
         move || {
@@ -1656,8 +1698,7 @@ pub async fn splitter_save_to_catalog(
             )
         }
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await?;
     // A drop without target folder catalogues the files where they are.
     // The app wrote these files itself: register them like a drop so the import accepts them.
     state.import_jobs.observe_drop(&written);
@@ -1857,7 +1898,6 @@ pub async fn splitter_export_parts(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     splitter: State<'_, SplitterState>,
-    approved: State<'_, super::archives::ApprovedTargets>,
     session_id: String,
     indices: Vec<usize>,
     format: PartFormat,
@@ -1868,16 +1908,12 @@ pub async fn splitter_export_parts(
     let _catalog = catalog_share(&state).await?;
     let (session, _, parts, source, _) = save_source(&state, &splitter, &session_id, &indices)?;
     let (folder, naming) = if folder.is_some() {
-        let conn = lock_db(&state)?;
         (
-            save_folder(&conn, &approved, &source, folder.as_deref())?,
+            checked_save_folder(&app, &source, folder).await?,
             Naming::Exact,
         )
     } else {
-        let start = source
-            .parent()
-            .filter(|p| p.is_dir())
-            .map(Path::to_path_buf);
+        let start = source.parent().map(Path::to_path_buf);
         // async + spawn_blocking: a synchronous dialog on the main thread deadlocks GTK.
         let picked = tauri::async_runtime::spawn_blocking({
             let app = app.clone();
@@ -1895,13 +1931,20 @@ pub async fn splitter_export_parts(
             return Ok(None);
         };
         let folder = picked.into_path().map_err(|e| e.to_string())?;
-        let conn = lock_db(&state)?;
-        check_catalog_root(&conn, &folder)?;
+        let app = app.clone();
+        let folder = storage_task(move || -> CmdResult<_> {
+            let state = app.state::<AppState>();
+            let conn = db::open_read_only(&state.db_path)?;
+            check_catalog_root(&conn, &folder)?;
+            reject_if_sensitive_path(&folder, &state.sensitive_dirs)?;
+            Ok(folder)
+        })
+        .await?;
         (folder, Naming::NextFree)
     };
-    reject_if_sensitive_path(&folder, &state.sensitive_dirs)?;
+    let _saving = RunGuard::start(&SAVING_PARTS)?;
     let stem = base_name(name.as_deref(), &source);
-    let written = tauri::async_runtime::spawn_blocking({
+    let written = storage_job(&app, {
         let folder = folder.clone();
         let labels = labels.unwrap_or_default();
         move || {
@@ -1918,8 +1961,7 @@ pub async fn splitter_export_parts(
             )
         }
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await?;
     log::info!(target: "splitter", "{} Teile exportiert", written.len());
     Ok(Some(SavedPartsDto {
         folder: folder.to_string_lossy().into_owned(),

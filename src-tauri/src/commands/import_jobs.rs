@@ -139,6 +139,9 @@ impl DesktopJobs for ImportJobs {
 mod import_handoff_tests;
 fn skip_reason(key: &str) -> &str {
     match key {
+        "emptyFolder" => "Ordner leer – Laufwerk oder Netzfreigabe eingehängt?",
+        "storageOffline" => "Laufwerk oder Netzfreigabe nicht erreichbar",
+        "storageFull" => "Kein Speicherplatz am Ziel",
         "empty" => "Leere Datei (0 Byte)",
         "invalid" => "Datei ungültig – konnte nicht gelesen werden",
         "failed" => "Datei konnte nicht importiert werden",

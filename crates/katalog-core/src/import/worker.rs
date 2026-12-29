@@ -1,5 +1,6 @@
 //! Blocking import work; catalog locks only cover database access.
 use super::*;
+use crate::file_error::FileError;
 use files::ImportDb;
 
 fn scan_candidates<A: ArchiveTypes>(
@@ -27,23 +28,77 @@ fn scan_candidates_observed<A: ArchiveTypes>(
         if job.cancel.load(Ordering::Acquire) || out.len() >= limit {
             return false;
         }
-        if path.is_symlink()
-            || (path.is_dir() && path.file_name().is_some_and(|n| n == ".katalog-papierkorb"))
+        // Selection already supplied file paths. Validate those in the worker
+        // before any filesystem probe, never traverse them as directories.
+        if !job.confine_to.is_empty() {
+            out.push((path.to_owned(), None));
+            return true;
+        }
+        let meta = match std::fs::symlink_metadata(path) {
+            Ok(meta) => meta,
+            Err(e) => {
+                let reason = if root.is_none()
+                    && matches!(
+                        job.source,
+                        ImportSource::Folder
+                            | ImportSource::FolderContents
+                            | ImportSource::SetupAdopt
+                    ) {
+                    "sourceUnreachable"
+                } else {
+                    FileError::classify(&e).reason()
+                };
+                skip(job, path, reason);
+                return true;
+            }
+        };
+        if meta.is_symlink()
+            || (meta.is_dir() && path.file_name().is_some_and(|n| n == ".katalog-papierkorb"))
             || (job.source == ImportSource::FolderContents
-                && root != Some(path)
+                && root.is_some()
                 && files::is_ignored_import_path(path))
         {
             return true;
         }
-        if path.is_dir() {
+        if meta.is_dir() {
             job.data.lock().unwrap().current = Some(path.to_string_lossy().into_owned());
             observe();
-            if let Ok(entries) = std::fs::read_dir(path) {
-                for entry in entries.flatten() {
-                    if !visit(job, &entry.path(), root, out, limit, observe) {
-                        return false;
-                    }
+            let entries = match std::fs::read_dir(path) {
+                Ok(entries) => entries,
+                Err(e) => {
+                    skip(
+                        job,
+                        path,
+                        if root.is_none() && e.kind() == std::io::ErrorKind::NotFound {
+                            "sourceUnreachable"
+                        } else {
+                            FileError::classify(&e).reason()
+                        },
+                    );
+                    return true;
                 }
+            };
+            let mut empty = true;
+            for entry in entries {
+                empty = false;
+                match entry {
+                    Ok(entry) => {
+                        if !visit(
+                            job,
+                            &entry.path(),
+                            Some(root.unwrap_or(path)),
+                            out,
+                            limit,
+                            observe,
+                        ) {
+                            return false;
+                        }
+                    }
+                    Err(e) => skip(job, path, FileError::classify(&e).reason()),
+                }
+            }
+            if empty && root.is_none() {
+                skip(job, path, "emptyFolder");
             }
         } else if root.is_none() || files::is_model_extension(path) {
             let folder_root = if job.source == ImportSource::FolderContents {
@@ -66,20 +121,13 @@ fn scan_candidates_observed<A: ArchiveTypes>(
     let mut out = Vec::new();
     let mut complete = true;
     for root in roots {
-        if !visit(
-            job,
-            root,
-            root.is_dir().then_some(root.as_path()),
-            &mut out,
-            limit,
-            &mut observe,
-        ) {
+        if !visit(job, root, None, &mut out, limit, &mut observe) {
             complete = false;
             break;
         }
     }
     let mut data = job.data.lock().unwrap();
-    data.known = out.len();
+    data.known = out.len() + data.groups.skipped.len();
     data.candidates = out
         .iter()
         .map(|(path, _)| path.to_string_lossy().into_owned())
@@ -137,22 +185,27 @@ fn check_confinement_with(
                     continue 'roots;
                 }
                 Err(e) => {
-                    reason.get_or_insert(if e.kind() == std::io::ErrorKind::NotFound {
-                        missing_under_any_root = true;
-                        "sourceMissing"
-                    } else {
-                        "sourceUnreachable"
-                    });
+                    let mut cause = FileError::classify(&e);
+                    if cause == FileError::Missing {
+                        if root.is_dir() {
+                            missing_under_any_root = true;
+                        } else {
+                            cause = FileError::Offline;
+                        }
+                    }
+                    reason.get_or_insert(cause.reason());
                     continue 'roots;
                 }
             }
         }
-        if let (Ok(resolved), Ok(resolved_root)) = (path.canonicalize(), root.canonicalize()) {
-            if resolved.starts_with(resolved_root) {
-                return Ok(());
-            }
-        }
-        reason.get_or_insert("unsafe");
+        let resolved = root
+            .canonicalize()
+            .and_then(|base| path.canonicalize().map(|p| p.starts_with(base)));
+        match resolved {
+            Ok(true) => return Ok(()),
+            Ok(false) => reason.get_or_insert("unsafe"),
+            Err(e) => reason.get_or_insert(FileError::classify(&e).reason()),
+        };
     }
     Err(ConfinementFailure {
         reason: reason.unwrap_or("unsafe"),
@@ -162,39 +215,10 @@ fn check_confinement_with(
 
 // ImportReader receives stringified I/O errors from the file readers.
 fn unreachable_read(message: &str) -> bool {
-    let Some(code) = message
-        .strip_suffix(')')
-        .and_then(|s| s.rsplit_once("(os error "))
-        .and_then(|(_, n)| n.parse::<i32>().ok())
-    else {
-        return false;
-    };
-    #[cfg(unix)]
-    return matches!(
-        code,
-        libc::EHOSTDOWN
-            | libc::ENOTCONN
-            | libc::EIO
-            | libc::ETIMEDOUT
-            | libc::ESTALE
-            | libc::EACCES
-            | libc::EPERM
-            | libc::EHOSTUNREACH
-            | libc::ENETUNREACH
-    );
-    #[cfg(windows)]
-    // Access denied, device unavailable, network path lost, timeout or I/O error.
-    return matches!(
-        code,
-        5 | 21 | 53 | 55 | 59 | 64 | 67 | 121 | 1117 | 1167 | 1231 | 1232 | 1460 | 2250
-    );
-    #[cfg(not(any(unix, windows)))]
     matches!(
-        std::io::Error::from_raw_os_error(code).kind(),
-        std::io::ErrorKind::PermissionDenied
-            | std::io::ErrorKind::TimedOut
-            | std::io::ErrorKind::NotConnected
-    )
+        FileError::from_message(message),
+        Some(FileError::Offline | FileError::Other)
+    ) || message == "storageOffline"
 }
 
 pub(super) fn skip<A: ArchiveTypes>(job: &ImportJob<A>, path: &Path, reason: &str) {
@@ -285,6 +309,16 @@ pub fn run_models<A: ArchiveTypes>(
         options: job.options.clone(),
     };
     let database = &mut configured;
+    // A mount can be replaced by an empty local directory between scan and move.
+    #[cfg(unix)]
+    let source_devices: Vec<_> = job
+        .confine_to
+        .iter()
+        .map(|root| {
+            use std::os::unix::fs::MetadataExt;
+            (root, root.metadata().ok().map(|m| (m.dev(), m.ino())))
+        })
+        .collect();
     let candidates = if job.options.fixed_folder.is_some() {
         let mut data = job.data.lock().unwrap();
         data.known = roots.len();
@@ -317,8 +351,9 @@ pub fn run_models<A: ArchiveTypes>(
     } else {
         HashSet::new()
     };
-    // Only placing needs to tell rows of this import from older ones it brought back.
-    let last_old_id: i64 = if job.placement_required || !rename_paths.is_empty() {
+    // A job with a fixed folder (web upload) never discards rows, so it needs no lock for this;
+    // MAX counts every row as old, and old rows are never deleted.
+    let last_old_id = if job.options.fixed_folder.is_none() {
         database.with_conn(|conn| last_import_id(conn))?
     } else {
         i64::MAX
@@ -341,6 +376,10 @@ pub fn run_models<A: ArchiveTypes>(
     for (path, root) in &candidates {
         if job.cancel.load(Ordering::Acquire) || error.is_some() {
             skip(job, path, "notStarted");
+            continue;
+        }
+        if let Err(reason) = check_confinement(path, &job.confine_to) {
+            skip(job, path, reason);
             continue;
         }
         if let Some(folder) = &job.options.fixed_folder {
@@ -418,10 +457,6 @@ pub fn run_models<A: ArchiveTypes>(
             skip(job, path, "notStarted");
             continue;
         }
-        if let Err(reason) = check_confinement(path, &job.confine_to) {
-            skip(job, path, reason);
-            continue;
-        }
         job.data.lock().unwrap().current = Some(path_string);
         match service.reader.read(path) {
             Ok(mut new_file) => {
@@ -437,6 +472,7 @@ pub fn run_models<A: ArchiveTypes>(
                 });
                 job.data.lock().unwrap().in_flight = batch.len();
             }
+            Err(e) if e.message == "storageFull" => skip(job, path, "storageFull"),
             Err(e) if unreachable_read(&e.message) => skip(job, path, "sourceUnreachable"),
             Err(_) => skip(
                 job,
@@ -483,15 +519,25 @@ pub fn run_models<A: ArchiveTypes>(
             }
         }
     }
+    let mut missing = HashSet::new();
     if (job.placement_required || !rename_paths.is_empty()) && error.is_none() {
         job.transition(ImportState::Placing);
-        let mut missing = HashSet::new();
         for file in &mut imported {
             if !job.placement_required && !rename_paths.contains(&file.path) {
                 continue;
             }
+            #[cfg(unix)]
+            let replaced_root = source_devices.iter().any(|(root, original)| {
+                use std::os::unix::fs::MetadataExt;
+                confined_relative(Path::new(&file.path), root).is_some()
+                    && root.metadata().ok().map(|m| (m.dev(), m.ino())) != *original
+            });
+            #[cfg(not(unix))]
+            let replaced_root = false;
             let reason = if job.cancel.load(Ordering::Acquire) {
                 Some("cancelled")
+            } else if replaced_root {
+                Some("sourceUnreachable")
             } else if let Err(failure) =
                 check_confinement_with(Path::new(&file.path), &job.confine_to, |p| {
                     std::fs::symlink_metadata(p)
@@ -517,7 +563,7 @@ pub fn run_models<A: ArchiveTypes>(
                     });
                     continue;
                 }
-                Some("moveFailed")
+                Some(failure.reason)
             } else {
                 let placed = database.with_conn(|conn| {
                     let target = if job.placement_required {
@@ -587,6 +633,8 @@ pub fn run_models<A: ArchiveTypes>(
                         // diagnostics through an optional, silent-by-default adapter.
                         job.events.diagnostic(&error);
                         Some(match error.message.as_str() {
+                            "storageOffline" => "storageOffline",
+                            "storageFull" => "storageFull",
                             "targetMissing" => "targetMissing",
                             "protected" => "protected",
                             _ => "moveFailed",
@@ -622,9 +670,39 @@ pub fn run_models<A: ArchiveTypes>(
                 });
             }
         }
-        imported.retain(|file| !missing.contains(&file.id));
     }
-    let data = job.data.lock().unwrap();
+    if error.is_none() && job.options.fixed_folder.is_none() && job.confine_to.is_empty() {
+        // An open handle survives unlink. Check the final paths once, after the last
+        // batch and any moves, so an in-place import cannot leave a dangling row.
+        for file in &imported {
+            let path = Path::new(&file.path);
+            if matches!(path.try_exists(), Ok(false)) {
+                database.with_conn(|conn| discard_missing_import(conn, file, last_old_id))?;
+                missing.insert(file.id.clone());
+                skip(job, path, "sourceMissing");
+            }
+        }
+    }
+    imported.retain(|file| !missing.contains(&file.id));
+    let mut data = job.data.lock().unwrap();
+    if !missing.is_empty() {
+        data.groups
+            .imported
+            .retain(|e| !missing.contains(&e.file_id));
+        data.groups
+            .imported_not_placed
+            .retain(|e| !missing.contains(&e.file_id));
+        for duplicate in &mut data.groups.duplicate {
+            if duplicate
+                .existing_file_id
+                .as_ref()
+                .is_some_and(|id| missing.contains(id))
+            {
+                duplicate.existing_file_id = None;
+                duplicate.existing_file_name = None;
+            }
+        }
+    }
     *job.legacy.lock().unwrap() = Some(ImportResultDto {
         duplicate_entries: data.groups.duplicate.clone(),
         imported,
@@ -642,6 +720,8 @@ pub fn run_models<A: ArchiveTypes>(
             .map(|s| files::SkippedFileDto {
                 path: s.path.clone(),
                 reason: match s.reason.as_str() {
+                    "emptyFolder" => files::SkipReason::EmptyFolder,
+                    "sourceUnreachable" => files::SkipReason::SourceUnreachable,
                     "empty" => files::SkipReason::Empty,
                     "invalid" => files::SkipReason::Invalid,
                     _ => files::SkipReason::Failed,
@@ -706,6 +786,23 @@ mod scan_tests {
                 self.0.lock().unwrap().push(payload);
             }
         }
+    }
+
+    #[test]
+    fn setup_reports_a_root_lost_between_stat_and_read_dir() {
+        let dir = std::env::temp_dir().join(format!("lost-setup-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let service = ImportJobs::default();
+        let job = service
+            .enqueue(ImportSource::SetupAdopt, None, false, None)
+            .unwrap();
+        let out = scan_candidates_observed(&job, std::slice::from_ref(&dir), 10, || {
+            std::fs::remove_dir(&dir).unwrap();
+        });
+        assert!(out.is_empty());
+        let data = job.data.lock().unwrap();
+        assert_eq!(data.known, 1);
+        assert_eq!(data.groups.skipped[0].reason, "sourceUnreachable");
     }
 
     #[test]

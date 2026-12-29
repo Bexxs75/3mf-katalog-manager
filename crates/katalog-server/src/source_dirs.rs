@@ -114,13 +114,17 @@ impl SourceAdapter<'_> {
     pub(super) fn import_selection(&self, idx: usize, rel: &str) -> ImportResult<sources::Walked> {
         let path = self.requested(idx, rel)?;
         self.directory(&path).map_err(|e| {
-            let mut error = ImportError::coded(source_error_code(&e));
+            let mut error = ImportError::coded(match source_error_code(&e) {
+                // A missing source root is a drive that is not there, not a moved folder.
+                ErrorCode::SourceFolderMoved if rel.is_empty() => ErrorCode::SourceFolderDisconnected,
+                code => code,
+            });
             error.params = vec![self.label(&path)];
             error
         })?;
         let walked = sources::walk_source_folder(self, &path, MAX_SCAN_DEPTH, MAX_SCAN_ENTRIES);
         if walked.unreachable {
-            let mut error = ImportError::coded(ErrorCode::SourceFolderUnreadable);
+            let mut error = ImportError::coded(ErrorCode::SourceFolderDisconnected);
             error.params = vec![self.label(&path)];
             return Err(error);
         }

@@ -57,6 +57,11 @@ impl ImportError {
 impl From<String> for ImportError {
     #[track_caller]
     fn from(message: String) -> Self {
+        if let Some(code) =
+            crate::file_error::FileError::from_message(&message).and_then(|cause| cause.code())
+        {
+            return Self::coded(code);
+        }
         Self {
             message,
             expected: false,

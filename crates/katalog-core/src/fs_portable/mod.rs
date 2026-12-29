@@ -72,6 +72,7 @@ pub enum Error {
     UploadLength,
     /// Writing the upload would leave too little free space.
     InsufficientStorage,
+    StorageOffline,
     RestartRequired,
     NotStarted,
     Internal,
@@ -87,21 +88,37 @@ impl std::fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
+impl Error {
+    /// The place could not be looked at. That says nothing about what is there, so it
+    /// must never be read as "missing", "foreign" or "unsafe".
+    pub fn is_unreadable(&self) -> bool {
+        matches!(self, Self::Internal | Self::StorageOffline)
+    }
+}
 #[cfg(unix)]
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         if e.kind() == std::io::ErrorKind::InvalidData {
             return Self::PathUnresolvable;
         }
+        // A read error may just as well be a damaged disk.
+        if e.raw_os_error() == Some(libc::EIO) {
+            return Self::Internal;
+        }
+        use crate::file_error::FileError;
+        match FileError::classify(&e) {
+            FileError::Offline => return Self::StorageOffline,
+            FileError::Full => return Self::InsufficientStorage,
+            FileError::Missing => return Self::NotFound,
+            FileError::Unsafe => return Self::PathUnresolvable,
+            FileError::Other => {}
+        }
         match e.raw_os_error() {
             Some(libc::EXDEV) => Self::CrossDevice,
             Some(libc::EBUSY) => Self::Busy,
             Some(libc::EINVAL | libc::ENOSYS | libc::EOPNOTSUPP) => Self::Unsupported,
             Some(libc::EEXIST | libc::ENOTEMPTY) => Self::Conflict,
-            Some(libc::ENOENT) => Self::NotFound,
-            Some(libc::ELOOP | libc::ENOTDIR) => Self::PathUnresolvable,
-            // Out of space or quota: the caller can free some, so it is not an internal fault.
-            Some(libc::ENOSPC | libc::EDQUOT | libc::EFBIG) => Self::InsufficientStorage,
+            Some(libc::EFBIG) => Self::InsufficientStorage,
             _ => Self::Internal,
         }
     }

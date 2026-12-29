@@ -253,7 +253,7 @@ export type SkipReason = 'empty' | 'invalid' | 'failed';
 
 export interface SkippedFile {
   path: string;
-  reason: SkipReason;
+  reason: SkipReason | 'emptyFolder' | 'sourceUnreachable';
 }
 
 export interface ImportResultDto {
@@ -701,7 +701,7 @@ export interface ImportArchiveModels {
   skipped: { entryPath: string; reason: 'unsafe' | 'blocked' | 'existing' | 'empty' | 'invalid' | 'failed' }[];
 }
 export type ImportArchiveResult =
-  | { path: string; state: 'pending'; grantId: string }
+  | { path: string; state: 'pending'; grantId: string; cancelled?: boolean; noModels?: boolean }
   | (ArchiveOutcome & { state: 'finished' | 'failed'; models: ImportArchiveModels });
 export interface ImportJobResult {
   jobId: string;
@@ -714,9 +714,9 @@ export interface ImportJobResult {
   placementRequired: boolean;
   groups: {
     imported: { path: string; fileId: string; folderId: string | null }[];
-    importedNotPlaced: { path: string; fileId: string; reason: 'cancelled' | 'targetMissing' | 'moveFailed' | 'protected' | 'jobFailed' }[];
+    importedNotPlaced: { path: string; fileId: string; reason: 'sourceUnreachable' | 'unsafe' | 'storageFull' | 'storageOffline' | 'cancelled' | 'targetMissing' | 'moveFailed' | 'protected' | 'jobFailed' }[];
     duplicate: { path: string; kind: 'path' | 'hash'; existingFileId?: string | null; existingFileName?: string | null }[];
-    skipped: { path: string; reason: SkipReason | 'unsupported' | 'notStarted' | 'sourceMissing' }[];
+    skipped: { path: string; reason: SkipReason | 'unsupported' | 'notStarted' | 'sourceMissing' | 'sourceUnreachable' | 'storageFull' | 'unsafe' | 'emptyFolder' }[];
     archive: ImportArchiveResult[];
   };
   counts: ImportCounts;
@@ -836,6 +836,8 @@ export interface SourceScan {
   truncated: boolean;
   /** The folder could not be checked (missing, moved, or no longer allowed). */
   unreachable: boolean;
+  /** The folder holds nothing at all: empty, or a mount point without its drive. */
+  empty?: boolean;
 }
 
 /** A catalog row whose path lies outside the folders the web server serves. Never a usable path. */

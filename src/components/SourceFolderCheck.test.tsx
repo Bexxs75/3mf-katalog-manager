@@ -60,6 +60,14 @@ describe('check notice', () => {
     expect(screen.getByRole('button', { name: 'Ansehen' })).toBeInTheDocument();
   });
 
+  it('only hints at an empty folder and never calls it unreachable', async () => {
+    vi.mocked(api.scanSourceFolders).mockResolvedValue([scan({ folderPath: '/mnt/nas', files: [], empty: true })]);
+    setup(); check();
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent('„/mnt/nas“ ist leer. Ist das Laufwerk oder die Netzfreigabe eingehängt?');
+    expect(notice).not.toHaveTextContent('nicht erreichbar');
+  });
+
   it('counts folders when several have new files', async () => {
     vi.mocked(api.scanSourceFolders).mockResolvedValue([scan(), scan({ folderId: 'f2', folderPath: '/home/a/Bambu', files: [file('x.3mf')] }), scan({ folderId: 'f3', folderPath: '/leer', files: [] })]);
     setup(); check();
@@ -67,13 +75,14 @@ describe('check notice', () => {
   });
 
   it('says so when nothing is new and mentions truncated, skipped and unreachable', async () => {
-    vi.mocked(api.scanSourceFolders).mockResolvedValue([scan({ files: [], truncated: true, skipped: 2 }), scan({ folderId: 'f2', files: [], unreachable: true })]);
+    vi.mocked(api.scanSourceFolders).mockResolvedValue([scan({ files: [], truncated: true, skipped: 2 }), scan({ folderId: 'f2', folderPath: '//nas/Models', files: [], unreachable: true })]);
     setup(); check();
     const notice = await screen.findByRole('status');
     expect(notice).toHaveTextContent('Keine neuen Dateien in den Quellordnern');
     expect(notice).toHaveTextContent('Die Prüfung wurde bei sehr vielen Einträgen beendet');
     expect(notice).toHaveTextContent('2 Einträge konnten nicht gelesen werden.');
     expect(notice).toHaveTextContent('1 Quellordner ist nicht erreichbar.');
+    expect(notice).toHaveTextContent('//nas/Models');
     expect(screen.queryByRole('button', { name: 'Ansehen' })).not.toBeInTheDocument();
   });
 

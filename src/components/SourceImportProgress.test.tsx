@@ -50,6 +50,11 @@ it.each(['sourceFolderDisconnected', 'sourceFolderUnreadable', 'sourceFolderMove
   },
 );
 
+it('names an unavailable mount even before the first file', () => {
+  show(0, 'sourceFolderDisconnected', ['NAS/Modelle']);
+  expect(screen.getByRole('alert')).toHaveTextContent('„NAS/Modelle“ ist leer oder nicht erreichbar');
+});
+
 it('identifies a destination write failure', () => {
   show(0, 'sourceImportWriteFailed', ['Katalog']);
   expect(screen.getByRole('alert')).toHaveTextContent('Zielordner „Katalog“');
@@ -70,4 +75,14 @@ it('suggests checking the share when the selection has become empty', () => {
 it('names an empty catalog mount when copying from a source', () => {
   show(0, 'catalogRootNotMounted', ['Drucke']);
   expect(screen.getByRole('alert')).toHaveTextContent('Drucke');
+});
+
+it('hints at an empty folder without calling the copy a failure', () => {
+  localStorage.setItem('3mf-katalog-language', 'de');
+  render(<LanguageProvider>
+    <SourceImportProgress job={{ jobId: 'copy', state: 'completed', current: null, total: 0, done: 0, files: [], kind: null, empty: true }}
+      error={null} sourceName="NAS" onCancel={vi.fn()} onClose={vi.fn()} />
+  </LanguageProvider>);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('Ordner leer. Ist das Laufwerk oder die Netzfreigabe eingehängt?');
 });

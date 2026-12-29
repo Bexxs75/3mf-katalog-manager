@@ -48,6 +48,7 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
   const params = job.params?.map(displayName) ?? [];
   const detail = job.kind === 'sourceImportWriteFailed' && params.length >= 1 ? t('errSourceImportWriteFailed')
     : job.kind === 'sourceFolderDisconnected' && params.length >= 2 ? t('errSourceFolderDisconnected')
+    : job.kind === 'sourceFolderDisconnected' && params.length === 1 ? t('sfiUnavailable')
     : job.kind === 'sourceFolderUnreadable' && params.length >= 2 ? t('sfiReadFailed')
     : job.kind === 'sourceFolderMoved' && params.length >= 2 ? t('sfiMoved')
     : params.length === 1 && job.kind === 'catalogRootNotMounted' ? t('errCatalogRootNotMounted')
@@ -81,13 +82,14 @@ export function SourceImportProgress({ job, error, sourceName, onCancel, onClose
       {error && <p role="alert" className="text-small text-[var(--crit)] whitespace-pre-wrap [overflow-wrap:anywhere]"><ErrorText error={error} /></p>}
       {!error && job.state === 'completed' && job.total === 0 && (
         <div role="status" className={`${box} border-[var(--warn)] bg-[var(--warn-soft)]`}>
-          {displayName(sourceName)} – {t('sfiNoFiles')}
+          {displayName(sourceName)} – {t(job.empty ? 'impEmptyFolder' : 'sfiNoFiles')}
         </div>
       )}
       {!error && job.state === 'completed' && job.total > 0 && (
         <div role="status" className={`${box} border-[var(--good)] bg-[var(--good-soft)]`}>
           <b className="font-semibold">{t('sfiDoneTitle')}</b> {count(t('sfiDoneCopied'), imported)}
           {duplicates > 0 && <> {count(t('sfiDoneSkipped'), duplicates)}</>} {originals}
+          {job.empty && <> {t('impEmptyFolder')}</>}
         </div>
       )}
       {!error && job.state === 'cancelled' && (

@@ -6,6 +6,7 @@ import { toAppError } from '../../lib/errors';
 import { ErrorText } from '../../diagnostics/ErrorText';
 import { catalogActionBase, catalogActionButton, CatalogActionDialog } from '../CatalogActionDialog';
 import { Icon } from '../Icon';
+import { useStorageSlow } from '../StorageSlowNotice';
 
 const primaryButton = `${catalogActionBase} border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink,white)] hover:brightness-110`;
 const field = 'w-full h-8 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small';
@@ -33,6 +34,7 @@ interface Props {
   sessionId: string;
   indices: number[];
   format: PartFormat;
+  originalName?: string;
   /** Pre-filled file name, for example `Vase-geteilt`. */
   defaultName: string;
   /** Pre-filled name of a new bundle: the original's name. */
@@ -54,7 +56,7 @@ interface Props {
  * name that exists (offering a free one) before anything is written. For the catalog it also says
  * that the original and the parts become a bundle, which can be switched off or named.
  */
-export function SplitSaveDialog({ target, sessionId, indices, format, defaultName, defaultBundleName, defaultLink, busy, error, onCancel, onConfirm, onSetConnectors, labels }: Props) {
+export function SplitSaveDialog({ target, sessionId, indices, format, originalName, defaultName, defaultBundleName, defaultLink, busy, error, onCancel, onConfirm, onSetConnectors, labels }: Props) {
   const t = useT();
   const id = useId();
   const [name, setName] = useState(defaultName);
@@ -62,9 +64,13 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
   const [link, setLink] = useState(defaultLink);
   const [bundleName, setBundleName] = useState(defaultBundleName);
   const [plan, setPlan] = useState<SavePlan | null>(null);
+  const [failedFolder, setFailedFolder] = useState<string>();
   const [planError, setPlanError] = useState<ReactNode>(null);
   const [checking, setChecking] = useState(true);
   const catalog = target === 'catalog';
+  // A slow drive must not hold the window: the save goes on and its result still arrives.
+  const slow = useStorageSlow();
+  const locked = busy && !slow;
   const indexKey = indices.join(',');
 
   useEffect(() => {
@@ -76,7 +82,9 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
         setPlan(next); setPlanError(null); setChecking(false);
       }, reason => {
         if (!live) return;
-        setPlan(null); setPlanError(<ErrorText error={toAppError(reason)} />); setChecking(false);
+        const failure = toAppError(reason);
+        setFailedFolder(failure.params?.[failure.params.length - 1]);
+        setPlan(null); setPlanError(<ErrorText error={failure} />); setChecking(false);
       });
     }, PLAN_DELAY_MS);
     return () => { live = false; clearTimeout(timer); };
@@ -96,17 +104,17 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
     if (!ready || !plan) return;
     onConfirm({ name: name.trim(), folder: plan.folder, linkOriginal: catalog && link, bundleName: bundleName.trim() });
   };
-  const original = plan?.originalFile ?? '…';
+  const original = plan?.originalFile ?? (checking ? '…' : originalName ?? defaultBundleName);
 
   const footer = (
   <div className="flex flex-wrap justify-end gap-2 pt-1">
-    <button type="button" className={catalogActionButton} disabled={busy} onClick={onCancel}>{t('splitCancel')}</button>
+    <button type="button" className={catalogActionButton} disabled={locked} onClick={onCancel}>{t(busy ? 'diskSyncClose' : 'splitCancel')}</button>
     <button type="submit" form={`${id}-form`} className={`${primaryButton} inline-flex items-center gap-1.5`} disabled={!ready}>{catalog && <Icon name="save-parts" size={18} mono />}{t(onSetConnectors ? 'splitSaveAnyway' : catalog ? 'splitSaveConfirmCatalog' : 'splitSaveConfirmExport')}</button>
   </div>
   );
 
   return (
-    <CatalogActionDialog title={t(catalog ? 'splitSaveTitleCatalog' : 'splitSaveTitleExport')} busy={busy} onClose={onCancel} footer={footer}>
+    <CatalogActionDialog title={t(catalog ? 'splitSaveTitleCatalog' : 'splitSaveTitleExport')} busy={locked} onClose={onCancel} footer={footer}>
       <form id={`${id}-form`} className="space-y-4" onSubmit={submit} aria-describedby={`${id}-explain`}>
         {onSetConnectors && <div role="note" aria-labelledby={`${id}-conn`} className="space-y-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel-2)] px-3 py-2 text-small">
           <p id={`${id}-conn`} className="m-0 font-semibold">{t('splitSaveNoConnectors')}</p>
@@ -125,7 +133,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
 
         <div>
           <p className="m-0 mb-1 text-small font-semibold">{t('splitSaveFolder')}</p>
-          <p className="m-0 text-small break-all" data-testid="split-save-folder">{plan?.folder ?? '…'}</p>
+          <p className="m-0 text-small break-all" data-testid="split-save-folder">{plan?.folder ?? (checking ? '…' : folder ?? failedFolder ?? '…')}</p>
           {atOriginal && <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitSaveFolderOriginal')}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className={catalogActionButton} disabled={busy} onClick={pick}>{t('splitSavePickFolder')}</button>

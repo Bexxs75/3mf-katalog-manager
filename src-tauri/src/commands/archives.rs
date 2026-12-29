@@ -298,6 +298,14 @@ fn extract_one(
         ..Default::default()
     };
     let archive_path = Path::new(&request.path);
+    if let Err(e) = std::fs::metadata(archive_path) {
+        outcome.error = Some(
+            katalog_core::file_error::FileError::classify(&e)
+                .reason()
+                .into(),
+        );
+        return outcome;
+    }
     let Some(format) = archive::detect_format(archive_path) else {
         outcome.error = Some("Archivformat wird nicht unterstuetzt".to_string());
         return outcome;
@@ -347,6 +355,10 @@ fn extract_one(
                     .is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire))
                 {
                     "cancelled".into()
+                } else if let archive::ArchiveError::Io(ref io) = e {
+                    katalog_core::file_error::FileError::classify(io)
+                        .code()
+                        .map_or_else(|| e.to_string(), |code| code.as_str().into())
                 } else {
                     e.to_string()
                 },
@@ -981,6 +993,18 @@ mod tests {
         assert!(result.archives[0].delete_error.is_some());
         assert!(!deleted.exists());
         assert!(result.archives[1].archive_deleted);
+    }
+
+    #[test]
+    fn deleted_archive_reports_missing_source() {
+        let dir = unique_test_dir("archives_missing");
+        let zip = dir.join("gone.zip");
+        make_zip(&zip, &[("a.stl", STL)]);
+        let request = request_for(&inspect_one(&zip), ConflictMode::New);
+        std::fs::remove_file(zip).unwrap();
+        let mut conn = crate::db::connect_in_memory().unwrap();
+        let result = run(&mut conn, &dir, vec![request], false);
+        assert_eq!(result.archives[0].error.as_deref(), Some("sourceMissing"));
     }
 
     #[test]

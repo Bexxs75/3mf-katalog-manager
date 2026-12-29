@@ -63,7 +63,8 @@
     "result": {
       "ok": [
         "Metadata <ROOT>/dst",
-        "Metadata <ROOT>/src/dangling.3mf"
+        "Metadata <ROOT>/src/dangling.3mf",
+        "SymlinkMetadata <ROOT>/src/dangling.3mf"
       ]
     },
     "step": "dangling symlink (source missing): disk calls"

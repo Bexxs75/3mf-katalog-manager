@@ -572,6 +572,16 @@ pub fn rename_file(
         RenameFlowError::Disk(e) if e.kind() == io::ErrorKind::AlreadyExists => {
             ImportError::coded_with(ErrorCode::FileTargetExists, [new_path.display()]).into()
         }
+        RenameFlowError::Disk(e) if e.kind() == io::ErrorKind::NotFound => {
+            match crate::root_guard::check_missing_file(conn, id, &old_path) {
+                Ok(()) => ImportError::coded_with(
+                    ErrorCode::FileMissingOnDisk,
+                    [old_path.display()],
+                )
+                .into(),
+                Err(e) => e.into(),
+            }
+        }
         RenameFlowError::Disk(e) => match crate::import::placement::as_move_incomplete(&e) {
             Some(incomplete) => ImportError::coded_with(
                 ErrorCode::MoveIncomplete,
@@ -765,6 +775,30 @@ mod tests {
             let f = db::get_file(&self.conn, id).unwrap().unwrap();
             (f.name, f.path)
         }
+    }
+
+    #[test]
+    fn rename_on_a_disconnected_drive_reports_the_drive() {
+        let fx = Fx::new("offline");
+        let (id, _) = fx.model("Foo.3mf");
+        std::fs::rename(&fx.root, fx.base.join("offline-root")).unwrap();
+        assert_eq!(
+            fx.rename(&StdFileRenameFs, id, "Bar.3mf", false)
+                .unwrap_err()
+                .message,
+            "storageOffline"
+        );
+    }
+
+    #[test]
+    fn rename_in_a_deleted_subfolder_reports_the_missing_file() {
+        let fx = Fx::new("gone-subfolder");
+        fx.model("stays.3mf");
+        std::fs::create_dir(fx.root.join("sub")).unwrap();
+        let (id, path) = fx.model("sub/Foo.3mf");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        let err = fx.rename(&StdFileRenameFs, id, "Bar.3mf", false).unwrap_err();
+        assert_eq!(err.message, "fileMissingOnDisk");
     }
 
     #[test]

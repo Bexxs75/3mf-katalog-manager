@@ -44,6 +44,7 @@ export function useFileImport(args: UseFileImportArgs) {
   const [lastJob, setLastJob] = useState<{ meta: ImportJobMeta; progress: ImportProgress } | null>(null);
   const [error, setError] = useState<ReturnType<typeof toAppError> | null>(null);
   const [unreachableSources, setUnreachableSources] = useState<string[]>([]);
+  const [emptySources, setEmptySources] = useState<string[]>([]);
   const [pendingArchives, setPendingArchives] = useState<ArchiveInfo[] | null>(null);
   // Folder a drop landed on: the archive dialog of that drop suggests it as extraction folder.
   const [archiveDropTarget, setArchiveDropTarget] = useState<string | null>(null);
@@ -207,16 +208,27 @@ export function useFileImport(args: UseFileImportArgs) {
     },
     importFolder: () => track(api.startImport('folder'), {source: 'folder'}),
     // Start errors reach the caller (the source folder dialog shows them); progress problems go to `error`.
-    unreachableSources, dismissUnreachableSources: () => setUnreachableSources([]),
+    unreachableSources, emptySources, dismissUnreachableSources: () => { setUnreachableSources([]); setEmptySources([]); },
     importSourceFiles: async (paths: string[]) => {
       const started = await importSourceFiles(paths);
       setUnreachableSources(started.unreachable ?? []);
+      setEmptySources(started.empty ?? []);
       if (!started.jobId) return;
       await track(Promise.resolve(started), {source: 'files', targetName: args.catalogBaseDir ?? undefined});
     },
     startArchives, pendingArchives, archiveDropTarget: pendingArchives ? archiveDropTarget : null,
     cancelArchives: async () => {
-      try { if (pendingArchives?.length) await api.discardArchiveImports(pendingArchives.map(a => a.path)); parents.current.clear(); setPendingArchives(null); }
+      try {
+        if (pendingArchives?.length) {
+          await api.discardArchiveImports(pendingArchives.map(a => a.path));
+          const status = new Map(pendingArchives.map(a => [a.path, a.status]));
+          setResult(previous => previous && ({ ...previous, groups: { ...previous.groups,
+            archive: previous.groups.archive.map(a => a.state === 'pending' && status.has(a.path)
+              ? { ...a, cancelled: true, noModels: status.get(a.path) === 'noModels' } : a),
+          } }));
+        }
+        parents.current.clear(); setPendingArchives(null);
+      }
       catch (e) { setError(toAppError(e)); }
     },
     mergeImported, importBanner, dismissImportBanner: () => setImportBanner(null),

@@ -68,6 +68,8 @@ pub struct ImportSelection {
     pub paths: Vec<PathBuf>,
     pub roots: Vec<PathBuf>,
     pub unreachable: Vec<String>,
+    /// Folders that hold nothing at all any more although files in them were chosen.
+    pub empty: Vec<String>,
 }
 
 /// Resolves a path through the adapter; one that does not exist yet is resolved through its
@@ -159,6 +161,8 @@ pub struct SourceScanDto {
     pub truncated: bool,
     /// The folder could not be checked (missing, moved, or no longer allowed).
     pub unreachable: bool,
+    /// The folder holds nothing at all: empty, or a mount point without its drive.
+    pub empty: bool,
 }
 
 /// Describes a stored source folder and checks its current reachability through the host.
@@ -297,6 +301,7 @@ pub fn remove_source_folder_with_conn(conn: &Connection, id: i64) -> CmdResult<(
 #[derive(Debug, Default)]
 pub struct Walked {
     pub unreachable: bool,
+    pub empty: bool,
     pub files: Vec<(PathBuf, u64)>,
     pub skipped: u32,
     pub truncated: bool,
@@ -361,6 +366,8 @@ pub fn walk_source_folder(
             }
         }
     }
+    // Not a failure, but worth a hint: an unused mount point is an ordinary, empty directory.
+    walked.empty = visited == 0 && !walked.unreachable;
     walked.files.sort();
     walked
 }
@@ -448,6 +455,7 @@ fn scan_one(
         skipped: 0,
         truncated: false,
         unreachable,
+        empty: false,
     };
     let Ok(root) = resolve_source(fs, &folder.path, expanded_sensitive) else {
         return empty(true);
@@ -479,6 +487,7 @@ fn scan_one(
         skipped: walked.skipped,
         truncated: walked.truncated,
         unreachable: walked.unreachable,
+        empty: walked.empty,
     }
 }
 
@@ -529,6 +538,15 @@ pub fn reject_with_conn(
     persist_rejected(conn, validate_requested(&scans, requested)?)
 }
 
+fn selected_below(path: &str, root: &str) -> bool {
+    crate::safe_file::strip_root(Path::new(path), root).is_ok_and(|rel| {
+        !rel.as_os_str().is_empty()
+            && rel
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+    })
+}
+
 /// Every path of the request must be a file the scan just listed, which also means it
 /// lies below a registered source folder. Returns the paths with their scanned sizes.
 fn validate_requested(
@@ -543,9 +561,15 @@ fn validate_requested(
     let mut seen = HashSet::new();
     let mut accepted = Vec::new();
     for path in requested {
-        let size = listed
-            .get(path.as_str())
-            .ok_or_else(|| CmdError::coded(ErrorCode::SourceFileNotNew))?;
+        let size = listed.get(path.as_str()).ok_or_else(|| {
+            match scans.iter().find(|s| selected_below(path, &s.folder_path)) {
+                Some(s) if s.unreachable => CmdError::coded(ErrorCode::StorageOffline),
+                Some(s) if s.empty => {
+                    CmdError::coded_with(ErrorCode::SourceFolderEmpty, [&s.folder_path])
+                }
+                _ => CmdError::coded(ErrorCode::SourceFileNotNew),
+            }
+        })?;
         if seen.insert(path.as_str()) {
             accepted.push((PathBuf::from(path), *size));
         }
@@ -598,26 +622,18 @@ pub fn accepted_import_selection(
     }
     let scans = scan_with_state(state, max_entries)?;
     // A disconnected root only explains a skipped selection. It never authorizes a path.
-    let mut unreachable = Vec::new();
+    let (mut unreachable, mut empty) = (Vec::new(), Vec::new());
     let mut remaining = requested.to_vec();
-    for scan in scans.iter().filter(|scan| scan.unreachable) {
+    for scan in scans.iter().filter(|scan| scan.unreachable || scan.empty) {
         let before = remaining.len();
-        remaining.retain(|path| {
-            !crate::safe_file::strip_root(Path::new(path), &scan.folder_path).is_ok_and(
-                |relative| {
-                    !relative.as_os_str().is_empty()
-                        && relative
-                            .components()
-                            .all(|c| matches!(c, std::path::Component::Normal(_)))
-                },
-            )
-        });
+        remaining.retain(|path| !selected_below(path, &scan.folder_path));
         if remaining.len() != before {
-            unreachable.push(scan.folder_path.clone());
+            let list = if scan.empty { &mut empty } else { &mut unreachable };
+            list.push(scan.folder_path.clone());
         }
     }
     let accepted = validate_requested(&scans, &remaining)?;
-    if accepted.is_empty() && unreachable.is_empty() {
+    if accepted.is_empty() && unreachable.is_empty() && empty.is_empty() {
         return Err(CmdError::coded(ErrorCode::SourceNoFilesSelected));
     }
     // The scan lists files below the resolved folder, so that is the root that matters;
@@ -632,6 +648,7 @@ pub fn accepted_import_selection(
         paths: accepted.into_iter().map(|(path, _)| path).collect(),
         roots,
         unreachable,
+        empty,
     })
 }
 

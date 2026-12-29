@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useT, useLanguage, useFormatCount } from '../i18n/LanguageContext';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { useStorageSlow } from './StorageSlowNotice';
 import { applyCatalogDiskSync, scanCatalogDisk, diskSyncError, onDiskSyncRequest, type DiskSyncError, type DiskScan, type DiskApplied, type DiskEntry, type DiskFolderEntry, type DiskFailedPath, type DiskPicked, type DiskRename, type DiskUnavailableRoot } from '../lib/api/diskSync';
 import { Icon } from './Icon';
 
@@ -57,7 +58,10 @@ function SyncDialog({ scan, error, failedPaths, busy, onClose, onRetry, onApply 
   const canApply = (!!scan && (paths.size + renameIds.size > 0 || scan.duplicateFiles.length > 0)) || (remove && hasMissing) || removeRoots.size > 0;
   // The trash notice can be the only finding; then the all-zero counters would only add noise.
   const hasFindings = !!scan && (selectable || hasMissing || scan.newFolders.length > 0 || scan.skippedPaths.length > 0 || unavailable.length > 0);
-  const ref = useModalDialog({ open: true, onClose, busy });
+  // A slow drive must not hold the window; the run goes on and its result still arrives.
+  const slow = useStorageSlow();
+  const locked = busy && !slow;
+  const ref = useModalDialog({ open: true, onClose, busy: locked });
   const rows = (e: DiskEntry, label = t('diskSyncFileLabel')) => <>
     <div className="flex gap-2">
       <span className="w-[100px] shrink-0 text-[var(--ink-3)]">{label}</span>
@@ -170,7 +174,7 @@ function SyncDialog({ scan, error, failedPaths, busy, onClose, onRetry, onApply 
         </>}
       </div>
       <div className="flex justify-end gap-2 p-4 border-t border-[var(--line)]">
-        <button className={button} disabled={busy} onClick={onClose}>{t(selectable || canApply ? 'diskSyncLater' : 'diskSyncClose')}</button>
+        <button className={button} disabled={locked} onClick={onClose}>{t(selectable || canApply ? 'diskSyncLater' : 'diskSyncClose')}</button>
         {(error || selectable || canApply) && <button className={`${button} !bg-[var(--accent)] !text-[var(--accent-ink)]`} disabled={busy || (!error && !canApply)} onClick={() => error ? onRetry() : onApply(remove, { paths, renameIds, removeRoots })}>{t(busy ? 'diskSyncRunning' : error ? 'diskSyncRetry' : selectable ? 'diskSyncApply' : 'diskSyncRemoveAction')}</button>}
       </div>
     </div>

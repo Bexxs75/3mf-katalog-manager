@@ -200,3 +200,8 @@ it('explains has_companions in every language and never falls back to the generi
     expect(fileOpsMessage('has_companions')).toContain('papelera del escritorio');
   } finally { document.documentElement.lang = original; }
 });
+
+it('recognizes an offline share as a file operation failure with its own message', () => {
+  expect(isDomainRejection('storage_offline')).toBe(true);
+  expect(fileOpsMessage('storage_offline')).not.toEqual(fileOpsMessage('internal'));
+});

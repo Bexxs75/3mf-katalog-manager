@@ -2877,6 +2877,8 @@ dependencies = [
  "katalog-core",
  "libc",
  "log",
+ "objc2-app-kit",
+ "objc2-foundation",
  "os_info",
  "regex",
  "reqwest 0.12.28",
@@ -2899,6 +2901,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "tempfile",
+ "tokio",
  "unicode-normalization",
  "zip 9.0.5",
 ]

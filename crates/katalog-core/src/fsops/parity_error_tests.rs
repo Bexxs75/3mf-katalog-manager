@@ -8,7 +8,7 @@
 use super::*;
 use crate::fsops::parity_golden_tests::assert_golden;
 
-const COUNT: usize = 29;
+const COUNT: usize = 30;
 
 fn index(e: Error) -> usize {
     match e {
@@ -41,6 +41,7 @@ fn index(e: Error) -> usize {
         Error::NotStarted => 26,
         Error::Internal => 27,
         Error::SourceMissing => 28,
+        Error::StorageOffline => 29,
     }
 }
 
@@ -74,6 +75,7 @@ const ALL: [Error; COUNT] = [
     Error::NotStarted,
     Error::Internal,
     Error::SourceMissing,
+    Error::StorageOffline,
 ];
 
 #[test]

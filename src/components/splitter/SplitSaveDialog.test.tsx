@@ -10,6 +10,8 @@ import * as importExport from '../../lib/api/importExport';
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn().mockResolvedValue(undefined), warn: vi.fn().mockResolvedValue(undefined), info: vi.fn().mockResolvedValue(undefined), debug: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../lib/api/splitter');
 vi.mock('../../lib/api/importExport');
+const slow = vi.hoisted(() => ({ value: false }));
+vi.mock('../StorageSlowNotice', () => ({ useStorageSlow: () => slow.value }));
 
 const plan = (over: Partial<splitter.SavePlan> = {}): splitter.SavePlan => ({
   folder: '/models', defaultFolder: '/models', originalFile: 'Vase.3mf', fileNames: ['Vase-geteilt_Teil01.3mf', 'Vase-geteilt_Teil02.3mf'],
@@ -18,12 +20,13 @@ const plan = (over: Partial<splitter.SavePlan> = {}): splitter.SavePlan => ({
 
 function open(target: 'catalog' | 'export' = 'catalog') {
   const handlers = { onCancel: vi.fn(), onConfirm: vi.fn() };
-  show(<SplitSaveDialog target={target} sessionId="s1" indices={[0, 1]} format="3mf" defaultName="Vase-geteilt" defaultBundleName="Vase" defaultLink busy={false} error={null} {...handlers} />);
+  show(<SplitSaveDialog target={target} sessionId="s1" indices={[0, 1]} format="3mf" originalName="Vase.3mf" defaultName="Vase-geteilt" defaultBundleName="Vase" defaultLink busy={false} error={null} {...handlers} />);
   return { ...handlers, dialog: screen.getByRole('dialog') };
 }
 const confirmButton = (dialog: HTMLElement, label: string) => within(dialog).getByRole('button', { name: label });
 
 beforeEach(() => {
+  slow.value = false;
   vi.mocked(splitter.planSplitSave).mockReset().mockResolvedValue(plan());
   vi.mocked(importExport.pickFolderPath).mockReset();
 });
@@ -40,6 +43,15 @@ it('pre-fills a new name, says the original stays and lists the new files', asyn
   await waitFor(() => expect(confirmButton(dialog, de.splitSaveConfirmCatalog)).toBeEnabled());
   fireEvent.click(confirmButton(dialog, de.splitSaveConfirmCatalog));
   expect(onConfirm).toHaveBeenCalledWith({ name: 'Vase-geteilt', folder: '/models', linkOriginal: true, bundleName: 'Vase' });
+});
+
+it('retains the original and the proposed folder on an unavailable drive', async () => {
+  vi.mocked(splitter.planSplitSave).mockRejectedValue({ message: 'storageOffline', expected: true, params: ['/nas/parts'] });
+  const { dialog } = open();
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(de.errStorageOffline);
+  expect(dialog).toHaveTextContent('Vase.3mf');
+  expect(screen.getByTestId('split-save-folder')).toHaveTextContent('/nas/parts');
+  expect(confirmButton(dialog, de.splitSaveConfirmCatalog)).toBeDisabled();
 });
 
 it('refuses a taken name and offers a free one instead of overwriting', async () => {
@@ -136,4 +148,16 @@ it('shortenTaken lists up to the limit and counts the rest', () => {
   expect(shortenTaken(['a', 'b'], 4, more)).toBe('a, b');
   expect(shortenTaken(['a', 'b', 'c', 'd'], 4, more)).toBe('a, b, c, d');
   expect(shortenTaken(['a', 'b', 'c', 'd', 'e', 'f'], 4, more)).toBe('a, b, c, d +2');
+});
+
+it('can only be closed while saving once the drive turned out to be slow', () => {
+  const dialog = (cancel: () => void) => <SplitSaveDialog target="catalog" sessionId="s1" indices={[0]} format="3mf" defaultName="Vase-geteilt" defaultBundleName="Vase" defaultLink busy error={null} onCancel={cancel} onConfirm={vi.fn()} />;
+  const cancel = vi.fn();
+  const first = show(dialog(cancel));
+  expect(screen.getByRole('button', { name: de.diskSyncClose })).toBeDisabled();
+  first.unmount();
+  slow.value = true;
+  show(dialog(cancel));
+  fireEvent.click(screen.getByRole('button', { name: de.diskSyncClose }));
+  expect(cancel).toHaveBeenCalledOnce();
 });

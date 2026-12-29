@@ -173,6 +173,19 @@ fn move_on_share() {
 }
 
 #[test]
+#[cfg(unix)]
+fn batch_move_preserves_full_share_reason() {
+    let w = World::new("share-full");
+    let (id, old) = w.model("a.3mf");
+    crate::import::placement::simulate_share();
+    crate::safe_file::set_close_error(Some(libc::ENOSPC));
+    let result = w.go(&StdFileMoveFs, id);
+    crate::safe_file::set_close_error(None);
+    assert_eq!(result.unwrap_err().code, "storageFull");
+    assert!(old.exists());
+}
+
+#[test]
 fn a_move_changes_disk_and_catalog() {
     let w = World::new("ok");
     let (id, old) = w.model("a.3mf");

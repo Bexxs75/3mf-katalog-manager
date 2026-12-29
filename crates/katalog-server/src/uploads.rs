@@ -89,6 +89,9 @@ struct JobView {
     // Lets the browser tell a folder copy from an upload import: both share this job record and event stream.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     source: bool,
+    /// The copied folder held nothing at all, which an unused mount point does as well.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    empty: bool,
 }
 struct Job {
     view: Mutex<JobView>,
@@ -567,6 +570,7 @@ pub(super) async fn invoke(
                     files: Vec::new(),
                     kind: None,
                     source: false,
+                    empty: false,
                 }),
                 cancel: AtomicBool::new(false),
             });

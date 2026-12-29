@@ -160,3 +160,10 @@ it('names the slicer report as the source', () => {
   render(<LanguageProvider><ImportProgressRow progress={importProgress} meta={{jobId:'j1',source:'slicerReport'}} result={null} queued={0} onCancel={vi.fn()} onDismiss={vi.fn()} /></LanguageProvider>);
   expect(screen.getByText(/Import aus Slicer-Bericht/)).toBeVisible();
 });
+
+it('names an archive with no models after the extraction dialog was cancelled', () => {
+  const result: ImportJobResult = { ...importResult, state: 'finished', groups: { ...importResult.groups,
+    archive: [{ state: 'pending', grantId: 'g', path: 'notes.zip', cancelled: true, noModels: true }] } };
+  render(<LanguageProvider><ImportProgressRow progress={importProgress} meta={{jobId:'j1',source:'files'}} result={result} queued={0} onCancel={vi.fn()} onDismiss={vi.fn()} /></LanguageProvider>);
+  expect(screen.getByRole('status')).toHaveTextContent(/keine Modelle/i);
+});

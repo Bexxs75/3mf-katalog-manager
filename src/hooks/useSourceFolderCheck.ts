@@ -5,9 +5,9 @@ import type { SourceScan } from '../types';
 
 /** What the notice after a check says; texts are built where they are shown so a language change applies. */
 export type SourceNotice =
-  | { kind: 'found'; count: number; folderCount: number; folderPath: string; truncated: boolean; skipped: number; unreachable: number; unreachablePaths?: string[] }
-  | { kind: 'none'; truncated: boolean; skipped: number; unreachable: number; unreachablePaths?: string[] }
-  | { kind: 'disconnected'; paths: string[] }
+  | { kind: 'found'; count: number; folderCount: number; folderPath: string; truncated: boolean; skipped: number; unreachable: number; paths?: string[]; empty?: string[] }
+  | { kind: 'none'; truncated: boolean; skipped: number; unreachable: number; paths?: string[]; empty?: string[] }
+  | { kind: 'disconnected'; paths: string[]; empty?: string[] }
   | { kind: 'noFolders' }
   | { kind: 'error'; error: AppError };
 
@@ -49,8 +49,9 @@ export function useSourceFolderCheck({ ready, jobActive, onNoFolders }: Args) {
       const extras = {
         truncated: result.some(scan => scan.truncated),
         skipped: result.reduce((sum, scan) => sum + scan.skipped, 0),
-        unreachablePaths: result.filter(scan => scan.unreachable).map(scan => scan.folderPath),
+        paths: result.filter(scan => scan.unreachable).map(scan => scan.folderPath),
         unreachable: result.filter(scan => scan.unreachable).length,
+        empty: result.filter(scan => scan.empty).map(scan => scan.folderPath),
       };
       if (withFiles.length > 0) {
         setScans(result);

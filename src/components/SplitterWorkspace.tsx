@@ -775,7 +775,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
         </div>
       </aside>
       {saveDialog && phase.kind === 'result' && <SplitSaveDialog target={saveDialog.target} sessionId={phase.result.sessionId} indices={[...chosen].sort((a, b) => a - b)} format={saveDialog.target === 'catalog' ? '3mf' : format}
-        defaultName={defaultSaveName} defaultBundleName={modelStem} defaultLink={link} busy={!!saving}
+        originalName={displayName(modelName)} defaultName={defaultSaveName} defaultBundleName={modelStem} defaultLink={link} busy={!!saving}
         error={saveError ? <SplitErrorText error={saveError} /> : null} onCancel={() => { setSaveError(null); closeSaveDialog(false); }} onConfirm={confirmSave}
         onSetConnectors={saveDialog.askConnectors ? () => { setSaveError(null); closeSaveDialog(false); toConnectors(); } : undefined}
         labels={saveLabels(phase.result, [...chosen].sort((a, b) => a - b))} />}

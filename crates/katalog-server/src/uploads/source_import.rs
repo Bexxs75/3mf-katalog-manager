@@ -67,6 +67,7 @@ pub(super) async fn start(app: Arc<App>, session: Session, args: Value) -> Respo
             files: Vec::new(),
             kind: None,
             source: true,
+            empty: false,
         }),
         cancel: AtomicBool::new(false),
     });
@@ -129,8 +130,10 @@ enum Side {
 }
 
 fn classify(e: &io::Error, side: Side) -> ErrorCode {
-    match e.raw_os_error() {
-        Some(libc::ENOSPC | libc::EDQUOT) => ErrorCode::SourceImportSpace,
+    use katalog_core::file_error::FileError;
+    match FileError::classify(e) {
+        FileError::Full => ErrorCode::SourceImportSpace,
+        FileError::Offline if matches!(side, Side::Target) => ErrorCode::StorageOffline,
         _ if matches!(side, Side::Target) => ErrorCode::SourceImportWriteFailed,
         _ => crate::source_dirs::source_error_code(e),
     }
@@ -269,7 +272,24 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
         roots: &app.config.source_roots,
     };
     let source_root = fs.requested(args.root_idx, &args.rel)?;
-    let walked = fs.import_selection(args.root_idx, &args.rel)?;
+    let label = || {
+        let mut label = app.config.source_roots[args.root_idx]
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        if !args.rel.is_empty() {
+            label.push('/');
+            label.push_str(&args.rel);
+        }
+        label
+    };
+    let walked = fs.import_selection(args.root_idx, &args.rel).map_err(|mut error| {
+        if error.message == ErrorCode::SourceFolderDisconnected.as_str() {
+            error.params = vec![label()];
+        }
+        error
+    })?;
     let in_place = app.config.roots.iter().any(|r| source_root.starts_with(r));
     let target = if in_place {
         source_root.clone()
@@ -323,12 +343,7 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
         .iter()
         .any(|code| error.message == code.as_str())
         {
-            let mut label = basename(&app.config.source_roots[args.root_idx]);
-            if !args.rel.is_empty() {
-                label.push('/');
-                label.push_str(&args.rel);
-            }
-            error.params = vec![label];
+            error.params = vec![label()];
             if let Some(name) = &job.view.lock().unwrap().current {
                 error.params.push(name.clone());
             }
@@ -361,6 +376,7 @@ fn import_files(
         view.state = "importing".into();
         view.total = walked.files.len();
         view.skipped = walked.skipped;
+        view.empty = walked.empty;
     }
     let finish = |record| {
         {
@@ -461,7 +477,7 @@ fn import_files(
         let parsed = files::read_web_model(
             input,
             &path,
-            name,
+            copied.as_ref().map_or(name, |copy| &copy.name),
             app.config.upload.as_ref().unwrap().limits,
         );
         if in_place && matches!(&parsed, Err(reason) if reason == "changed") {
@@ -579,10 +595,7 @@ fn source_import_classifies_io_by_side() {
             classify(&e, Side::Source),
             ErrorCode::SourceFolderDisconnected
         );
-        assert_eq!(
-            classify(&e, Side::Target),
-            ErrorCode::SourceImportWriteFailed
-        );
+        assert_eq!(classify(&e, Side::Target), ErrorCode::StorageOffline);
     }
     for errno in [libc::ENOSPC, libc::EDQUOT] {
         for side in [Side::Source, Side::Target] {

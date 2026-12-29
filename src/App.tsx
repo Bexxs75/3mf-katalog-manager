@@ -77,6 +77,7 @@ import { UpgradeNoticeDialog } from './components/UpgradeNoticeDialog';
 import { NoticeStack } from './components/NoticeStack';
 import { RemovalBackupNotice } from './components/RemovalBackupNotice';
 import { noteRemovalBackup } from './lib/removalBackup';
+import { StorageSlowNotice } from './components/StorageSlowNotice';
 import { StartSyncBanner } from './components/StartSyncBanner';
 import { TestBuildBanner } from './components/TestBuildBanner';
 import { useStartSync } from './hooks/useStartSync';
@@ -1289,11 +1290,12 @@ export default function App() {
 
           {!web && slicerReports.inboxOpen && <SlicerReportInbox models={store.models} onImportReport={fileImport.importReport} />}
 
+          {!web && <StorageSlowNotice />}
           <NoticeStack>
             {!web && <PrintTechnologyPrompt firstRun={firstRunRef.current} wait={setupDialogOpen || !upgradeNoticeSettled || !whatsNew.settled || whatsNew.versions.length > 0}
               onSettled={() => setPrintTechnologySettled(true)} onChoose={() => openSettings('printMethod')} />}
             {!web && <SlicerReportNotice />}
-            {fileImport.unreachableSources?.length > 0 && <SourceFolderNotice notice={{ kind: 'disconnected', paths: fileImport.unreachableSources }} onView={sourceCheck.openDialog} onClose={fileImport.dismissUnreachableSources} />}
+            {(fileImport.unreachableSources?.length > 0 || fileImport.emptySources?.length > 0) && <SourceFolderNotice notice={{ kind: 'disconnected', paths: fileImport.unreachableSources, empty: fileImport.emptySources }} onView={sourceCheck.openDialog} onClose={fileImport.dismissUnreachableSources} />}
             {sourceCheck.notice && <SourceFolderNotice notice={sourceCheck.notice} onView={sourceCheck.openDialog} onClose={sourceCheck.dismissNotice} />}
             {fileImport.importBanner && (
               <ImportSummaryBanner

@@ -2731,6 +2731,22 @@ async fn source_import_http_cancel_keeps_source_and_releases_worker_guard() {
 }
 
 #[tokio::test]
+async fn source_import_tells_an_empty_folder_from_a_missing_one() {
+    let f = source_fixture(false);
+    std::fs::remove_file(f.app.config.source_roots[0].join("source.obj")).unwrap();
+    let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["state"], "completed", "{result}");
+    assert_eq!((&result["kind"], &result["empty"]), (&json!(null), &json!(true)));
+    std::fs::remove_dir(&f.app.config.source_roots[0]).unwrap();
+    let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["kind"], "sourceFolderDisconnected");
+    assert_eq!(result["params"], json!(["source"]));
+    assert_eq!(source_catalog_count(&f), 0);
+}
+
+#[tokio::test]
 async fn source_import_http_numbers_duplicate_255_byte_names() {
     for tail in ["abcde", "äxyz"] {
         let f = source_fixture(false);
@@ -2751,7 +2767,16 @@ async fn source_import_http_numbers_duplicate_255_byte_names() {
         let prefix = if tail.is_ascii() { "a" } else { "" };
         let numbered = format!("{}{prefix} (1).obj", "x".repeat(246));
         assert_eq!(std::fs::read(target.join(&name)).unwrap(), obj(2));
-        assert_eq!(std::fs::read(target.join(numbered)).unwrap(), obj(3));
+        assert_eq!(std::fs::read(target.join(&numbered)).unwrap(), obj(3));
+        let conn = db::open_read_only(&f.app.config.db_path).unwrap();
+        let stored: String = conn
+            .query_row(
+                "SELECT name FROM files WHERE path=?1",
+                [target.join(&numbered).to_string_lossy()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, numbered);
         // Two copies and the fixture's uploads directory.
         assert_eq!(std::fs::read_dir(target).unwrap().count(), 3);
     }
