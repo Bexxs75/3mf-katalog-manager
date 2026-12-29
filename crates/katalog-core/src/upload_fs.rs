@@ -192,6 +192,28 @@ impl Directory {
         let magic = unsafe { stat.assume_init() }.f_type as u32;
         Ok(matches!(magic, 0xff53_4d42 | 0xfe53_4d42))
     }
+    /// Like `checked`, but first makes a network client fetch the attributes from
+    /// the server: CIFS keeps stale link counts after link and unlink.
+    #[cfg(target_os = "linux")]
+    pub fn checked_synced(&self, name: &str, dev: u64, ino: u64) -> io::Result<File> {
+        let file = self.read(name)?;
+        let mut stat = std::mem::MaybeUninit::<libc::statx>::uninit();
+        // SAFETY: live descriptor, static C string and a buffer statx may fill.
+        cvt(unsafe {
+            libc::statx(
+                file.as_raw_fd(),
+                c"".as_ptr(),
+                libc::AT_EMPTY_PATH | libc::AT_STATX_FORCE_SYNC,
+                libc::STATX_BASIC_STATS,
+                stat.as_mut_ptr(),
+            )
+        })?;
+        let m = file.metadata()?;
+        if m.dev() != dev || m.ino() != ino || m.nlink() != 1 {
+            return Err(io::Error::from(io::ErrorKind::InvalidData));
+        }
+        Ok(file)
+    }
     pub fn device(&self) -> io::Result<u64> {
         Ok(self.0.metadata()?.dev())
     }
