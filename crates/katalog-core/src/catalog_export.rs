@@ -76,6 +76,15 @@ fn snapshot_with(
     Err("database stayed locked".into())
 }
 
+// Keep the OS error intact through start_file and finish. Wrapping ZipError
+// in io::Error::other hides both raw_os_error() and the original kind.
+fn zip_error(error: zip::result::ZipError) -> io::Error {
+    match error {
+        zip::result::ZipError::Io(e) => e,
+        other => io::Error::other(other),
+    }
+}
+
 /// Writes the backup archive into `out` and hands the file back. The database
 /// is streamed from `db_file`, never loaded into memory as a whole.
 pub fn write_zip(db_file: &Path, settings_json: &str, out: File) -> io::Result<File> {
@@ -85,13 +94,79 @@ pub fn write_zip(db_file: &Path, settings_json: &str, out: File) -> io::Result<F
     let mut zip = zip::ZipWriter::new(out);
     // Without the flag the writer cannot represent an entry beyond 4 GiB.
     let options = zip::write::SimpleFileOptions::default().large_file(size >= u64::from(u32::MAX));
-    zip.start_file(DB_ENTRY, options)
-        .map_err(io::Error::other)?;
+    zip.start_file(DB_ENTRY, options).map_err(zip_error)?;
     io::copy(&mut source, &mut zip)?;
     zip.start_file(SETTINGS_ENTRY, zip::write::SimpleFileOptions::default())
-        .map_err(io::Error::other)?;
+        .map_err(zip_error)?;
     zip.write_all(settings_json.as_bytes())?;
-    zip.finish().map_err(io::Error::other)
+    zip.finish().map_err(zip_error)
+}
+
+// Match only safe_file::create_private_temp's canonical decimal fields.
+fn temp_pid(name: &str, prefix: &str) -> Option<u32> {
+    let fields = name.strip_prefix(prefix)?.strip_suffix(".tmp")?;
+    let mut parts = fields.split('-');
+    let pid = parts.next()?.parse::<u32>().ok()?;
+    let nanos = parts.next()?.parse::<u128>().ok()?;
+    let attempt = parts.next()?.parse::<u8>().ok()?;
+    (pid > 0 && attempt < 16 && fields == format!("{pid}-{nanos}-{attempt}")).then_some(pid)
+}
+
+/// Removes this target's temp files that provably have no writer any more.
+fn prune_temps(parent: &Path, base: &str) {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    let prefix = format!(".{base}.");
+    for entry in entries.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| temp_pid(n, &prefix))
+        else {
+            continue;
+        };
+        if entry.file_type().is_ok_and(|t| t.is_file()) && abandoned(&entry.path(), pid) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// No write for so long that no computer can still be working on the file.
+fn untouched(meta: &std::fs::Metadata) -> bool {
+    const QUIET: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+    meta.modified()
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age >= QUIET)
+}
+
+/// The process ID only speaks for this computer. The file may belong to another
+/// one that writes to the same share, so its age has to agree. Locks would not
+/// help: older versions take none, and shares do not pass them on reliably.
+#[cfg(unix)]
+fn abandoned(path: &Path, pid: u32) -> bool {
+    let Ok(owner) = i32::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 only checks whether the process exists.
+    let gone = unsafe { libc::kill(owner, 0) } != 0
+        && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+    gone && std::fs::symlink_metadata(path).is_ok_and(|m| untouched(&m))
+}
+
+#[cfg(windows)]
+fn abandoned(path: &Path, _pid: u32) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_SHARE_DELETE only: the open fails while any computer has the file open
+    // for writing. A finished archive is closed shortly before its rename, but it
+    // is never empty.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .share_mode(4)
+        .open(path)
+        .and_then(|file| file.metadata())
+        .is_ok_and(|m| m.len() == 0 || untouched(&m))
 }
 
 /// Writes the backup archive to `dest` via a private temp file next to it and renames it into
@@ -110,6 +185,10 @@ pub fn write_zip_atomically(db_file: &Path, settings_json: &str, dest: &Path) ->
         .unwrap_or_default();
     let (tmp_path, file) =
         crate::safe_file::create_private_temp(parent, &format!(".{base}"), ".tmp")?;
+    // Only once the folder has proved reachable and writable.
+    if dest.file_name().is_some_and(|n| n.to_str().is_some()) {
+        prune_temps(parent, &base);
+    }
     let written = (|| {
         crate::safe_file::sync_at(write_zip(db_file, settings_json, file)?, &tmp_path)?;
         std::fs::rename(&tmp_path, dest)
@@ -125,6 +204,63 @@ mod tests {
     use super::*;
     use crate::{db, unique_test_dir};
     use std::io::Read;
+
+    #[test]
+    fn zip_errors_keep_the_native_code() {
+        for code in [53, 59, 112, 1231] {
+            let e = zip_error(zip::result::ZipError::Io(io::Error::from_raw_os_error(
+                code,
+            )));
+            assert_eq!(e.raw_os_error(), Some(code));
+        }
+    }
+
+    #[test]
+    fn next_backup_prunes_only_abandoned_temps_for_this_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let dest = dir.join("sicherung.zip");
+        let db = dir.join("catalog.db");
+        std::fs::write(&db, b"db").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 3600);
+        let write = |name: &str, time| {
+            std::fs::write(dir.join(name), b"part").unwrap();
+            let file = File::options().write(true).open(dir.join(name)).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        let stale = ".sicherung.zip.2147483646-1798598001298072300-0.tmp";
+        write(stale, old);
+        // Another computer on the same share: its process ID means nothing here
+        // and an older version holds no lock.
+        let foreign = ".sicherung.zip.2147483646-1798598001298072300-1.tmp";
+        write(foreign, std::time::SystemTime::now());
+        // A stalled writer in this very process.
+        let (active, writer) =
+            crate::safe_file::create_private_temp(dir, ".sicherung.zip", ".tmp").unwrap();
+        writer.set_modified(old).unwrap();
+        let others = [
+            ".other.zip.2147483646-123-0.tmp",
+            ".sicherung.zip.0123-4-0.tmp",
+            ".sicherung.zip.2147483646-4-16.tmp",
+            ".sicherung.zip.2147483646-4-0.tmp.save",
+            ".sicherung.zip.2147483646-4-0-0.tmp",
+            ".sicherung.zip.2147483646-x-0.tmp",
+        ];
+        for name in others {
+            write(name, old);
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&db, dir.join(".sicherung.zip.2147483646-123-1.tmp")).unwrap();
+        write_zip_atomically(&db, "{}", &dest).unwrap();
+        assert!(!dir.join(stale).exists());
+        assert!(dir.join(foreign).exists());
+        assert!(active.exists());
+        for name in others {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"part", "{name}");
+        }
+        #[cfg(unix)]
+        assert!(dir.join(".sicherung.zip.2147483646-123-1.tmp").is_symlink());
+    }
 
     fn seeded(dir: &Path) -> (std::path::PathBuf, Connection) {
         let path = dir.join("catalog.db");

@@ -315,7 +315,11 @@ pub(super) async fn upload(app: Arc<App>, session: Session, req: Request) -> Res
     let worker = app.clone();
     let mut pending = match tokio::task::spawn_blocking(move || {
         let _held = held;
-        fileops::guard_target(&worker, &worker.config.upload.as_ref().unwrap().dir)?;
+        fileops::guard_target_within(
+            &worker,
+            &worker.config.upload.as_ref().unwrap().dir,
+            fileops::TRANSFER_PROBE,
+        )?;
         store
             .begin_limited(length, &name, mesh_limit)
             .map_err(|e| Box::new(fail(e)))

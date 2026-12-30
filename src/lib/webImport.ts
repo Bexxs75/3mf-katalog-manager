@@ -13,7 +13,7 @@ const REASON_KEYS: Record<string, UploadTextKey> = {
   archive_unreadable: 'webUploadArchiveUnreadable', archive_no_models: 'webUploadArchiveNoModels',
   archive_too_many_models: 'webUploadArchiveTooMany', archive_memory_limit: 'webUploadArchiveMemory',
   archive_timeout: 'webUploadArchiveTimeout', archive_format_unsupported: 'webUploadArchives', import_or_discard_first: 'webUploadConflict',
-  no_space: 'webUploadNoSpace', upload_io: 'webUploadFailed',
+  storage_offline: 'errStorageOffline', no_space: 'webUploadNoSpace', upload_io: 'webUploadFailed',
   invalid: 'webUploadReasonUnreadable', resource_limit: 'webUploadReasonTooLarge', database: 'webUploadReasonDatabase',
 };
 export const reasonKey = (kind: string | null | undefined): UploadTextKey | null => (kind && REASON_KEYS[kind]) || null;
@@ -34,6 +34,9 @@ export function uploadErrorKey(error: unknown): UploadTextKey {
   const e = (error ?? {}) as Failure;
   if (e.kind === 'archive_format_unsupported') return 'webUploadArchives';
   if (e.message === 'catalogRootNotMounted' || e.code === 'catalogRootNotMounted') return 'moveReasonRootNotMounted';
+  if (e.kind === 'storage_offline') return 'errStorageOffline';
+  if (e.message === 'storageTimeout') return 'errStorageTimeout';
+  if (e.message === 'storageBusy') return 'errStorageBusy';
   if (e.kind === 'folders') return 'webUploadFolders';
   if (e.kind === 'cancelled') return 'webUploadCancelled';
   if (e.status === 503 && !e.retryAfter) return 'webUploadRestart';

@@ -103,7 +103,13 @@ pub(super) async fn activate(
     let prepared = tokio::task::spawn_blocking(move || prepare(&worker, &catalog)).await;
     let (files, mut record) = match prepared {
         Ok(Ok(v)) => v,
-        Ok(Err(code)) => return failure(code),
+        Ok(Err(PrepareError(code, params))) => {
+            return if params.is_empty() {
+                failure(code)
+            } else {
+                error_coded(409, code, &params)
+            }
+        }
         Err(_) => return failure(ErrorCode::RestoreFailed),
     };
     let window = match window.enter_exclusive(wait).await {
@@ -149,10 +155,20 @@ pub(super) async fn activate(
     }
 }
 type Prepared = (Files, Record);
+
+#[derive(Debug)]
+pub(super) struct PrepareError(ErrorCode, Vec<String>);
+
+impl From<ErrorCode> for PrepareError {
+    fn from(code: ErrorCode) -> Self {
+        Self(code, vec![])
+    }
+}
+
 pub(super) fn prepare(
     app: &App,
     catalog: &restore_upload::CheckedCatalog,
-) -> Result<Prepared, ErrorCode> {
+) -> Result<Prepared, PrepareError> {
     if let Some(ops) = &app.fileops {
         ops.recover_for_restore()
             .map_err(|_| ErrorCode::RestoreJournalPending)?;
@@ -168,7 +184,7 @@ pub(super) fn prepare(
     .map_err(|_| ErrorCode::RestoreJournalPending)?
     {
         if !ops.journal.is_empty() {
-            return Err(ErrorCode::RestoreJournalPending);
+            return Err(ErrorCode::RestoreJournalPending.into());
         }
     }
     let entries = if let Some(rt) = &app.uploads {
@@ -188,7 +204,7 @@ pub(super) fn prepare(
         .iter()
         .any(|e| e.state != crate::upload_store::UploadState::Imported || e.archive)
     {
-        return Err(ErrorCode::RestoreUploadsPending);
+        return Err(ErrorCode::RestoreUploadsPending.into());
     }
     let files = Files::open(&app.config).map_err(|_| ErrorCode::RestoreFailed)?;
     let random = crate::upload_store::random_id().map_err(|_| ErrorCode::RestoreFailed)?;
@@ -205,7 +221,7 @@ pub(super) fn prepare(
         .map_err(|_| ErrorCode::RestoreFailed)?;
     match files.db.read(&format!(".bak-{}", record.id)) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-        _ => return Err(ErrorCode::RestoreFailed),
+        _ => return Err(ErrorCode::RestoreFailed.into()),
     }
     let new = format!(".restore-new-{}", record.id);
     let result = (|| {
@@ -226,7 +242,11 @@ pub(super) fn prepare(
             .map_err(|_| ErrorCode::RestoreFailed)?;
         catalog
             .prepare_to(&app.config, &local, &local_sources, &conn, &mut output)
-            .map_err(|_| ErrorCode::BackupInvalidDatabase)?;
+            .map_err(|e| match e.message.as_str() {
+                "catalogRootNotMounted" => PrepareError(ErrorCode::CatalogRootNotMounted, e.params),
+                "storageOffline" => ErrorCode::StorageOffline.into(),
+                _ => ErrorCode::BackupInvalidDatabase.into(),
+            })?;
         files.db.sync().map_err(|_| ErrorCode::RestoreFailed)?;
         let backup = format!("restore-{}.db", record.id);
         files
@@ -265,6 +285,7 @@ pub(super) fn prepare(
     }
     Ok((files, record))
 }
+
 pub(super) fn exchange(
     app: &App,
     files: &Files,

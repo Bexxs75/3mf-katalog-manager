@@ -1,5 +1,6 @@
 #[path = "fileops.rs"]
 mod fileops;
+pub(crate) use fileops::root_empty;
 #[path = "hash_backfill.rs"]
 mod hash_backfill;
 #[path = "printer_service.rs"]
@@ -790,7 +791,14 @@ async fn protect(State(app): State<Arc<App>>, mut req: Request, next: Next) -> R
             } else {
                 tokio::time::timeout(std::time::Duration::from_secs(if write { 30 } else { 15 }), limited(req, next, limit))
                     .await
-                    .unwrap_or_else(|_| error_coded(408, ErrorCode::WebRequestTimeout, &[]))
+                    .unwrap_or_else(|_| {
+                        let code = if crate::write::FILE_OPS_COMMANDS.contains(&command.as_str()) {
+                            ErrorCode::StorageTimeout
+                        } else {
+                            ErrorCode::WebRequestTimeout
+                        };
+                        error_coded(408, code, &[])
+                    })
             }
         }
     }};

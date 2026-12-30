@@ -120,7 +120,12 @@ fn write_catalog_backup(
         }
 
         katalog_core::catalog_export::write_zip_atomically(&backup_db_path, settings_json, dest)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                katalog_core::file_error::FileError::classify(&e)
+                    .code()
+                    .map(CmdError::coded)
+                    .unwrap_or_else(|| CmdError::from(e.to_string()))
+            })?;
         Ok(())
     })();
 

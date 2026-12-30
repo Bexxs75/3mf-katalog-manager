@@ -711,6 +711,11 @@ pub async fn invoke(
                 if issues {
                     return scan_issues(&conn, &roots, issue_limits);
                 }
+                // On a single disconnected root, avoid repeating a slow failed
+                // lookup during the walk. Keep partial multi-root reports intact.
+                if let [root] = roots.as_slice() {
+                    crate::web::root_empty(root).map_err(ReadError::coded)?;
+                }
                 // The database is only read for the copy; the disk scan runs without it.
                 let snapshot = disk_report::snapshot(&conn).map_err(|_| ReadError::from("Abgleich nicht verfügbar"))?;
                 drop(conn);

@@ -544,55 +544,141 @@ pub(super) async fn invoke(
         failure(503, "restart_required")
     })
 }
+#[cfg(test)]
+pub(super) static DISCONNECTED_ROOT: std::sync::OnceLock<std::path::PathBuf> =
+    std::sync::OnceLock::new();
+#[cfg(test)]
+pub(super) static SLOW_ROOTS: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+
+/// Leaves room within the 30-second request limit of file commands. Sleeping
+/// disks may need many seconds; a dead share usually reports its own error sooner.
+const COMMAND_PROBE: Duration = Duration::from_secs(25);
+/// Uploads and import jobs have no short request limit.
+pub(super) const TRANSFER_PROBE: Duration = Duration::from_secs(60);
+
+/// Keep the first filesystem error. Retrying at every ancestor on a disconnected
+/// share can use the entire request deadline before the operation even starts.
+pub(crate) fn root_empty(root: &std::path::Path) -> Result<bool, ErrorCode> {
+    use katalog_core::file_error::FileError;
+    match inspect_root(root) {
+        Ok(empty) => Ok(empty),
+        Err(e) if FileError::classify(&e) == FileError::Offline => Err(ErrorCode::StorageOffline),
+        // Missing subfolders and non-UTF8 names keep their existing handling.
+        Err(_) => Ok(false),
+    }
+}
+
+fn inspect_root(root: &std::path::Path) -> std::io::Result<bool> {
+    #[cfg(test)]
+    if DISCONNECTED_ROOT.get().is_some_and(|path| path == root) {
+        return Err(std::io::Error::from_raw_os_error(libc::EHOSTDOWN));
+    }
+    #[cfg(test)]
+    if SLOW_ROOTS.lock().unwrap().iter().any(|path| path == root) {
+        std::thread::sleep(Duration::from_secs(14));
+    }
+    let dir = katalog_core::upload_fs::Directory::open(root)?;
+    for name in dir.iter_names()? {
+        if name? != fsops::TRASH {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn bounded_probe(
+    deadline: Instant,
+    read: impl FnOnce() -> Result<bool, ErrorCode> + Send + 'static,
+) -> Result<bool, ErrorCode> {
+    // Only the read can outlive the deadline. No write permission or DB handle
+    // crosses into this thread. Bound stuck probes as well as the wait.
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
+    let permit = SLOTS.try_acquire().map_err(|_| ErrorCode::StorageBusy)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("catalog-root".into())
+        .spawn(move || {
+            let _permit = permit;
+            let _ = tx.send(read());
+        })
+        .map_err(|_| ErrorCode::StorageBusy)?;
+    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .map_err(|_| ErrorCode::StorageTimeout)?
+}
+
+pub(super) fn catalog_roots(
+    config: &Config,
+    conn: &rusqlite::Connection,
+) -> Result<Vec<std::path::PathBuf>, katalog_core::import::ImportError> {
+    let folders = katalog_core::db::list_folders(conn)?;
+    let mut roots = config.file_roots.clone();
+    roots.extend(
+        folders
+            .into_iter()
+            .filter(|f| f.parent_id.is_none())
+            .map(|f| std::path::PathBuf::from(f.path))
+            .filter(|root| config.file_roots.iter().any(|r| root.starts_with(r))),
+    );
+    roots.sort();
+    roots.dedup();
+    Ok(roots)
+}
+
+pub(super) fn unmounted(root: &std::path::Path) -> katalog_core::import::ImportError {
+    katalog_core::import::ImportError::coded_with(
+        ErrorCode::CatalogRootNotMounted,
+        [root.file_name().unwrap_or_default().to_string_lossy()],
+    )
+}
+
 /// An empty mount point can still accept writes. Only inspect ancestors
 /// of this destination inside the configured boundary. The server creates
 /// its own trash folder at startup, so it is not evidence of a mounted share.
 pub(super) fn check_destination(
     config: &Config,
     target: &std::path::Path,
+    wait: Duration,
 ) -> Result<(), katalog_core::import::ImportError> {
-    use katalog_core::{db, import::ImportError, upload_fs::Directory};
+    use katalog_core::{db, import::ImportError};
     use std::path::Path;
     let conn = db::open_read_only(&config.db_path)?;
-    let folders = db::list_folders(&conn)?;
-    let roots = config.file_roots.iter().cloned().chain(
-        folders
-            .into_iter()
-            .filter(|f| f.parent_id.is_none())
-            .map(|f| std::path::PathBuf::from(f.path)),
-    );
-    for root in roots {
-        if !target.starts_with(&root) || !config.file_roots.iter().any(|r| root.starts_with(r)) {
+    let deadline = Instant::now() + wait;
+    for root in catalog_roots(config, &conn)? {
+        if !target.starts_with(&root) {
             continue;
         }
-        let Ok(dir) = Directory::open(&root) else {
-            continue;
-        };
-        let empty = dir
-            .iter_names()
-            .is_ok_and(|mut names| names.all(|n| n.is_ok_and(|s| s == fsops::TRASH)));
+        let path = root.clone();
+        let empty =
+            bounded_probe(deadline, move || root_empty(&path)).map_err(ImportError::coded)?;
         if empty
             && db::list_issue_rows(&conn)?
                 .iter()
                 .any(|row| Path::new(&row.path).starts_with(&root))
         {
-            let mut error = ImportError::coded(ErrorCode::CatalogRootNotMounted);
-            error.params.push(
-                root.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned(),
-            );
-            return Err(error);
+            return Err(unmounted(&root));
         }
     }
     Ok(())
 }
 
-pub(super) fn guard_target(app: &App, path: &std::path::Path) -> Result<(), Box<Response>> {
-    check_destination(&app.config, path).map_err(|e| {
+fn guard_target(app: &App, path: &std::path::Path) -> Result<(), Box<Response>> {
+    guard_target_within(app, path, COMMAND_PROBE)
+}
+
+pub(super) fn guard_target_within(
+    app: &App,
+    path: &std::path::Path,
+    wait: Duration,
+) -> Result<(), Box<Response>> {
+    check_destination(&app.config, path, wait).map_err(|e| {
         if e.message == ErrorCode::CatalogRootNotMounted.as_str() {
             boxed_coded(409, ErrorCode::CatalogRootNotMounted, &e.params)
+        } else if e.message == ErrorCode::StorageOffline.as_str() {
+            core_error(fsops::Error::StorageOffline)
+        } else if e.message == ErrorCode::StorageTimeout.as_str() {
+            boxed_coded(408, ErrorCode::StorageTimeout, &[])
+        } else if e.message == ErrorCode::StorageBusy.as_str() {
+            boxed_coded(503, ErrorCode::StorageBusy, &[])
         } else {
             err(500, "internal")
         }
@@ -1295,4 +1381,19 @@ fn note_journal(rt: &Runtime, state: &RuntimeState) {
         *rt.op_ids.lock().unwrap() = state.ops.journal.pending_manual_op_ids();
         rt.blocked.store(true, Ordering::Release)
     }
+}
+
+#[test]
+fn a_slow_root_is_not_offline_and_the_probe_cannot_start_a_write() {
+    let (release, wait) = std::sync::mpsc::channel();
+    let result = bounded_probe(Instant::now() + Duration::from_millis(20), move || {
+        wait.recv().unwrap();
+        Ok(false)
+    });
+    assert_eq!(result, Err(ErrorCode::StorageTimeout));
+    release.send(()).unwrap();
+    assert_eq!(
+        bounded_probe(Instant::now() + Duration::from_secs(2), || Ok(false)),
+        Ok(false)
+    );
 }

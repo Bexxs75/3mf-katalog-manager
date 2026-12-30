@@ -39,6 +39,12 @@ export function fileOpsWait(seconds: number): string {
 }
 export function fileOpsError(reason: unknown): {message:string; expected:true; kind?:string; retryAfter?:number; plain?:true} {
   const raw = reason && typeof reason === 'object' ? reason as {kind?:string; message?:unknown; opIds?:unknown; fileOpsMessage?:string; retryAfter?:unknown; plain?:boolean} : {};
+  if (raw.message === 'storageTimeout' || raw.message === 'storageBusy') {
+    // Batch actions can append pending IDs, so translate before joining the lines.
+    const language = typeof document === 'undefined' ? 'de' : document.documentElement.lang;
+    const t = { de, en, es, fr }[language as keyof typeof messages] ?? de;
+    return { message: raw.message === 'storageTimeout' ? t.errStorageTimeout : t.errStorageBusy, expected: true, plain: true };
+  }
   // The write barrier answers with a bare message and no kind while a backup is restored.
   const value = raw.kind === undefined && raw.message === 'maintenance' ? {...raw, kind: 'maintenance'} : raw;
   const wait = retryAfterSeconds(value.retryAfter);

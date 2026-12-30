@@ -11,6 +11,18 @@ pub enum FileError {
     Other,
 }
 
+#[cfg(any(windows, test))]
+fn windows_error(code: i32) -> Option<FileError> {
+    match code {
+        // Device not ready, bad network path/name, lost connection, network,
+        // host, protocol or port unreachable, and disconnected mapped drives.
+        15 | 21 | 51 | 53 | 55 | 58 | 59 | 64 | 67 | 121 | 1117 | 1167 | 1201 | 1203 | 1222
+        | 1225 | 1231 | 1232 | 1233 | 1234 | 1236 | 1460 | 2250 => Some(FileError::Offline),
+        39 | 112 | 1816 => Some(FileError::Full),
+        _ => None,
+    }
+}
+
 impl FileError {
     pub fn classify(e: &Error) -> Self {
         #[cfg(unix)]
@@ -22,12 +34,8 @@ impl FileError {
             _ => {}
         }
         #[cfg(windows)]
-        match e.raw_os_error() {
-            Some(
-                15 | 21 | 53 | 55 | 59 | 64 | 67 | 121 | 1117 | 1167 | 1231 | 1232 | 1460 | 2250,
-            ) => return Self::Offline,
-            Some(39 | 112 | 1816) => return Self::Full,
-            _ => {}
+        if let Some(cause) = e.raw_os_error().and_then(windows_error) {
+            return cause;
         }
         match e.kind() {
             K::StorageFull | K::QuotaExceeded => Self::Full,
@@ -90,5 +98,18 @@ fn filesystem_failures_keep_their_cause() {
                 code.as_str()
             );
         }
+    }
+}
+
+#[test]
+fn windows_share_errors_are_distinct_from_missing_access_and_space() {
+    for code in [
+        51, 53, 55, 58, 59, 64, 67, 1201, 1203, 1222, 1225, 1231, 1232, 1233, 1234, 1236, 2250,
+    ] {
+        assert_eq!(windows_error(code), Some(FileError::Offline));
+    }
+    assert_eq!(windows_error(112), Some(FileError::Full));
+    for code in [2, 3, 5, 32, 1326] {
+        assert_eq!(windows_error(code), None);
     }
 }
