@@ -792,12 +792,7 @@ async fn protect(State(app): State<Arc<App>>, mut req: Request, next: Next) -> R
                 tokio::time::timeout(std::time::Duration::from_secs(if write { 30 } else { 15 }), limited(req, next, limit))
                     .await
                     .unwrap_or_else(|_| {
-                        let code = if crate::write::FILE_OPS_COMMANDS.contains(&command.as_str()) {
-                            ErrorCode::StorageTimeout
-                        } else {
-                            ErrorCode::WebRequestTimeout
-                        };
-                        error_coded(408, code, &[])
+                        error_coded(408, deadline_code(&command), &[])
                     })
             }
         }
@@ -940,6 +935,14 @@ fn retry_response(seconds: u64) -> Response {
     r.headers_mut()
         .insert(header::RETRY_AFTER, seconds.to_string().parse().unwrap());
     r
+}
+// A request past its deadline names the drive for everything that waits on the file storage.
+fn deadline_code(command: &str) -> ErrorCode {
+    if command == "disk_sync_report" || crate::write::FILE_OPS_COMMANDS.contains(&command) {
+        ErrorCode::StorageTimeout
+    } else {
+        ErrorCode::WebRequestTimeout
+    }
 }
 async fn read_body(body: Body) -> Result<axum::body::Bytes, Box<Response>> {
     read_body_limit(body, 65536).await
@@ -2451,5 +2454,15 @@ mod coded_error_tests {
             error_coded(422, ErrorCode::FolderNotFound, &["a".into()]).status(),
             StatusCode::UNPROCESSABLE_ENTITY
         );
+    }
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    #[test]
+    fn a_disk_comparison_past_its_deadline_names_the_drive() {
+        use super::{deadline_code, ErrorCode};
+        assert_eq!(deadline_code("disk_sync_report").as_str(), ErrorCode::StorageTimeout.as_str());
+        assert_eq!(deadline_code("list_printers").as_str(), ErrorCode::WebRequestTimeout.as_str());
     }
 }
