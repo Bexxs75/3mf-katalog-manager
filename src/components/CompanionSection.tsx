@@ -407,12 +407,12 @@ export function CompanionSection({ fileId, variant }: Props) {
       {rowItems.length > 0 && (
         <ul>
           {rowItems.map((item) => (
-            <li key={item.id} className="flex items-center gap-2 py-1.5 border-b border-[var(--line)]">
+            <li key={item.id} className="flex flex-wrap items-center gap-2 py-1.5 border-b border-[var(--line)]">
               <CompanionRowIcon item={item} src={images[item.id]}
                 onVisible={() => loadImage(item.id)}
                 onOpen={(button) => { opener.current = button; setPreview({ id: item.id, name: item.name }); }}
               />
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-[9rem]">
                 <div className="text-small font-medium break-words" style={{ overflowWrap: 'anywhere' }}>{displayName(item.name)}</div>
                 <div className="text-compact-meta text-[var(--ink-3)] tabular-nums">
                   {item.missing
