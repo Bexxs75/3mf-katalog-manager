@@ -19,7 +19,7 @@ export function useModelWindow({ ids, containerRef, minWidth, gap, fallbackHeigh
   const [measured, setMeasured] = useState(false);
   const registry = useContext(ModelLayoutContext);
   const token = useRef({});
-  const basisRef = useRef('');
+  const shapeRef = useRef('');
   useLayoutEffect(() => {
     if (!containerRef) discoveredContainer.current = rootRef.current?.closest<HTMLDivElement>('[data-catalog-scroller]') ?? null;
   });
@@ -33,11 +33,7 @@ export function useModelWindow({ ids, containerRef, minWidth, gap, fallbackHeigh
     const container = scroller.current;
     const cards = Array.from(root.querySelectorAll<HTMLElement>('[data-model-id]'));
     const card = cards[0];
-    // A new column count needs a second measurement: the first one still sees the old layout (#263).
-    const basis = `${minWidth}|${gap}|${fallbackHeight}|${geometry.columns}`;
-    // Density changes may shrink the row height again; scrolling must not.
-    let reshape = basisRef.current !== basis;
-    basisRef.current = basis;
+    const basis = `${minWidth}|${gap}|${fallbackHeight}`;
     const measure = () => {
       const rect = root.getBoundingClientRect();
       const width = rect.width;
@@ -46,9 +42,19 @@ export function useModelWindow({ ids, containerRef, minWidth, gap, fallbackHeigh
       const columns = minWidth ? Math.max(1, Math.floor((width + gap) / (minWidth + gap))) : 1;
       setMeasured(true);
       const offsetTop = container ? rect.top - container.getBoundingClientRect().top - container.clientTop + container.scrollTop : 0;
-      const measuredHeight = Math.max(0, ...cards.map(item => item.getBoundingClientRect().height));
-      const shrinkable = reshape;
-      reshape = false;
+      let measuredHeight = 0;
+      let cardWidth = 0;
+      for (const item of cards) {
+        const size = item.getBoundingClientRect();
+        measuredHeight = Math.max(measuredHeight, size.height);
+        if (!cardWidth) cardWidth = Math.round(size.width);
+      }
+      // The height belongs to the card shape it was measured on (density and card width: tiles stretch below
+      // three columns). Another shape may shrink it again; scrolling must not. Only a measurement that saw
+      // cards counts: after widening far down the list the window is empty at first (#263).
+      const shape = `${basis}|${cardWidth}`;
+      const shrinkable = measuredHeight > 0 && shapeRef.current !== shape;
+      if (measuredHeight > 0) shapeRef.current = shape;
       setGeometry(previous => {
         const next = measuredHeight > 0 ? measuredHeight + gap : previous.rowHeight;
         // Rows differ in height; the tallest seen keeps the window from flipping between sizes.
