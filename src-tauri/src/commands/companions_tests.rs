@@ -924,7 +924,7 @@ fn open_info_and_image_data_work_only_for_allowed_content() {
         open_info_with_conn(&f.conn, doc.id, &[]).unwrap().kind,
         "pdf"
     );
-    let data = image_data_with_conn(&f.conn, pic.id, &[]).unwrap();
+    let data = image_data_with_conn(&f.conn, pic.id, &[]).unwrap().unwrap();
     assert!(data.starts_with("data:image/png;base64,"));
     assert!(
         image_data_with_conn(&f.conn, doc.id, &[]).is_err(),
@@ -933,7 +933,30 @@ fn open_info_and_image_data_work_only_for_allowed_content() {
 }
 
 #[test]
-fn an_other_file_is_stored_and_listed_but_never_opened_or_previewed() {
+fn cad_preview_reads_the_embedded_png_even_in_a_large_companion() {
+    use base64::Engine;
+    use std::io::{Cursor, Write};
+
+    let f = Fixture::new();
+    let (id, _) = f.model("Foo.3mf");
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("model", options).unwrap();
+    zip.write_all(&vec![0; MAX_PREVIEW_BYTES as usize]).unwrap();
+    zip.start_file("cache/thumbnail.png", options).unwrap();
+    zip.write_all(&base64::engine::general_purpose::STANDARD.decode(png).unwrap()).unwrap();
+    let cad = f.add(id, "Foo.SC", &zip.finish().unwrap().into_inner());
+    assert_eq!(
+        image_data_with_conn(&f.conn, cad.id, &[]).unwrap(),
+        Some(format!("data:image/png;base64,{png}"))
+    );
+    assert!(image_data_with_conn(&f.conn, cad.id, &[Path::new(&cad.path).parent().unwrap().to_path_buf()]).is_err());
+}
+
+#[test]
+fn a_broken_cad_container_is_stored_but_never_opened_or_previewed() {
     let f = Fixture::new();
     let (id, _) = f.model("Foo.3mf");
     let cad = f.add(id, "Foo.FCStd", ZIP);
@@ -952,7 +975,7 @@ fn an_other_file_is_stored_and_listed_but_never_opened_or_previewed() {
         "the default program is never started on it"
     );
     assert!(
-        image_data_with_conn(&f.conn, cad.id, &[]).is_err(),
+        image_data_with_conn(&f.conn, cad.id, &[]).unwrap().is_none(),
         "no data address for it"
     );
     // Counter-check: the other kinds are still handed over.

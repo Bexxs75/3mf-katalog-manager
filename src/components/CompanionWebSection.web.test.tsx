@@ -52,13 +52,26 @@ describe('CompanionWebSection', () => {
   });
 
   it('lists a file of another format as a plain download row, without a preview', async () => {
-    const cad = { ...base, id: '7', name: 'Modell.fcstd', kind: 'other', sizeBytes: 4096 };
+    const cad = { ...base, id: '7', name: 'Modell.f3d', kind: 'other', sizeBytes: 4096 };
     api.list.mockResolvedValue([cad]);
     show();
-    expect(await screen.findByText('Modell.fcstd')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Modell\.fcstd herunterladen/ })).toBeTruthy();
+    expect(await screen.findByText('Modell.f3d')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Modell\.f3d herunterladen/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /öffnen|zeigen/i })).toBeNull();
     expect(api.image).not.toHaveBeenCalled();
+  });
+
+  it('keeps CAD downloads and only offers enlargement for available previews', async () => {
+    const cad = { ...base, kind: 'other', sizeBytes: 4096, previewable: true };
+    api.list.mockResolvedValue([{ ...cad, id: '7', name: 'part.sc' }, { ...cad, id: '8', name: 'bad.fcstd' }]);
+    api.image.mockResolvedValueOnce('data:image/png;base64,AAAA').mockResolvedValueOnce(null);
+    show();
+    const button = await screen.findByRole('button', { name: /part\.sc groß anzeigen/ });
+    expect(screen.getByRole('button', { name: /part\.sc herunterladen/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /bad\.fcstd groß anzeigen/ })).toBeNull();
+    fireEvent.error(button.querySelector('img')!);
+    expect(screen.queryByRole('button', { name: /part\.sc groß anzeigen/ })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows the empty state and a load error', async () => {

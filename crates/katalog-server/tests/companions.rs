@@ -342,7 +342,54 @@ async fn the_listing_has_no_paths_and_hides_trashed_rows() {
 }
 
 #[tokio::test]
-async fn the_preview_is_a_data_uri_for_images_only() {
+async fn cad_companion_previews_use_only_the_matching_entry() {
+    use base64::Engine;
+    use std::io::{Cursor, Write};
+
+    fn container(entry: &str, data: &[u8]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(entry, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    let f = Fx::new(false).await;
+    // A one-pixel PNG.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let bytes = base64::engine::general_purpose::STANDARD.decode(png).unwrap();
+    let freecad = "thumbnails/Thumbnail.png";
+    let solidcraft = "cache/thumbnail.png";
+    let mut wide = bytes.clone();
+    wide[16..20].copy_from_slice(&u32::MAX.to_be_bytes());
+    let mut oversized = bytes.clone();
+    oversized.splice(33..33, std::iter::repeat_n(0, 1024 * 1024));
+    let picture = json!(format!("data:image/png;base64,{png}"));
+    for (name, body, expected) in [
+        ("part.fcstd", container(freecad, &bytes), picture.clone()),
+        ("part.sc", container(solidcraft, &bytes), picture),
+        ("wrong.sc", container(freecad, &bytes), Value::Null),
+        ("wrong.fcstd", container("thumbnails/thumbnail.png", &bytes), Value::Null),
+        ("bad.sc", container(solidcraft, b"not a PNG"), Value::Null),
+        ("wide.sc", container(solidcraft, &wide), Value::Null),
+        ("large.sc", container(solidcraft, &oversized), Value::Null),
+        ("broken.sc", b"PK\x03\x04broken".to_vec(), Value::Null),
+    ] {
+        let id = add_companion_file(&f, name, &body, "other");
+        let (status, uri) = f
+            .invoke("companion_image_data", json!({"companionId": id.to_string()}))
+            .await;
+        assert_eq!(status, 200, "{name}");
+        assert_eq!(uri, expected, "{name}");
+    }
+    let id = add_companion_file(&f, "part.f3d", &container(freecad, &bytes), "other");
+    let (status, _) = f
+        .invoke("companion_image_data", json!({"companionId": id.to_string()}))
+        .await;
+    assert_eq!(status, 404);
+}
+
+#[tokio::test]
+async fn the_preview_is_a_data_uri_for_images_but_refuses_pdf() {
     let f = Fx::new(false).await;
     let (status, uri) = f
         .invoke(
@@ -662,7 +709,7 @@ fn the_accept_list_of_the_web_form_matches_the_rust_list() {
         .collect();
     offered.sort_unstable();
     // Every extension anyone would try; the list may grow, a candidate missing here is not a drift.
-    let candidates = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff", "heic", "pdf", "txt", "md", "rtf", "doc", "docx", "docm", "odt", "csv", "fcstd", "f3d", "f3z", "scad", "dxf", "json", "html", "htm", "step", "stp", "stl", "3mf", "obj", "zip", "exe", "js"];
+    let candidates = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff", "heic", "pdf", "txt", "md", "rtf", "doc", "docx", "docm", "odt", "csv", "fcstd", "sc", "f3d", "f3z", "scad", "dxf", "json", "html", "htm", "step", "stp", "stl", "3mf", "obj", "zip", "exe", "js"];
     let mut accepted: Vec<&str> = candidates.into_iter().filter(|e| katalog_core::companions::kind_for_extension(e).is_some()).collect();
     accepted.sort_unstable();
     assert_eq!(offered, accepted);

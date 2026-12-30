@@ -9,7 +9,7 @@ import { COMPANION_ACCEPT, companionDownloadUrl, companionSizeProblem, maxCompan
 import { fileOpsError } from '../lib/fileOpsErrors';
 import type { WebCompanion } from '../types';
 import { Icon } from './Icon';
-import { ImageLightbox, buttonClass, kindIcon, useVisibleOnce } from './CompanionSection';
+import { CompanionRowIcon, ImageLightbox, buttonClass, useVisibleOnce } from './CompanionSection';
 
 interface Props {
   fileId: string;
@@ -282,7 +282,10 @@ export function CompanionWebSection({ fileId, variant }: Props) {
         <ul>
           {rowItems.map((item) => (
             <li key={item.id} className="flex items-center gap-2 py-1.5 border-b border-[var(--line)]">
-              <span aria-hidden="true" className="flex-none w-5 text-center">{kindIcon(item)}</span>
+              <CompanionRowIcon item={item} src={images[item.id]}
+                onVisible={() => loadImage(item)}
+                onOpen={(button) => { opener.current = button; setPreview({ id: item.id, name: item.name }); }}
+              />
               <div className="flex-1 min-w-0">
                 <div className="text-small font-medium break-words" style={{ overflowWrap: 'anywhere' }}>{displayName(item.name)}</div>
                 <div className="text-compact-meta text-[var(--ink-3)] tabular-nums">

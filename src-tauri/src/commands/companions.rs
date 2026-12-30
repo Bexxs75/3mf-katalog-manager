@@ -14,6 +14,7 @@ use super::*;
 use crate::db::models::CompanionRecord;
 
 use katalog_core::companion_actions::{self as actions, CompanionFs};
+#[cfg(test)]
 pub(super) use katalog_core::companion_read::MAX_PREVIEW_BYTES;
 use katalog_core::companion_read::{self, RowError};
 #[cfg(test)]
@@ -575,19 +576,16 @@ pub async fn reveal_companion(app: tauri::AppHandle, companion_id: String) -> Cm
     .await
 }
 
-/// The picture as a data URI for the preview. Only images, with a size cap; anything
-/// else (or a file whose content is not the claimed picture) is refused.
+/// A picture or an optional embedded CAD thumbnail, using the same checked file.
 pub(super) fn image_data_with_conn(
     conn: &Connection,
     id: i64,
     sensitive_dirs: &[PathBuf],
-) -> CmdResult<String> {
+) -> CmdResult<Option<String>> {
     let row = load_row(conn, id)?;
-    if CompanionKind::parse(&row.kind) != Some(CompanionKind::Image) {
-        return Err(CmdError::expected("Diese Begleitdatei ist kein Bild."));
-    }
-    let (_, mut file, head) = open_checked(conn, &row, sensitive_dirs, MAX_PREVIEW_BYTES)?;
-    companion_read::image_data_uri(&mut file, head, &row.name).map_err(|e| match e {
+    let (kind, mut file, head) = open_checked(conn, &row, sensitive_dirs, MAX_OPEN_BYTES)?;
+    companion_read::preview_data_uri(&mut file, head, kind, &row.name).map_err(|e| match e {
+        RowError::Invalid => CmdError::expected("Diese Begleitdatei ist kein Bild."),
         RowError::TooLarge => CmdError::expected("Das Bild ist für die Vorschau zu groß."),
         other => row_error(other),
     })
@@ -597,7 +595,7 @@ pub(super) fn image_data_with_conn(
 pub async fn companion_image_data(
     app: tauri::AppHandle,
     companion_id: String,
-) -> CmdResult<String> {
+) -> CmdResult<Option<String>> {
     blocking(app, move |app| {
         use tauri::Manager;
         let state = app.state::<AppState>();

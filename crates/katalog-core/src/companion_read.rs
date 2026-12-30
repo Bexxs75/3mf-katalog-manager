@@ -318,7 +318,7 @@ pub struct WebCompanion {
     pub added_at: String,
     /// The file is gone from disk or fails the safety checks; it is listed but not served.
     pub missing: bool,
-    /// An image small enough for `companion_image_data`.
+    /// Whether to request a picture. CAD files may lack an embedded preview.
     pub previewable: bool,
     /// Set for a file that was removed on its own and still waits in the trash.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -370,8 +370,8 @@ pub fn list_for_web_with(
             file_id: row.file_id.to_string(),
             kind: kind.as_str().to_owned(),
             previewable: present
-                && kind == CompanionKind::Image
-                && size.is_some_and(|s| s as u64 <= MAX_PREVIEW_BYTES),
+                && ((kind == CompanionKind::Image && size.is_some_and(|s| s as u64 <= MAX_PREVIEW_BYTES))
+                    || cad_entry(&row.name).is_some()),
             missing: !present,
             size_bytes: row.size_bytes,
             added_at: row.added_at,
@@ -409,6 +409,57 @@ pub fn list_for_web_with(
         });
     }
     Ok(out)
+}
+
+fn cad_entry(name: &str) -> Option<&'static str> {
+    match lowercase_extension(name).as_deref()? {
+        "fcstd" => Some("thumbnails/Thumbnail.png"),
+        "sc" => Some("cache/thumbnail.png"),
+        _ => None,
+    }
+}
+
+/// Read from the checked handle only. The webview decodes the PNG and falls back
+/// to the attachment icon if the pixel data is corrupt.
+fn cad_png(file: &mut File, entry: &str) -> Option<Vec<u8>> {
+    const LIMIT: u64 = 1024 * 1024;
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+    let metadata = archive.metadata();
+    let info = metadata.entry(archive.index_for_name(entry)?).ok()?;
+    if info.compressed_size() > LIMIT || info.size() > LIMIT {
+        return None;
+    }
+    let png = crate::threemf::plate_overview::read_png(&mut archive, entry, LIMIT)?;
+    // Signature, IHDR, at least one data chunk and IEND.
+    if png.len() < 57
+        || png.get(8..16)? != b"\0\0\0\rIHDR"
+        || !png.ends_with(b"\0\0\0\0IEND\xae\x42\x60\x82")
+    {
+        return None;
+    }
+    let width = u32::from_be_bytes(png.get(16..20)?.try_into().ok()?);
+    let height = u32::from_be_bytes(png.get(20..24)?.try_into().ok()?);
+    ((1..=1024).contains(&width) && (1..=1024).contains(&height)).then_some(png)
+}
+
+/// A missing embedded picture is a normal result. Never send the container itself.
+pub fn preview_data_uri(
+    file: &mut File,
+    head: Vec<u8>,
+    kind: CompanionKind,
+    name: &str,
+) -> Result<Option<String>, RowError> {
+    use base64::Engine;
+    match kind {
+        CompanionKind::Image => image_data_uri(file, head, name).map(Some),
+        CompanionKind::Other => {
+            let entry = cad_entry(name).ok_or(RowError::Invalid)?;
+            Ok(cad_png(file, entry).map(|png| {
+                format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
+            }))
+        }
+        _ => Err(RowError::Invalid),
+    }
 }
 
 /// The picture as a data URI for the preview: images only, capped at [`MAX_PREVIEW_BYTES`].

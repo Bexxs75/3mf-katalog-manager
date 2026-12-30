@@ -183,6 +183,7 @@ fn cad_sources_and_documents_in_an_archive_join_the_model_when_their_content_fit
         &[
             ("Model.stl", stl(1)),
             ("source/Model.FCStd", zip_bytes.clone()),
+            ("source/Model.SC", zip_bytes.clone()),
             ("docs/spec.docx", zip_bytes),
             ("part.scad", b"cube(10);\n".to_vec()),
             // Right extension, wrong content: stays where it was extracted and counts as ignored.
@@ -193,11 +194,11 @@ fn cad_sources_and_documents_in_an_archive_join_the_model_when_their_content_fit
     );
     assert_eq!(
         (outcome.companions_assigned, outcome.companions_ignored),
-        (3, 2)
+        (4, 2)
     );
     assert_eq!(
         companions_of(&conn, "Model.stl"),
-        vec!["Model.fcstd", "part.scad", "spec.docx"]
+        vec!["Model.fcstd", "Model.sc", "part.scad", "spec.docx"]
     );
     let kinds: Vec<String> = {
         let conn = conn.borrow();

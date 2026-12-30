@@ -739,7 +739,7 @@ export interface StartedImport { jobId: string | null }
 
 export type SortDirection = 'asc' | 'desc';
 
-/** `other` is a CAD source or document: stored and handed back, never opened or previewed. */
+/** `other` is a CAD source or document: stored and handed back, never launched. */
 export type CompanionKind = 'image' | 'pdf' | 'text' | 'other';
 
 /** An extra file of a model (picture, PDF, text, other format). Trashed ones have `deletedAt` set. */
@@ -766,7 +766,7 @@ export interface WebCompanion {
   addedAt: string;
   /** Gone from disk or failing the server's safety checks: listed, not served. */
   missing: boolean;
-  /** An image small enough for `companionImageData`. */
+  /** Whether to request an image or optional embedded CAD preview. */
   previewable: boolean;
   /** Set for a file that was removed on its own and waits in the trash (web build only). */
   deletedAt?: string;

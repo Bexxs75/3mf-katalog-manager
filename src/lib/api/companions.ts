@@ -42,9 +42,9 @@ export function openCompanion(companionId: string) {
 export function revealCompanion(companionId: string) {
   return invoke<void>('reveal_companion', { companionId });
 }
-// The picture as a data URI (images only, size-capped).
+// A size-capped picture, or null when the CAD file has no usable preview.
 export function companionImageData(companionId: string) {
-  return invoke<string>('companion_image_data', { companionId });
+  return invoke<string | null>('companion_image_data', { companionId });
 }
 
 // Web build only (read only): the live companions of a model, without server paths.

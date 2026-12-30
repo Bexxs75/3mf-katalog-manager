@@ -84,6 +84,7 @@ const ISSUE_MAX_GROUPS: usize = 200;
 const ISSUE_MAX_DURATION: std::time::Duration = std::time::Duration::from_secs(20);
 
 pub struct GeometryGate {
+    pub(crate) companion_max_bytes: u64,
     pub(crate) limits: katalog_core::import::files::WebImportLimits,
     /// The application shares this admission barrier with every catalog route and job.
     pub barrier: crate::barrier::CatalogBarrier,
@@ -113,6 +114,7 @@ pub struct GeometryGate {
 impl Default for GeometryGate {
     fn default() -> Self {
         Self {
+            companion_max_bytes: katalog_core::companions::MAX_COMPANION_BYTES,
             limits: Default::default(),
             barrier: crate::barrier::CatalogBarrier::default(),
             workers: Arc::new(Semaphore::new(2)),
@@ -850,15 +852,12 @@ pub async fn invoke(
                     &conn,
                     file_id.unwrap().parse().unwrap(),
                     &roots,
-                    companion_read::MAX_PREVIEW_BYTES,
+                    gate.companion_max_bytes,
                 );
                 drop(conn);
                 let (row, kind, mut file, head) = opened.map_err(companion_error)?;
-                if kind != katalog_core::companions::CompanionKind::Image {
-                    return Err(companion_error(companion_read::RowError::Invalid));
-                }
                 encode(
-                    companion_read::image_data_uri(&mut file, head, &row.name)
+                    companion_read::preview_data_uri(&mut file, head, kind, &row.name)
                         .map_err(companion_error)?,
                 )
             }

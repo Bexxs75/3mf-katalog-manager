@@ -51,7 +51,7 @@ From v0.16.0, there is one download per system: Windows `.msi`, macOS `.dmg` (In
 - **Connect printers** — optional, read-only: Klipper/Moonraker printers report the filament used, you confirm and it is deducted. Printers that ask for a login work with an API key. The printer's history shows result and optional failure reason per print, and a statistics card summarizes prints, success rate, filament and failure reasons. OctoPrint and Bambu Lab are planned.
 - **Keep the catalog in step with your files** — sync with disk recognises renamed and moved files and folders; rename and delete folders in the app, move several models at once, and undo with Ctrl/Cmd+Z.
 - **Collect new downloads** — set up source folders such as Downloads, check them for new models and move the chosen files into the catalog.
-- **Companion files and print bed check** — attach pictures, PDFs and text files to a model; the detail view shows whether a model fits each of your printers, and the "Fits on" filter narrows the catalog.
+- **Companion files and print bed check** — attach pictures, PDFs, text files and CAD files to a model. FreeCAD (`.fcstd`) and SolidCraft (`.sc`) attachments show their embedded previews when available. The detail view shows whether a model fits each of your printers, and the "Fits on" filter narrows the catalog.
 - **Safe and local** — catalog backup as ZIP, archives extracted safely, Content Security Policy, no cloud.
 - **Docker (experimental)** — also available as a container with a browser desktop, in maintenance mode (bug and security fixes only): see [Docker in the wiki](https://wiki.3mfkatalog.de/en/docker/overview/).
 

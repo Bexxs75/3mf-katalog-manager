@@ -484,7 +484,9 @@ pub async fn try_build_app(mut config: AppConfig) -> Result<Router, String> {
 
 fn geometry_gate(config: &Config, step: crate::step_worker::StepWorker) -> GeometryGate {
     let upload_excluded = config.upload.iter().map(|u| u.dir.clone()).collect();
-    GeometryGate::with_step(step).with_report_excluded(upload_excluded)
+    let mut gate = GeometryGate::with_step(step).with_report_excluded(upload_excluded);
+    gate.companion_max_bytes = config.companion_max_bytes;
+    gate
 }
 
 fn build_app_with_writer(

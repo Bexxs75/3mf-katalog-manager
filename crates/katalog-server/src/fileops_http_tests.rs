@@ -2590,7 +2590,11 @@ async fn the_upload_route_takes_the_formats_that_are_stored_but_never_opened() {
         value(f.upload(&id, "part.scad", b"cube(10);".to_vec()).await).await["kind"],
         "other"
     );
-    assert_eq!(f.companion_count(), 2);
+    assert_eq!(
+        value(f.upload(&id, "part.SC", zip()).await).await["kind"],
+        "other"
+    );
+    assert_eq!(f.companion_count(), 3);
     // The download is an opaque attachment, whatever the name says.
     let cid = accepted["id"].as_str().unwrap();
     let d = router(f.app.clone())
@@ -2628,7 +2632,7 @@ async fn the_upload_route_takes_the_formats_that_are_stored_but_never_opened() {
         kind(f.upload(&id, "x.step", b"ISO-10303".to_vec()).await).await,
         (415, "companion_type".into())
     );
-    assert_eq!(f.companion_count(), 2);
+    assert_eq!(f.companion_count(), 3);
 }
 
 #[tokio::test]

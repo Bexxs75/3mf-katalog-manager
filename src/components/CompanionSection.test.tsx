@@ -224,6 +224,10 @@ describe('CompanionSection', () => {
     list = [companion({ id: 'cad', name: 'Modell.fcstd', kind: 'other', sizeBytes: 4096, path: '/c/Modell.fcstd' }), pdf];
     const { unmount } = renderSection();
     await screen.findByText('Modell.fcstd');
+    const preview = await screen.findByRole('button', { name: 'Bild Modell.fcstd groß anzeigen' });
+    fireEvent.click(preview);
+    expect(screen.getByRole('dialog')).toBeVisible();
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByText(/Nur abgelegt, wird nicht geöffnet/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Modell.fcstd öffnen' }), 'never offered to open').toBeNull();
     expect(screen.getByRole('button', { name: 'Anleitung.pdf öffnen' }), 'counter-check: a PDF still opens').toBeVisible();

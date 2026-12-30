@@ -53,6 +53,27 @@ export function useVisibleOnce<T extends HTMLElement>(onVisible: () => void) {
   return ref;
 }
 
+/** Keep the usual row actions even when a CAD file has an embedded picture. */
+export function CompanionRowIcon({ item, src, onVisible, onOpen }: {
+  item: Pick<Companion, 'kind' | 'name' | 'missing'>; src?: string;
+  onVisible: () => void; onOpen: (button: HTMLButtonElement) => void;
+}) {
+  const t = useT();
+  const [failed, setFailed] = useState(false);
+  const cad = !item.missing && item.kind === 'other' && /\.(fcstd|sc)$/i.test(item.name);
+  const ref = useVisibleOnce<HTMLSpanElement>(onVisible);
+  if (!cad || !src || failed) {
+    return <span ref={cad ? ref : undefined} aria-hidden="true" className="flex-none w-5 text-center">{kindIcon(item)}</span>;
+  }
+  return (
+    <button type="button" aria-label={t('companionViewImage').replace('{name}', displayName(item.name))}
+      onClick={(event) => onOpen(event.currentTarget)}
+      className="flex-none w-[84px] h-[64px] overflow-hidden rounded-[3px] border border-[var(--line-strong)] bg-[var(--plate)] cursor-pointer hover:border-[var(--accent)]">
+      <img src={src} alt="" className="w-full h-full object-contain" onError={() => setFailed(true)} />
+    </button>
+  );
+}
+
 export function ImageLightbox({ name, src, onClose, returnFocus }: {
   name: string; src: string | undefined; onClose: () => void; returnFocus: RefObject<HTMLElement | null>;
 }) {
@@ -387,9 +408,10 @@ export function CompanionSection({ fileId, variant }: Props) {
         <ul>
           {rowItems.map((item) => (
             <li key={item.id} className="flex items-center gap-2 py-1.5 border-b border-[var(--line)]">
-              <span aria-hidden="true" className="flex-none w-5 text-center">
-                {kindIcon(item)}
-              </span>
+              <CompanionRowIcon item={item} src={images[item.id]}
+                onVisible={() => loadImage(item.id)}
+                onOpen={(button) => { opener.current = button; setPreview({ id: item.id, name: item.name }); }}
+              />
               <div className="flex-1 min-w-0">
                 <div className="text-small font-medium break-words" style={{ overflowWrap: 'anywhere' }}>{displayName(item.name)}</div>
                 <div className="text-compact-meta text-[var(--ink-3)] tabular-nums">

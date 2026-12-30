@@ -51,8 +51,9 @@ pub fn read_plate_overview<R: Read + Seek>(
             // The small picture comes first, the full-size one only stands in when it is missing.
             let small = format!("Metadata/plate_{}_small.png", row.plate_index);
             let full = format!("Metadata/plate_{}.png", row.plate_index);
+            let limit = MAX_PREVIEW_BYTES.min(budget);
             if let Some(bytes) =
-                read_png(archive, &small, budget).or_else(|| read_png(archive, &full, budget))
+                read_png(archive, &small, limit).or_else(|| read_png(archive, &full, limit))
             {
                 budget -= bytes.len() as u64;
                 row.preview = Some(bytes);
@@ -136,12 +137,11 @@ fn count_instances(xml: &str) -> Vec<(u32, u32)> {
 }
 
 /// The entry's bytes when it starts with the PNG signature and fits both limits; nothing is decoded.
-fn read_png<R: Read + Seek>(
+pub(crate) fn read_png<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     path: &str,
-    budget: u64,
+    limit: u64,
 ) -> Option<Vec<u8>> {
-    let limit = MAX_PREVIEW_BYTES.min(budget);
     let file = archive.by_name(path).ok()?;
     if file.size() > limit {
         return None;
