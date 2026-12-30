@@ -208,12 +208,19 @@ fn macos_app_bundle(executable_path: &str) -> Option<&str> {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn macos_open_args(executable_path: &str, files: &[String]) -> Option<Vec<String>> {
     let bundle = macos_app_bundle(executable_path)?;
-    let mut args = vec![
-        "-n".to_string(),
-        "-a".to_string(),
-        bundle.to_string(),
-        "--args".to_string(),
-    ];
+    // #264: with "only one instance", OrcaSlicer's new process passes its command line on and
+    // garbles non-ASCII paths. Those go as an open event to the running app instead; all others
+    // keep the new instance, so a slicer that allows several does not change behaviour.
+    let mut args = if files.iter().all(|file| file.is_ascii()) {
+        vec![
+            "-n".to_string(),
+            "-a".to_string(),
+            bundle.to_string(),
+            "--args".to_string(),
+        ]
+    } else {
+        vec!["-a".to_string(), bundle.to_string()]
+    };
     args.extend(files.iter().cloned());
     Some(args)
 }
@@ -521,6 +528,24 @@ mod tests {
             ])
         );
         assert_eq!(macos_open_args("/usr/bin/slicer", &files), None);
+    }
+
+    #[test]
+    fn macos_open_args_hand_non_ascii_paths_over_as_open_event() {
+        // #264: OrcaSlicer's single-instance hand-over garbles such paths from the command line.
+        let files = vec!["/m/a.stl".to_string(), "/m/W\u{fc}rfel.stl".to_string()];
+        assert_eq!(
+            macos_open_args(
+                "/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer",
+                &files
+            ),
+            Some(vec![
+                "-a".into(),
+                "/Applications/OrcaSlicer.app".into(),
+                "/m/a.stl".into(),
+                "/m/W\u{fc}rfel.stl".into(),
+            ])
+        );
     }
 
     #[test]
