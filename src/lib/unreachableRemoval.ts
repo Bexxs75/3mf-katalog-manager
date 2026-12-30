@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { invoke } from './transport';
 import { isReadOnly } from './readOnly';
 import { noteRemovalBackup } from './removalBackup';
+import { REMOVAL_PASSWORD_FROM } from './api/diskSync';
+import { fileOpsMessage } from './fileOpsErrors';
 
 // A delete is refused when the folder of a model cannot be seen (share disconnected, drive not
 // mounted, folder deleted outside the app): nothing is known about the file then. Every delete
@@ -10,7 +12,14 @@ import { noteRemovalBackup } from './removalBackup';
 const REFUSALS = new Set(['storageOffline', 'catalogRootNotMounted', 'storage_offline']);
 export const isUnreachableRefusal = (code: unknown): code is string => typeof code === 'string' && REFUSALS.has(code);
 
-export interface UnreachableQuestion { folder: string | null; answer: (remove: boolean) => void }
+export interface UnreachableQuestion {
+  folder: string | null; count: number;
+  /** Web: the server removes this many entries only with the password. */
+  needsPassword: boolean;
+  /** Why the question is asked again (the password was refused). */
+  error: string | null;
+  answer: (remove: boolean, password?: string) => void;
+}
 let question: UnreachableQuestion | null = null;
 let dialogs = 0;
 const listeners = new Set<() => void>();
@@ -35,15 +44,27 @@ export function useUnreachableQuestion(): UnreachableQuestion | null {
 export async function offerUnreachableRemoval(fileIds: string[], folder: string | null = null): Promise<string[]> {
   const ids = [...new Set(fileIds)];
   if (!ids.length || dialogs === 0 || question) return [];
-  const confirmed = await new Promise<boolean>(resolve => set({ folder, answer: (remove) => { set(null); resolve(remove); } }));
-  if (!confirmed) return [];
-  if (isReadOnly()) {
-    noteRemovalBackup(await invoke('remove_files_from_catalog', { fileIds: ids }));
-    return ids;
+  const web = isReadOnly();
+  let needsPassword = web && ids.length >= REMOVAL_PASSWORD_FROM;
+  let error: string | null = null;
+  for (;;) {
+    const reply = await new Promise<{ remove: boolean; password?: string }>(resolve => set({ folder, count: ids.length, needsPassword, error, answer: (remove, password) => { set(null); resolve({ remove, password }); } }));
+    if (!reply.remove) return [];
+    if (!web) {
+      const answer = await invoke<{ fileIds: string[] }>('remove_unreachable_files', { fileIds: ids });
+      noteRemovalBackup(answer);
+      return answer?.fileIds ?? [];
+    }
+    try {
+      noteRemovalBackup(await invoke('remove_files_from_catalog', needsPassword ? { fileIds: ids, password: reply.password } : { fileIds: ids }));
+      return ids;
+    } catch (reason) {
+      // A refused password changed nothing: the same question again, with the field and the reason.
+      const kind = (reason as { kind?: unknown } | null)?.kind;
+      if (kind !== 'password_invalid' && kind !== 'password_required') throw reason;
+      needsPassword = true; error = fileOpsMessage(kind);
+    }
   }
-  const answer = await invoke<{ fileIds: string[] }>('remove_unreachable_files', { fileIds: ids });
-  noteRemovalBackup(answer);
-  return answer?.fileIds ?? [];
 }
 
 /** A delete command behind the question: a refusal that was answered with "remove" counts as done. */

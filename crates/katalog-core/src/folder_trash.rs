@@ -427,6 +427,29 @@ pub fn trash_folder_with_conn(
     folder_id: &str,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<FolderTrashResult> {
+    run_folder_trash(fs, Some(trash), conn, folder_id, sensitive_dirs)
+}
+
+/// The folder part of [`trash_folder_with_conn`] alone: drops the rows of folders that hold no
+/// model and removes their empty directories. No model is touched, so a model that came into
+/// the folder after the user confirmed keeps its folder and stays in the catalog.
+pub fn remove_emptied_folder_rows(
+    fs: &dyn FolderTrashFs,
+    conn: &Connection,
+    folder_id: &str,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<FolderTrashResult> {
+    run_folder_trash(fs, None, conn, folder_id, sensitive_dirs)
+}
+
+/// `trash: None` leaves every model alone (see [`remove_emptied_folder_rows`]).
+fn run_folder_trash(
+    fs: &dyn FolderTrashFs,
+    trash: Option<&dyn ModelTrash>,
+    conn: &Connection,
+    folder_id: &str,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<FolderTrashResult> {
     let id = parse_id(folder_id)?;
     let all = db::list_folders(conn)?;
     let subtree = subtree_folders(&all, id);
@@ -448,7 +471,14 @@ pub fn trash_folder_with_conn(
     let mut trashed_file_ids = Vec::new();
     let mut failed = Vec::new();
     let resolved = resolved_root(fs, &subtree[0]);
-    for (file_id, path) in active_files_in_subtree(conn, id)? {
+    let models = match trash {
+        Some(trash) => active_files_in_subtree(conn, id)?
+            .into_iter()
+            .map(|model| (trash, model))
+            .collect(),
+        None => Vec::new(),
+    };
+    for (trash, (file_id, path)) in models {
         let ModelTrashPlan {
             file_id,
             path,

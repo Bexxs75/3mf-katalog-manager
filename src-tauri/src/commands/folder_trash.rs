@@ -81,19 +81,35 @@ fn folder_trash_summary_with_conn(
     })
 }
 
+/// The full folder trash, as the tests call it.
+#[cfg(test)]
 fn trash_folder_with_conn(
     conn: &Connection,
     folder_id: &str,
     trash_dir: &Path,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<FolderTrashResult> {
-    let result = core::trash_folder_with_conn(
-        &StdFolderTrashFs,
-        &DesktopModelTrash(trash_dir, sensitive_dirs),
-        conn,
-        folder_id,
-        sensitive_dirs,
-    )?;
+    run_trash_folder(conn, folder_id, trash_dir, sensitive_dirs, false)
+}
+
+fn run_trash_folder(
+    conn: &Connection,
+    folder_id: &str,
+    trash_dir: &Path,
+    sensitive_dirs: &[PathBuf],
+    rows_only: bool,
+) -> CmdResult<FolderTrashResult> {
+    let result = if rows_only {
+        core::remove_emptied_folder_rows(&StdFolderTrashFs, conn, folder_id, sensitive_dirs)?
+    } else {
+        core::trash_folder_with_conn(
+            &StdFolderTrashFs,
+            &DesktopModelTrash(trash_dir, sensitive_dirs),
+            conn,
+            folder_id,
+            sensitive_dirs,
+        )?
+    };
     Ok(FolderTrashResult {
         trashed_model_count: result.trashed_model_count,
         trashed_file_ids: result.trashed_file_ids,
@@ -149,12 +165,21 @@ pub async fn folder_trash_summary(
 pub async fn trash_folder(
     app: tauri::AppHandle,
     folder_id: String,
+    // After "remove from the catalog only" was confirmed for an unreachable folder: only the
+    // emptied folder rows go, no model is trashed (one added meanwhile was never confirmed).
+    rows_only: Option<bool>,
 ) -> CmdResult<FolderTrashResult> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let _catalog_share = state.import_jobs.gate.exclusive()?;
         let conn = lock_db(&state)?;
-        trash_folder_with_conn(&conn, &folder_id, &state.trash_dir, &state.sensitive_dirs)
+        run_trash_folder(
+            &conn,
+            &folder_id,
+            &state.trash_dir,
+            &state.sensitive_dirs,
+            rows_only.unwrap_or(false),
+        )
     })
     .await
     .map_err(|e| e.to_string())?

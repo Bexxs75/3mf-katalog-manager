@@ -68,8 +68,9 @@ export async function trashFolder(folderId: string, onProgress?: (done: number, 
   const removed = new Set(await offerUnreachableRemoval(refused.map(failure => failure.fileId), folder));
   if (!removed.size) return result;
   const merged = { ...result, trashedModelCount: result.trashedModelCount + removed.size, trashedFileIds: [...(result.trashedFileIds ?? []), ...removed], failed: result.failed.filter(failure => !removed.has(failure.fileId)) };
-  // The desktop keeps a folder's rows while a model is left in it; with all models gone a second run takes them.
+  // The desktop keeps a folder's rows while a model is left in it; with all models gone a second call takes them.
+  // Rows only: a model that came into the folder while the question was open was never confirmed and stays.
   if (isReadOnly() || merged.failed.length) return merged;
-  const rest = await run();
-  return { ...merged, failed: rest.failed, removedFolderCount: merged.removedFolderCount + rest.removedFolderCount, keptOnDisk: rest.keptOnDisk };
+  const rest = await invoke<FolderTrashResult>('trash_folder', { folderId, rowsOnly: true });
+  return { ...merged, removedFolderCount: merged.removedFolderCount + rest.removedFolderCount, keptOnDisk: rest.keptOnDisk };
 }

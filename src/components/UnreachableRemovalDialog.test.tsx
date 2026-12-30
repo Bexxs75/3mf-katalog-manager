@@ -102,7 +102,7 @@ it('offers the same for the models of a folder that cannot be reached', async ()
   expect(calls()).toEqual(['trash_folder', 'remove_unreachable_files']);
 });
 
-it('takes the folder rows in a second run once all its models are gone, and leaves a declined folder alone', async () => {
+it('takes only the folder rows once all its models are gone, and leaves a declined folder alone', async () => {
   const first = { trashedModelCount: 0, trashedFileIds: [], failed: [{ fileId: '4', path: 'C:\\Modelle\\a.stl', reason: 'catalogRootNotMounted' }], removedFolderCount: 0, keptOnDisk: ['C:\\Modelle'] };
   const second = { trashedModelCount: 0, trashedFileIds: [], failed: [], removedFolderCount: 1, keptOnDisk: [] };
   const runs = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second).mockReturnValueOnce(first);
@@ -112,6 +112,8 @@ it('takes the folder rows in a second run once all its models are gone, and leav
   expect(await dialog()).toHaveTextContent('C:\\Modelle');
   fireEvent.click(screen.getByRole('button', { name: de.removeCatalog }));
   await expect(pending).resolves.toEqual({ trashedModelCount: 1, trashedFileIds: ['4'], failed: [], removedFolderCount: 1, keptOnDisk: [] });
+  // The run after the confirmation must not trash a model: one added meanwhile was never confirmed.
+  expect(runs.mock.calls.map(call => call[0])).toEqual([{ folderId: '9' }, { folderId: '9', rowsOnly: true }]);
   const declined = trashFolder('9');
   fireEvent.click(await screen.findByRole('button', { name: de.cancel }));
   await expect(declined).resolves.toEqual(first);

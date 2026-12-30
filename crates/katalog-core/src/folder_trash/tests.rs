@@ -127,6 +127,43 @@ fn trashes_models_drops_rows_and_removes_empty_directories() {
     );
 }
 
+/// The run after "remove from the catalog only" was confirmed (unreachable folder): a model
+/// that appeared meanwhile was never confirmed, so it must stay where it is.
+#[test]
+fn the_rows_only_run_never_trashes_a_model() {
+    let f = fixture("folder_trash_rows_only");
+    // a.3mf and b.3mf left the catalog through the confirmation; c.3mf was added meanwhile.
+    f.conn
+        .execute(
+            "UPDATE files SET deleted_at='now' WHERE name IN ('a.3mf','b.3mf')",
+            [],
+        )
+        .unwrap();
+    let result =
+        remove_emptied_folder_rows(&StdFolderTrashFs, &f.conn, &f.a.to_string(), &f.sensitive)
+            .unwrap();
+    assert_eq!(result.trashed_model_count, 0);
+    assert!(
+        result.trashed_file_ids.is_empty() && result.failed.is_empty(),
+        "{result:?}"
+    );
+    assert_eq!(active_files(&f.conn), 1);
+    assert!(f.root.join("A/C/c.3mf").exists(), "the model must stay");
+    assert_eq!(std::fs::read_dir(&f.trash).unwrap().count(), 0);
+    // B is empty and goes; C holds the model, so C and its parent A stay (plus the base row).
+    assert_eq!(result.removed_folder_count, 1);
+    assert_eq!(folder_rows(&f.conn), 3);
+
+    f.conn
+        .execute("UPDATE files SET deleted_at='now'", [])
+        .unwrap();
+    let result =
+        remove_emptied_folder_rows(&StdFolderTrashFs, &f.conn, &f.a.to_string(), &f.sensitive)
+            .unwrap();
+    assert_eq!(result.removed_folder_count, 2);
+    assert_eq!(folder_rows(&f.conn), 1);
+}
+
 #[test]
 fn folder_with_a_non_model_file_stays_and_the_file_is_untouched() {
     let f = fixture("folder_trash_other_file");
