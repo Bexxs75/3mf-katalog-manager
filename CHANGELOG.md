@@ -10,13 +10,14 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 ## [Unreleased]
 
 - Disconnected or full network shares are now named as the cause, and your files and entries stay where they are.
-- Deleting entries whose whole folder cannot be reached now asks before removing them from the catalog; no file is touched.
+- Deleting an entry whose whole catalog or source folder cannot be reached now asks before removing them from the catalog; no file is touched.
 - Saving, backups and disk checks on slow drives are no longer reported as failed after a time limit.
 - Empty source folders are pointed out instead of being treated as errors; file names of up to 255 bytes can be deleted and copied.
 - Model splitter: connector preview and placing now agree, also on hollow parts and rims.
 - Model splitter: invalid numbers are shown instead of silently changed, and the split button no longer moves while you click it.
 - Web version: uploading to an upload folder on a network share (SMB) now works.
-- Web version: attachments removed after a backup come back when you restore it.
+- Web version: restoring a backup is refused when the catalog folder looks unmounted (empty while the catalog lists models in it).
+- Web version: attachments removed after a backup can be brought back again after restoring it; they are listed as removed.
 - The window keeps its maximised or resized state after quitting and after an update.
 - Windows installer: a running older version is detected before it is removed.
 
@@ -1199,13 +1200,14 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 ## [Unveröffentlicht]
 
 - Getrennte oder volle Netzwerkfreigaben werden jetzt als Ursache genannt, Dateien und Einträge bleiben erhalten.
-- Ist der ganze Ordner eines Eintrags nicht erreichbar, fragt das Löschen jetzt nach, bevor der Eintrag aus dem Katalog entfernt wird; Dateien werden nicht angefasst.
+- Ist der ganze Katalog- oder Quellordner eines Eintrags nicht erreichbar, fragt das Löschen jetzt nach, bevor der Eintrag aus dem Katalog entfernt wird; Dateien werden nicht angefasst.
 - Speichern, Sicherung und Abgleich auf langsamen Laufwerken gelten nicht mehr nach einer Zeitgrenze als gescheitert.
 - Auf leere Quellordner wird hingewiesen, statt sie als Fehler zu behandeln; Dateinamen bis 255 Byte lassen sich löschen und kopieren.
 - Modell-Splitter: Vorschau und Setzen der Verbinder stimmen jetzt überein, auch bei Hohlteilen und Rändern.
 - Modell-Splitter: Ungültige Zahlen werden angezeigt statt still geändert, und der Teilen-Knopf springt beim Klicken nicht mehr weg.
 - Web-Version: Das Hochladen in einen Upload-Ordner auf einer Netzwerkfreigabe (SMB) funktioniert jetzt.
-- Web-Version: Nach einer Sicherung entfernte Anhänge kommen beim Einspielen zurück.
+- Web-Version: Das Einspielen einer Sicherung wird abgelehnt, wenn der Katalogordner nicht eingehängt wirkt (leer, obwohl der Katalog dort Modelle führt).
+- Web-Version: Nach einer Sicherung entfernte Anhänge lassen sich nach dem Einspielen wiederherstellen; sie stehen dort als entfernt.
 - Das Fenster behält nach dem Beenden und nach einem Update seine maximierte oder geänderte Größe.
 - Windows-Installation: Eine laufende ältere Version wird erkannt, bevor sie entfernt wird.
 
