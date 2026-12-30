@@ -32,7 +32,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Model splitter: invalid numbers are shown instead of silently changed, and the split button no longer moves while you click it.",
           "Web version: uploading to an upload folder on a network share (SMB) now works.",
           "Web version: attachments removed after a backup can be brought back again after restoring it; they are listed as removed.",
-          "The window keeps its maximised or resized state after quitting and after an update."
+          "The window keeps its maximised or resized state after quitting and after an update.",
+          "Models imported from inside a catalog folder now appear in that folder; affected entries are repaired at start. If the file name is taken, the import uses “name (2)”."
         ]
       },
       "de": {
@@ -47,7 +48,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Modell-Splitter: Ungültige Zahlen werden angezeigt statt still geändert, und der Teilen-Knopf springt beim Klicken nicht mehr weg.",
           "Web-Version: Das Hochladen in einen Upload-Ordner auf einer Netzwerkfreigabe (SMB) funktioniert jetzt.",
           "Web-Version: Nach einer Sicherung entfernte Anhänge lassen sich nach dem Einspielen wiederherstellen; sie stehen dort als entfernt.",
-          "Das Fenster behält nach dem Beenden und nach einem Update seine maximierte oder geänderte Größe."
+          "Das Fenster behält nach dem Beenden und nach einem Update seine maximierte oder geänderte Größe.",
+          "Modelle, die aus einem Katalogordner heraus importiert werden, erscheinen jetzt in diesem Ordner; betroffene Einträge werden beim Start repariert. Ist der Dateiname belegt, verwendet der Import „Name (2)“."
         ]
       },
       "es": {
@@ -62,7 +64,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Divisor de modelos: los números no válidos se muestran en vez de cambiarse sin aviso, y el botón de dividir ya no se mueve al pulsarlo.",
           "Versión web: ya se puede subir a una carpeta de subida en un recurso de red (SMB).",
           "Versión web: los adjuntos quitados después de una copia de seguridad se pueden recuperar tras restaurarla; aparecen como quitados.",
-          "La ventana conserva su tamaño maximizado o modificado al salir y tras una actualización."
+          "La ventana conserva su tamaño maximizado o modificado al salir y tras una actualización.",
+          "Los modelos importados desde una carpeta del catálogo aparecen ahora en esa carpeta; las entradas afectadas se reparan al iniciar. Si el nombre ya está ocupado, se usa «nombre (2)»."
         ]
       },
       "fr": {
@@ -77,7 +80,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Découpeur de modèles : les nombres invalides sont signalés au lieu d’être modifiés, et le bouton de découpe ne bouge plus au clic.",
           "Version web : le téléversement dans un dossier situé sur un partage réseau (SMB) fonctionne.",
           "Version web : les pièces jointes retirées après une sauvegarde peuvent être récupérées après sa restauration ; elles figurent comme retirées.",
-          "La fenêtre conserve sa taille agrandie ou modifiée après la fermeture et après une mise à jour."
+          "La fenêtre conserve sa taille agrandie ou modifiée après la fermeture et après une mise à jour.",
+          "Les modèles importés depuis un dossier du catalogue apparaissent désormais dans ce dossier ; les entrées concernées sont réparées au démarrage. Si le nom est déjà pris, l’import utilise « nom (2) »."
         ]
       }
     }

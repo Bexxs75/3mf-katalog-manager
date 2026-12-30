@@ -20,6 +20,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Web version: attachments removed after a backup can be brought back again after restoring it; they are listed as removed.
 - The window keeps its maximised or resized state after quitting and after an update.
 - Windows installer: a running older version is detected before it is removed.
+- Models imported from inside a catalog folder now appear in that folder; affected entries are repaired at start. If the file name is taken, the import uses “name (2)”.
 
 ## [0.21.1] - 2026-12-29
 
@@ -1210,6 +1211,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Web-Version: Nach einer Sicherung entfernte Anhänge lassen sich nach dem Einspielen wiederherstellen; sie stehen dort als entfernt.
 - Das Fenster behält nach dem Beenden und nach einem Update seine maximierte oder geänderte Größe.
 - Windows-Installation: Eine laufende ältere Version wird erkannt, bevor sie entfernt wird.
+- Modelle, die aus einem Katalogordner heraus importiert werden, erscheinen jetzt in diesem Ordner; betroffene Einträge werden beim Start repariert. Ist der Dateiname belegt, verwendet der Import „Name (2)“.
 
 ## [0.21.1] - 2026-12-29
 
