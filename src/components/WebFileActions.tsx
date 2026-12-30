@@ -4,6 +4,7 @@ import { useLanguage, useT } from '../i18n/LanguageContext';
 import { canManageFiles, getSession, getSnapshot, subscribe, useCanManageFiles } from '../lib/webSession';
 import { emptyWebTrash, fileOp, fileOpsBatch, type FileLabels, type TrashSummary } from '../lib/fileOps';
 import { invoke } from '../lib/transport';
+import { listFolders } from '../lib/api/folders';
 import { messageOf } from '../lib/errors';
 import { webFileNameParts } from '../lib/webFileName';
 import type { Folder } from '../types';
@@ -97,7 +98,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
     let current = true;
     setLoading(true);
     const load = action === 'move'
-      ? invoke<Folder[]>('list_folders').then(value => { if (current) setFolders(value); })
+      ? listFolders().then(value => { if (current) setFolders(value); })
       : invoke<TrashSummary>('empty_trash_summary').then(value => { if (current) setSummary(value); });
     void load.catch(reason => { if (current) setError(messageOf(reason)); }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };

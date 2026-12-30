@@ -33,7 +33,8 @@ export function useModelWindow({ ids, containerRef, minWidth, gap, fallbackHeigh
     const container = scroller.current;
     const cards = Array.from(root.querySelectorAll<HTMLElement>('[data-model-id]'));
     const card = cards[0];
-    const basis = `${minWidth}|${gap}|${fallbackHeight}`;
+    // A new column count needs a second measurement: the first one still sees the old layout (#263).
+    const basis = `${minWidth}|${gap}|${fallbackHeight}|${geometry.columns}`;
     // Density changes may shrink the row height again; scrolling must not.
     let reshape = basisRef.current !== basis;
     basisRef.current = basis;
@@ -63,7 +64,7 @@ export function useModelWindow({ ids, containerRef, minWidth, gap, fallbackHeigh
     if (card) observer?.observe(card);
     const frame = requestAnimationFrame(measure);
     return () => { observer?.disconnect(); cancelAnimationFrame(frame); };
-  }, [scroller, minWidth, gap, fallbackHeight, startIndex, endIndex, ids]);
+  }, [scroller, minWidth, gap, fallbackHeight, startIndex, endIndex, ids, geometry.columns]);
   const layout = useMemo(() => ({ offsetTop: geometry.offsetTop, columns: geometry.columns, order: ids, scrollToIndex: (index: number) => {
     if (index < 0 || index >= ids.length) return;
     const container = scroller.current;

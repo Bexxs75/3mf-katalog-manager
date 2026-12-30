@@ -8,7 +8,8 @@ import { isUnreachableRefusal, offerUnreachableRemoval } from '../unreachableRem
 import type { Folder, FolderTrashResult, FolderTrashSummary } from '../../types';
 
 export function listFolders() {
-  return invoke<Folder[]>('list_folders');
+  // The database sorts by byte value, which puts "_" and umlauts after "Z" (#265).
+  return invoke<Folder[]>('list_folders').then(folders => folders.sort((a, b) => a.name.localeCompare(b.name)));
 }
 export function createFolder(parentId: string | null, name: string) {
   if (isReadOnly()) {

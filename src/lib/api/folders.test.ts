@@ -11,6 +11,10 @@ describe('folders api', () => {
     await foldersApi.listFolders();
     expect(invoke).toHaveBeenCalledWith('list_folders');
   });
+  it('listFolders sorts by language, so "_" comes first (#265)', async () => {
+    vi.mocked(invoke).mockResolvedValue(['Zahnrad', 'apfel', '_Neu', 'Übrig'].map(name => ({ name })));
+    expect((await foldersApi.listFolders()).map(f => f.name)).toEqual(['_Neu', 'apfel', 'Übrig', 'Zahnrad']);
+  });
   it('createFolder', async () => {
     vi.mocked(invoke).mockResolvedValue(undefined);
     await foldersApi.createFolder('p1', 'New');

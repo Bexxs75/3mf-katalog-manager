@@ -33,7 +33,9 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Web version: uploading to an upload folder on a network share (SMB) now works.",
           "Web version: attachments removed after a backup can be brought back again after restoring it; they are listed as removed.",
           "The window keeps its maximised or resized state after quitting and after an update.",
-          "Models imported from inside a catalog folder now appear in that folder; affected entries are repaired at start. If the file name is taken, the import uses “name (2)”."
+          "Models imported from inside a catalog folder now appear in that folder; affected entries are repaired at start. If the file name is taken, the import uses “name (2)”.",
+          "The grid view shows all models of a folder again after the grid was narrow and became wide.",
+          "Folder names starting with “_” now sort to the top."
         ]
       },
       "de": {
@@ -49,7 +51,9 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Web-Version: Das Hochladen in einen Upload-Ordner auf einer Netzwerkfreigabe (SMB) funktioniert jetzt.",
           "Web-Version: Nach einer Sicherung entfernte Anhänge lassen sich nach dem Einspielen wiederherstellen; sie stehen dort als entfernt.",
           "Das Fenster behält nach dem Beenden und nach einem Update seine maximierte oder geänderte Größe.",
-          "Modelle, die aus einem Katalogordner heraus importiert werden, erscheinen jetzt in diesem Ordner; betroffene Einträge werden beim Start repariert. Ist der Dateiname belegt, verwendet der Import „Name (2)“."
+          "Modelle, die aus einem Katalogordner heraus importiert werden, erscheinen jetzt in diesem Ordner; betroffene Einträge werden beim Start repariert. Ist der Dateiname belegt, verwendet der Import „Name (2)“.",
+          "Die Rasteransicht zeigt wieder alle Modelle eines Ordners, nachdem sie schmal war und breit wurde.",
+          "Ordnernamen mit „_“ am Anfang stehen jetzt oben."
         ]
       },
       "es": {
@@ -65,7 +69,9 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Versión web: ya se puede subir a una carpeta de subida en un recurso de red (SMB).",
           "Versión web: los adjuntos quitados después de una copia de seguridad se pueden recuperar tras restaurarla; aparecen como quitados.",
           "La ventana conserva su tamaño maximizado o modificado al salir y tras una actualización.",
-          "Los modelos importados desde una carpeta del catálogo aparecen ahora en esa carpeta; las entradas afectadas se reparan al iniciar. Si el nombre ya está ocupado, se usa «nombre (2)»."
+          "Los modelos importados desde una carpeta del catálogo aparecen ahora en esa carpeta; las entradas afectadas se reparan al iniciar. Si el nombre ya está ocupado, se usa «nombre (2)».",
+          "La vista de cuadrícula vuelve a mostrar todos los modelos de una carpeta después de haber sido estrecha y ensancharse.",
+          "Los nombres de carpeta que empiezan por «_» aparecen ahora arriba."
         ]
       },
       "fr": {
@@ -81,7 +87,9 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Version web : le téléversement dans un dossier situé sur un partage réseau (SMB) fonctionne.",
           "Version web : les pièces jointes retirées après une sauvegarde peuvent être récupérées après sa restauration ; elles figurent comme retirées.",
           "La fenêtre conserve sa taille agrandie ou modifiée après la fermeture et après une mise à jour.",
-          "Les modèles importés depuis un dossier du catalogue apparaissent désormais dans ce dossier ; les entrées concernées sont réparées au démarrage. Si le nom est déjà pris, l’import utilise « nom (2) »."
+          "Les modèles importés depuis un dossier du catalogue apparaissent désormais dans ce dossier ; les entrées concernées sont réparées au démarrage. Si le nom est déjà pris, l’import utilise « nom (2) ».",
+          "La vue en grille affiche à nouveau tous les modèles d’un dossier après avoir été étroite puis élargie.",
+          "Les noms de dossier commençant par « _ » apparaissent désormais en haut."
         ]
       }
     }
