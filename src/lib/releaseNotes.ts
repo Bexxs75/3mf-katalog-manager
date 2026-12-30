@@ -10,6 +10,60 @@ export interface ReleaseNote {
   notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups };
 }
 export const releaseNotes: Record<string, ReleaseNote> = {
+  "0.21.3": {
+    "date": "2026-12-30",
+    "desktopOnly": {
+      "fixed": [
+        0
+      ]
+    },
+    "notes": {
+      "en": {
+        "new": [
+          "FreeCAD (.FCStd) and SolidCraft (.sc) attachments show the preview picture stored in the file; .sc files can now be attached."
+        ],
+        "improved": [
+          "Updated the libraries the app is built with."
+        ],
+        "fixed": [
+          "macOS: “Open in slicer” also works for paths with umlauts or other special characters when OrcaSlicer is set to allow only one instance."
+        ]
+      },
+      "de": {
+        "new": [
+          "FreeCAD- (.FCStd) und SolidCraft-Anhänge (.sc) zeigen das in der Datei gespeicherte Vorschaubild; .sc-Dateien lassen sich jetzt anhängen."
+        ],
+        "improved": [
+          "Die verwendeten Bibliotheken sind aktualisiert."
+        ],
+        "fixed": [
+          "macOS: „Im Slicer öffnen“ funktioniert auch bei Pfaden mit Umlauten oder anderen Sonderzeichen, wenn OrcaSlicer nur eine Instanz erlaubt."
+        ]
+      },
+      "es": {
+        "new": [
+          "Los adjuntos de FreeCAD (.FCStd) y SolidCraft (.sc) muestran la imagen de vista previa guardada en el archivo; ahora se pueden adjuntar archivos .sc."
+        ],
+        "improved": [
+          "Se han actualizado las bibliotecas de la aplicación."
+        ],
+        "fixed": [
+          "macOS: «Abrir en el laminador» funciona también con rutas con diéresis u otros caracteres especiales cuando OrcaSlicer solo permite una instancia."
+        ]
+      },
+      "fr": {
+        "new": [
+          "Les pièces jointes FreeCAD (.FCStd) et SolidCraft (.sc) affichent l’aperçu enregistré dans le fichier ; les fichiers .sc peuvent désormais être joints."
+        ],
+        "improved": [
+          "Les bibliothèques de l’application ont été mises à jour."
+        ],
+        "fixed": [
+          "macOS : « Ouvrir dans le trancheur » fonctionne aussi avec des chemins contenant des accents ou d’autres caractères spéciaux quand OrcaSlicer n’autorise qu’une instance."
+        ]
+      }
+    }
+  },
   "0.21.2": {
     "date": "2026-12-30",
     "desktopOnly": {
