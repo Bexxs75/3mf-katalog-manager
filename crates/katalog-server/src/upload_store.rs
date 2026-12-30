@@ -35,10 +35,11 @@ impl StoreError {
 }
 impl From<io::Error> for StoreError {
     fn from(e: io::Error) -> Self {
-        if e.raw_os_error() == Some(28) {
-            Self::new(507, "no_space")
-        } else {
-            Self::new(500, "upload_io")
+        use katalog_core::file_error::FileError;
+        match FileError::classify(&e) {
+            FileError::Full => Self::new(507, "no_space"),
+            FileError::Offline => Self::new(409, "storage_offline"),
+            _ => Self::new(500, "upload_io"),
         }
     }
 }
@@ -1617,4 +1618,16 @@ impl OfflineLedger {
         self.journal = next;
         Ok(())
     }
+}
+
+#[test]
+fn disconnected_upload_preserves_storage_cause() {
+    for code in [libc::EHOSTDOWN, libc::ESTALE, libc::EIO] {
+        let error = StoreError::from(io::Error::from_raw_os_error(code));
+        assert_eq!((error.status, error.kind), (409, "storage_offline"));
+    }
+    assert_eq!(
+        StoreError::from(io::Error::from(io::ErrorKind::PermissionDenied)).kind,
+        "upload_io"
+    );
 }

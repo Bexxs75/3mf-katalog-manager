@@ -86,6 +86,9 @@ impl CheckedCatalog {
             )
             .map_err(|_| ImportError::coded(ErrorCode::RestoreFailed))?;
 
+            // Check the migrated copy after adoption: a model safely carried
+            // over to the trash no longer needs an active file on this root.
+            check_restore_roots(config, live, prepared.connection())?;
             drop(prepared);
             (|| -> std::io::Result<()> {
                 std::io::copy(&mut self.directory.read("inspection.db")?, output)?;
@@ -104,6 +107,55 @@ impl CheckedCatalog {
         result
     }
 }
+/// Whether the live catalog has active models below `root`, and its trash files there.
+fn live_evidence(
+    live: &rusqlite::Connection,
+    root: &Path,
+) -> rusqlite::Result<(bool, Vec<PathBuf>)> {
+    let prefix = format!("{}/", root.display());
+    let active = live.query_row(
+        "SELECT EXISTS(SELECT 1 FROM files WHERE deleted_at IS NULL AND instr(path, ?1) = 1)",
+        [&prefix],
+        |r| r.get(0),
+    )?;
+    let mut trashed = live.prepare(
+        "SELECT trash_path FROM files WHERE deleted_at IS NOT NULL AND instr(trash_path, ?1) = 1",
+    )?;
+    let trash = trashed
+        .query_map([&prefix], |r| r.get::<_, String>(0).map(PathBuf::from))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok((active, trash))
+}
+
+fn check_restore_roots(
+    config: &Config,
+    live: &rusqlite::Connection,
+    incoming: &rusqlite::Connection,
+) -> Result<(), ImportError> {
+    let rows = katalog_core::db::list_issue_rows(incoming)?;
+    for root in fileops::catalog_roots(config, live)? {
+        if !rows
+            .iter()
+            .any(|row| Path::new(&row.path).starts_with(&root))
+        {
+            continue;
+        }
+        // A fresh server has no evidence this root was ever populated.
+        // Deleted rows count only with their trash on this root: it may be on
+        // the missing share. Entries merely removed from the catalog do not.
+        let (active, trash) =
+            live_evidence(live, &root).map_err(|_| ImportError::coded(ErrorCode::RestoreFailed))?;
+        if (active || !trash.is_empty())
+            && fileops::root_empty(&root).map_err(ImportError::coded)?
+            // A trashed file that is really there proves the share is mounted.
+            && !trash.iter().any(|p| p.symlink_metadata().is_ok())
+        {
+            return Err(fileops::unmounted(&root));
+        }
+    }
+    Ok(())
+}
+
 // Backup paths must never grant new filesystem authority. Only the original
 // root's private trash and an absent destination qualify for adoption.
 fn eligible_trash(roots: &[PathBuf], source: &str, prefix: &str, original: &str) -> bool {

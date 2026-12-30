@@ -960,3 +960,100 @@ fn trash_adoption_refuses_occupied_targets_aliases_and_other_roots() {
     std::fs::write(&original, "replacement").unwrap();
     assert!(!eligible(&original));
 }
+
+#[tokio::test]
+async fn restore_empty_mount_refuses_before_exchange_but_allows_empty_backup() {
+    let _guard = crate::password::PASSWORD_TEST_LOCK.lock().await;
+    let f = Fixture::new(true);
+    let root = f.dir.join("models");
+    let path = root.join("live.3mf");
+    let writer = &f.app.writer.as_ref().unwrap().conn;
+    db::test_insert_minimal_file(&writer.lock().unwrap(), path.to_str().unwrap(), None).unwrap();
+    let preview = value(f.upload(f.archive("")).await).await;
+    let token = preview["token"].as_str().unwrap();
+    std::fs::create_dir(root.join(katalog_core::fsops::TRASH)).unwrap();
+    let activate = |catalog| {
+        super::super::restore::activate(
+            f.app.clone(),
+            f.session.clone(),
+            catalog,
+            Duration::from_secs(2),
+        )
+    };
+    let response = router(f.app.clone())
+        .oneshot(f.request(
+            "POST",
+            super::super::restore::ROUTE,
+            serde_json::to_vec(&json!({"token":token,"password":"restore-test-password"})).unwrap(),
+            "",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 409);
+    let body = value(response).await;
+    assert_eq!(body["message"], "catalogRootNotMounted");
+    assert_eq!(body["params"], json!(["models"]));
+    let live = db::open_read_only(&f.app.config.db_path).unwrap();
+    assert_eq!(
+        db::list_issue_rows(&live).unwrap()[0].path,
+        path.to_str().unwrap()
+    );
+    drop(live);
+    let (empty, _) = stage(&f.app.config, &f.archive("DELETE FROM files")).unwrap();
+    assert_eq!(activate(empty).await.status(), 200);
+}
+
+/// Restores a backup that lists `x.3mf` and `y.3mf` over a live catalog changed by `live`.
+async fn restore_over(live: impl FnOnce(&Fixture, &rusqlite::Connection)) -> StatusCode {
+    let f = Fixture::new(true);
+    live(&f, &f.app.writer.as_ref().unwrap().conn.lock().unwrap());
+    let y = f.dir.join("models/y.3mf");
+    let sql = format!(
+        "INSERT INTO files(name,path,file_type,file_size_bytes,content_hash,imported_at)
+        SELECT 'y','{}',file_type,file_size_bytes,'y',imported_at FROM files",
+        y.display()
+    );
+    let (catalog, _) = stage(&f.app.config, &f.archive(&sql)).unwrap();
+    super::super::restore::activate(
+        f.app.clone(),
+        f.session.clone(),
+        catalog,
+        Duration::from_secs(2),
+    )
+    .await
+    .status()
+}
+
+fn trashed(f: &Fixture, conn: &rusqlite::Connection, trash: Option<&Path>) {
+    let path = f.dir.join("models/x.3mf");
+    let id = db::test_insert_minimal_file(conn, path.to_str().unwrap(), None).unwrap();
+    conn.execute(
+        "UPDATE files SET deleted_at='2026-01-01T00:00:00Z', trash_path=?1 WHERE id=?2",
+        rusqlite::params![trash.map(|p| p.to_str().unwrap()), id],
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn restore_accepts_a_mounted_root_whose_models_are_only_in_the_trash() {
+    let run = |present: bool| {
+        restore_over(move |f, conn| {
+            let dir = f.dir.join("models").join(katalog_core::fsops::TRASH);
+            std::fs::create_dir(&dir).unwrap();
+            let file = dir.join("1-abcdef01-x.3mf");
+            if present {
+                std::fs::write(&file, "model").unwrap();
+            }
+            trashed(f, conn, Some(&file));
+        })
+    };
+    // `y` was deleted for good after the backup, so it stays active without a file.
+    assert_eq!(run(true).await, 200);
+    // The same catalog without the trashed file looks like an unmounted share.
+    assert_eq!(run(false).await, 409);
+}
+
+#[tokio::test]
+async fn restore_accepts_an_empty_root_after_its_entries_left_the_catalog() {
+    assert_eq!(restore_over(|f, conn| trashed(f, conn, None)).await, 200);
+}

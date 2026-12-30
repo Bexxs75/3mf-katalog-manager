@@ -4960,3 +4960,98 @@ async fn empty_catalog_mount_refuses_restore_and_creation_without_touching_trash
         200
     );
 }
+
+#[tokio::test]
+async fn disconnected_storage_stops_upload_move_create_and_sync_at_the_root() {
+    let f = Fixture::new(true).await;
+    let folder = catalog_folder(&f, "target", 0);
+    let file = f.file("a.3mf");
+    fileops::DISCONNECTED_ROOT
+        .set(f.dir.join("models"))
+        .unwrap();
+    let mut upload = f.request("POST", "/api/upload", Body::from("model"));
+    for (name, value) in [
+        ("content-type", "application/octet-stream"),
+        ("x-upload-name", "new.3mf"),
+        ("content-length", "5"),
+    ] {
+        upload.headers_mut().insert(name, value.parse().unwrap());
+    }
+    for response in [
+        router(f.app.clone()).oneshot(upload).await.unwrap(),
+        f.invoke("create_folder", json!({"parentId":folder,"name":"new"}))
+            .await,
+        f.invoke(
+            "move_files_to_folder",
+            json!({"fileIds":[file],"folderId":folder}),
+        )
+        .await,
+    ] {
+        assert_eq!(response.status(), 409);
+        assert_eq!(value(response).await["kind"], "storage_offline");
+    }
+    let report = f.invoke("disk_sync_report", json!({})).await;
+    assert_eq!(value(report).await["message"], "storageOffline");
+    assert!(f.dir.join("models/a.3mf").exists());
+    for name in ["target", "uploads"] {
+        assert_eq!(
+            std::fs::read_dir(f.dir.join("models").join(name))
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+#[allow(clippy::await_holding_lock)] // Hold the worker across the HTTP deadline.
+async fn storage_deadline_reports_uncertainty_and_keeps_write_admission() {
+    let f = Arc::new(Fixture::new(true).await);
+    let id = f.file("a.3mf");
+    let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+    let worker = f.clone();
+    let pending = tokio::spawn(async move {
+        worker
+            .invoke("rename_file", json!({"fileId":id,"name":"b"}))
+            .await
+    });
+    let gate = &f.app.uploads.as_ref().unwrap().active;
+    while gate.available_permits() != 0 {
+        assert!(!pending.is_finished());
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(std::time::Duration::from_secs(31)).await;
+    let response = pending.await.unwrap();
+    assert_eq!(response.status(), 408);
+    assert_eq!(value(response).await["message"], "storageTimeout");
+    assert_eq!(gate.available_permits(), 0);
+    drop(conn);
+    let _permit = gate.acquire().await.unwrap();
+    assert!(f.dir.join("models/b.3mf").exists());
+}
+
+#[tokio::test]
+async fn a_slow_share_still_accepts_uploads_and_folder_creation() {
+    let (a, b) = (Fixture::new(true).await, Fixture::new(true).await);
+    let folder = catalog_folder(&b, "target", 0);
+    fileops::SLOW_ROOTS
+        .lock()
+        .unwrap()
+        .extend([a.dir.join("models"), b.dir.join("models")]);
+    let mut upload = a.request("POST", "/api/upload", Body::from("model"));
+    for (name, value) in [
+        ("content-type", "application/octet-stream"),
+        ("x-upload-name", "new.3mf"),
+        ("content-length", "5"),
+    ] {
+        upload.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let (upload, created) = tokio::join!(
+        router(a.app.clone()).oneshot(upload),
+        b.invoke("create_folder", json!({"parentId":folder,"name":"new"}))
+    );
+    // Whatever the store says about the content, the slow root did not refuse it.
+    let upload = value(upload.unwrap()).await;
+    assert_ne!(upload["message"], "storageTimeout", "{upload}");
+    assert_eq!(created.status(), 200, "{}", value(created).await);
+}

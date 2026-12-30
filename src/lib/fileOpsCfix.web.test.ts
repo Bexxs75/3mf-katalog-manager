@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.hoisted(() => vi.stubEnv('VITE_TARGET', 'web'));
+import { en } from '../i18n/en';
 import { authenticationFailed, canManageFiles, login } from './webSession';
 import { emptyWebTrash, fileOp, fileOpsBatch, subscribeFileOpsApplied, subscribeFileOpsRefresh } from './fileOps';
 import { clearMetadataError, getMetadataError, subscribeMetadataErrors } from './metadataErrors';
@@ -204,4 +205,13 @@ it('explains has_companions in every language and never falls back to the generi
 it('recognizes an offline share as a file operation failure with its own message', () => {
   expect(isDomainRejection('storage_offline')).toBe(true);
   expect(fileOpsMessage('storage_offline')).not.toEqual(fileOpsMessage('internal'));
+});
+
+it('keeps an uncertain write outcome distinct from an offline refusal', async () => {
+  document.documentElement.lang = 'en';
+  respond = () => Response.json({ message: 'storageTimeout', expected: true }, { status: 408 });
+  await expect(fileOp('create_folder', { parentId: '1', name: 'new' })).rejects.toMatchObject({
+    message: en.errStorageTimeout, plain: true,
+  });
+  expect(calls).toHaveLength(1);
 });

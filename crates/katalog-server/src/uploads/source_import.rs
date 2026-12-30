@@ -323,7 +323,11 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
         return Err(ImportError::coded(ErrorCode::SourceRootNotAllowed));
     }
     if !in_place {
-        crate::web::fileops::check_destination(&app.config, &target)?;
+        crate::web::fileops::check_destination(
+            &app.config,
+            &target,
+            crate::web::fileops::TRANSFER_PROBE,
+        )?;
     }
     import_files(app, rt, job, &source_root, &target, walked, in_place).map_err(|mut error| {
         // Only expose the same root label and relative path as the source picker.

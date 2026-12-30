@@ -227,3 +227,10 @@ it('visibleJobs keeps only the latest two completed jobs and never hides running
 it('explains an unmounted upload destination instead of reporting a name conflict', () => {
   expect(uploadErrorKey({ status: 409, message: 'catalogRootNotMounted' })).toBe('moveReasonRootNotMounted');
 });
+
+it('distinguishes an offline share from a storage deadline and an ordinary conflict', () => {
+  expect(uploadErrorKey({ status: 409, kind: 'storage_offline' })).toBe('errStorageOffline');
+  expect(reasonKey('storage_offline')).toBe('errStorageOffline');
+  expect(uploadErrorKey({ status: 408, message: 'storageTimeout' })).toBe('errStorageTimeout');
+  expect(uploadErrorKey({ status: 409 })).toBe('webUploadConflict');
+});
