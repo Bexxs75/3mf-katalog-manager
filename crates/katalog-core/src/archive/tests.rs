@@ -1778,17 +1778,33 @@ fn tar_x_then_g(header_size: u64, body: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn tar_global_header_does_not_inherit_the_pending_pax_size() {
-    // The crate hands the g header out as its own entry and drops the pending x
-    // data with it, so a following file is read with its own header size.
+fn tar_global_header_inside_a_pax_extension_run_is_refused() {
+    // Since tar 0.4.47: tools disagree about which header the pending x data then belongs to.
     let dir = unique_dir("tarpaxglobal");
-    for (header_size, body) in [(7u64, &b"solid x"[..]), (8, &b"solid x!"[..])] {
-        let raw = tar_x_then_g(header_size, body);
-        for_tar_and_gz(&dir, &raw, |name, result, status| {
-            assert!(result.is_ok(), "{name} ({header_size}): {result:?}");
-            assert_eq!(status, InspectStatus::Ok, "{name}");
-        });
-    }
+    let raw = tar_x_then_g(7, b"solid x");
+    for_tar_and_gz(&dir, &raw, |name, result, _| {
+        assert!(result.is_err(), "{name}: {result:?}");
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn tar_with_a_leading_global_header_stays_readable() {
+    // What `git archive` writes: the g header first, then the members.
+    let dir = unique_dir("tarpaxfirst");
+    let mut global = tar::Header::new_ustar();
+    global.set_path("pax_global_header").unwrap();
+    global.set_entry_type(tar::EntryType::XGlobalHeader);
+    global.set_size(0);
+    global.set_cksum();
+    let mut raw = global.as_bytes().to_vec();
+    raw.extend_from_slice(file_header("modell.stl", 7).as_bytes());
+    raw.extend_from_slice(b"solid x");
+    raw.resize(raw.len().div_ceil(512) * 512 + 1024, 0);
+    for_tar_and_gz(&dir, &raw, |name, result, status| {
+        assert!(result.is_ok(), "{name}: {result:?}");
+        assert_eq!(status, InspectStatus::Ok, "{name}");
+    });
     let _ = fs::remove_dir_all(&dir);
 }
 
