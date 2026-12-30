@@ -9,7 +9,7 @@ fn source_import_copy_preserves_source_and_collision_and_cleans_cancelled_file()
     let path = root.join("model.stl");
     std::fs::write(&path, b"original").unwrap();
     let dir = Directory::open(&root).unwrap();
-    let mut copy = copy_file(&dir, "model.stl", dir.read("model.stl").unwrap(), 8, || {
+    let mut copy = copy_file(&dir, "model.stl", &HashSet::new(), dir.read("model.stl").unwrap(), 8, || {
         false
     })
     .unwrap();
@@ -18,7 +18,7 @@ fn source_import_copy_preserves_source_and_collision_and_cleans_cancelled_file()
     copy.keep = true;
     drop(copy);
     assert!(
-        copy_file(&dir, "model.stl", dir.read("model.stl").unwrap(), 8, || {
+        copy_file(&dir, "model.stl", &HashSet::new(), dir.read("model.stl").unwrap(), 8, || {
             true
         })
         .is_err()
@@ -41,6 +41,7 @@ fn source_import_cancel_mid_copy_removes_partial_target() {
     let result = copy_file(
         &dir,
         "target.obj",
+        &HashSet::new(),
         dir.read("source.obj").unwrap(),
         bytes.len() as u64,
         || {

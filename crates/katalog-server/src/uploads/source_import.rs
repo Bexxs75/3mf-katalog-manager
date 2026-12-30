@@ -6,6 +6,7 @@ use katalog_core::{
     import::{discard_missing_import, last_import_id, sources, ImportError},
     upload_fs::Directory,
 };
+use std::collections::HashSet;
 use std::io::{self, Read, Write};
 
 #[derive(Deserialize)]
@@ -163,6 +164,28 @@ fn stopped(app: &App, job: &Job) -> bool {
     job.cancel.load(Ordering::Acquire)
 }
 
+/// Names in `target` that catalog rows hold although the disk may not show them, such as models in
+/// the trash. As for uploads, a model only removed from the catalog does not hold its name: adding
+/// the same file again brings that model back.
+fn reserved_names(app: &App, target: &Path) -> ImportResult<HashSet<String>> {
+    let database = |_| ImportError::from("database");
+    let conn = db::open_read_only(&app.config.db_path).map_err(|_| ImportError::from("database"))?;
+    let mut rows = conn
+        .prepare("SELECT path FROM files WHERE NOT (deleted_at IS NOT NULL AND trash_path IS NULL)")
+        .map_err(database)?;
+    let paths = rows
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(database)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(database)?;
+    Ok(paths
+        .iter()
+        .map(Path::new)
+        .filter(|path| path.parent() == Some(target))
+        .filter_map(|path| Some(path.file_name()?.to_str()?.to_owned()))
+        .collect())
+}
+
 /// A destination is owned until its database insert has succeeded.
 struct CopyFile<'a> {
     dir: &'a Directory,
@@ -180,6 +203,7 @@ impl Drop for CopyFile<'_> {
 fn copy_file<'a>(
     dir: &'a Directory,
     name: &str,
+    reserved: &HashSet<String>,
     mut source: std::fs::File,
     size: u64,
     cancelled: impl Fn() -> bool,
@@ -194,7 +218,12 @@ fn copy_file<'a>(
         } else {
             numbered_name(stem, ext, attempt)
         };
-        match dir.create(&candidate) {
+        let created = if reserved.contains(&candidate) {
+            Err(io::ErrorKind::AlreadyExists.into())
+        } else {
+            dir.create(&candidate)
+        };
+        match created {
             Ok(file) => break (candidate, file),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 999 => attempt += 1,
             Err(e) => return Err(target_error(e)),
@@ -369,6 +398,11 @@ fn import_files(
         roots: &app.config.source_roots,
     };
     let destination = Directory::open(target).map_err(target_error)?;
+    let reserved = if in_place {
+        HashSet::new()
+    } else {
+        reserved_names(app, target)?
+    };
     if !in_place {
         sources::check_copy_space(
             walked.files.iter().map(|(_, size)| *size),
@@ -448,6 +482,7 @@ fn import_files(
             match copy_file(
                 &destination,
                 name,
+                &reserved,
                 source.try_clone().map_err(source_error)?,
                 size,
                 || stopped(app, job),

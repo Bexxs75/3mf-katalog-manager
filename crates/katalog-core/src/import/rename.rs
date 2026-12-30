@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use super::file_names as folders;
-use super::placement::{move_file, reject_if_sensitive_path};
+use super::placement::{move_file, move_to_free_name, reject_if_sensitive_path};
 use super::{ImportError as CmdError, ImportResult as CmdResult};
 use crate::db;
 
@@ -150,26 +150,12 @@ pub fn place(
     let Some(original) = old.file_name().and_then(|name| name.to_str()) else {
         return Ok(());
     };
-    let mut number = 1;
-    let new = loop {
+    let name = |number| {
         let name = import_name(original, prefix, number);
         folders::validate_name(&name, true, folders::NameKind::File)?;
-        let candidate = dir.join(name);
-        reject_if_sensitive_path(&candidate, sensitive)
-            .map_err(|_| CmdError::expected("protected"))?;
-        if candidate == old {
-            break candidate;
-        }
-        // `move_file` links instead of renaming, so a target that appeared since the
-        // name was chosen is reported as AlreadyExists, never replaced. In the same
-        // directory the link keeps the inode and thus all file metadata, like a rename.
-        race_point("before-move", &candidate);
-        match move_file(&old, &candidate) {
-            Ok(()) => break candidate,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => number += 1,
-            Err(e) => return Err(e.to_string().into()),
-        }
+        Ok(name.into())
     };
+    let new = move_to_free_name(conn, id, &old, &dir, name, sensitive)?;
     let updated = (|| -> Result<(), db::error::DbError> {
         let tx = conn.unchecked_transaction()?;
         db::update_file_folder(&tx, id, folder_id, &new.to_string_lossy())?;
@@ -267,6 +253,21 @@ mod tests {
         )
         .unwrap();
         (conn, root, source, folder, id)
+    }
+
+    #[test]
+    fn date_prefix_skips_a_name_reserved_for_restore() {
+        let (conn, root, source, folder, id) = fixture(false);
+        let target = root.join("catalog").join(format!("{PREFIX}model.stl"));
+        let removed = db::test_insert_minimal_file(&conn, target.to_str().unwrap(), Some(folder)).unwrap();
+        crate::catalog_removal::remove_files(&conn, &[removed]).unwrap();
+        place(&conn, id, Some(folder), Some(PREFIX), &[]).unwrap();
+        let row = db::get_file(&conn, id).unwrap().unwrap();
+        assert_eq!(row.name, format!("{PREFIX}model (2).stl"));
+        assert_eq!(std::fs::read(row.path).unwrap(), b"original");
+        assert!(!source.exists());
+        assert!(!target.exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

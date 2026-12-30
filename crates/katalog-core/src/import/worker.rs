@@ -256,6 +256,7 @@ fn flush_models<A: ArchiveTypes>(
                 path: file.path.clone(),
                 file_id: file.id.clone(),
                 folder_id: (!file.folder_id.is_empty()).then(|| file.folder_id.clone()),
+                saved_as: None,
             });
         }
     }
@@ -534,6 +535,7 @@ pub fn run_models<A: ArchiveTypes>(
             });
             #[cfg(not(unix))]
             let replaced_root = false;
+            let mut saved_as = None;
             let reason = if job.cancel.load(Ordering::Acquire) {
                 Some("cancelled")
             } else if replaced_root {
@@ -616,6 +618,10 @@ pub fn run_models<A: ArchiveTypes>(
                     let row = db::get_file(conn, file.id.parse().unwrap())
                         .map_err(|e| format!("database: {e}"))?
                         .ok_or_else(|| CmdError::from("file missing"))?;
+                    // The date prefix alone was asked for; a number was not.
+                    let expected = rename::import_name(&file.name, prefix.as_deref(), 1);
+                    saved_as = (row.name != file.name && row.name != expected)
+                        .then(|| row.name.clone());
                     file.name = row.name;
                     file.path = row.path;
                     file.folder_id = row.folder_id.map(|id| id.to_string()).unwrap_or_default();
@@ -667,6 +673,7 @@ pub fn run_models<A: ArchiveTypes>(
                     path: original,
                     file_id: file.id.clone(),
                     folder_id: (!file.folder_id.is_empty()).then(|| file.folder_id.clone()),
+                    saved_as,
                 });
             }
         }

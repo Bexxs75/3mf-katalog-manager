@@ -9,7 +9,7 @@ use super::models::{
     NewFile, NewPrintLogEntry, PrintInfoRecord, PrintInfoSummary, PrintLogEntryRecord,
     PrintPlateRecord, RegisteredSlicer, TagCount,
 };
-use crate::disk_sync::path_key;
+use crate::disk_sync::{path_key, CASE_INSENSITIVE_PATHS};
 use crate::threemf::print_info::{SettingsState, SliceState};
 
 pub const SCHEMA_SQL: &str = include_str!("schema.sql");
@@ -152,6 +152,7 @@ pub fn connect_with_report(path: &Path) -> Result<(Connection, Option<MigrationR
         }
     };
     init(&mut conn)?;
+    repair_missing_folders(&conn);
     refresh_render_lighting(&conn);
     Ok((conn, report))
 }
@@ -261,6 +262,67 @@ pub fn list_folders(conn: &Connection) -> Result<Vec<FolderRecord>, DbError> {
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+/// Compare stored paths only. Opening a catalog must not probe offline shares.
+pub(crate) struct FolderPaths(BTreeMap<PathBuf, i64>);
+
+impl FolderPaths {
+    pub(crate) fn load(conn: &Connection) -> Result<Self, DbError> {
+        // The column was added later; a folder from before can still have no path.
+        let mut stmt = conn.prepare("SELECT id, path FROM folders WHERE path IS NOT NULL")?;
+        let folders = stmt
+            .query_map([], |row| {
+                let path: String = row.get(1)?;
+                Ok((path_key(Path::new(&path), CASE_INSENSITIVE_PATHS), row.get(0)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(Self(folders))
+    }
+
+    pub(crate) fn parent_id(&self, file: &Path) -> Option<i64> {
+        let key = path_key(file.parent()?, CASE_INSENSITIVE_PATHS);
+        self.0.get(&key).copied()
+    }
+}
+
+/// Repair old in-place imports before the first list and folder counts are read. A failure must
+/// not prevent opening an otherwise usable catalog.
+pub fn repair_missing_folders(conn: &Connection) {
+    if let Err(e) = assign_missing_folders(conn) {
+        log::warn!("Assigning models to their folders failed: {e}");
+    }
+}
+
+fn assign_missing_folders(conn: &Connection) -> Result<(), DbError> {
+    let tx = conn.unchecked_transaction()?;
+    {
+        tx.execute(
+            "DELETE FROM app_settings WHERE key GLOB 'no_folder:*'
+             AND NOT EXISTS (SELECT 1 FROM files WHERE id = substr(app_settings.key, length('no_folder:') + 1)
+                             AND folder_id IS NULL)",
+            [],
+        )?;
+        let folders = FolderPaths::load(&tx)?;
+        let mut files = tx.prepare(
+            "SELECT id, path FROM files WHERE deleted_at IS NULL AND folder_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'no_folder:' || files.id)",
+        )?;
+        let mut assignments = Vec::new();
+        let mut rows = files.query([])?;
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(1)?;
+            if let Some(folder) = folders.parent_id(Path::new(&path)) {
+                assignments.push((folder, row.get::<_, i64>(0)?));
+            }
+        }
+        let mut update = tx.prepare("UPDATE files SET folder_id = ?1 WHERE id = ?2")?;
+        for assignment in assignments {
+            update.execute(assignment)?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// Creates a folders row for every directory level from `import_root` to `dir`

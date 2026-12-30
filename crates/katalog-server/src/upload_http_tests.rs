@@ -2407,6 +2407,24 @@ fn source_fixture(in_place: bool) -> Fixture {
     f
 }
 
+/// Forgejo #262 on the web: the name of a model in the trash is not free, its restore needs it.
+#[tokio::test]
+async fn source_import_numbers_a_name_reserved_by_a_trashed_model() {
+    let f = source_fixture(false);
+    let models = f.dir.join("models");
+    {
+        let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        let path = models.join("source.obj");
+        let id = db::test_insert_minimal_file(&conn, path.to_str().unwrap(), None).unwrap();
+        db::soft_delete_file(&conn, id, Some("/trash/1-source.obj"), "2026-01-01T00:00:00Z").unwrap();
+    }
+    let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["files"][0]["state"], "imported", "{result}");
+    assert!(!models.join("source.obj").exists());
+    assert!(models.join("source (1).obj").exists());
+}
+
 #[tokio::test]
 async fn source_import_losing_a_file_during_store_preserves_removed_rows() {
     for revive in [false, true] {

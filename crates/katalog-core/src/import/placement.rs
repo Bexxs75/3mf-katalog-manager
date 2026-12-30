@@ -322,6 +322,56 @@ pub fn ensure_subfolders(
     Ok(current)
 }
 
+/// Moves an imported file into `dir` under the first free of the names `name(1)`, `name(2)`, ...
+/// and returns where it is now. A name is taken by anything on disk, and by any other catalog
+/// row: a removed model gets its path back on restore, and `files.path` is unique.
+pub(super) fn move_to_free_name(
+    conn: &Connection,
+    id: i64,
+    old: &Path,
+    dir: &Path,
+    name: impl Fn(u32) -> CmdResult<std::ffi::OsString>,
+    sensitive: &[PathBuf],
+) -> CmdResult<PathBuf> {
+    for number in 1..=999 {
+        let candidate = dir.join(name(number)?);
+        reject_if_sensitive_path(&candidate, sensitive)
+            .map_err(|_| CmdError::expected("protected"))?;
+        if candidate == old {
+            return Ok(candidate);
+        }
+        let reserved: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM files WHERE path = ?1 AND id != ?2)",
+                rusqlite::params![candidate.to_string_lossy(), id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("database: {e}"))?;
+        if !reserved {
+            // `move_file` links instead of renaming, so a target that appeared since the
+            // name was chosen is reported as AlreadyExists, never replaced. In the same
+            // directory the link keeps the inode and thus all file metadata, like a rename.
+            rename::race_point("before-move", &candidate);
+            match move_file(old, &candidate) {
+                Ok(()) => return Ok(candidate),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e.to_string().into()),
+            }
+        }
+        // The same file by another spelling (link, mapped drive) is in place already.
+        if let (Ok(source), Ok(target)) = (old.canonicalize(), candidate.canonicalize()) {
+            if source == target {
+                return if reserved {
+                    Err(CmdError::expected("moveFailed"))
+                } else {
+                    Ok(candidate)
+                };
+            }
+        }
+    }
+    Err(CmdError::expected("moveFailed"))
+}
+
 pub fn move_file_to_folder_with_conn(
     conn: &Connection,
     file_id: i64,
@@ -363,11 +413,31 @@ pub fn move_file_to_folder_with_conn(
         db::update_file_folder(conn, file_id, folder_id, &new_path.to_string_lossy())?;
         return Ok(());
     }
-    move_file(&old_path, &new_path).map_err(|e| e.to_string())?;
+    let numbered = |number| match (number, name.to_str()) {
+        (1, _) => Ok(name.to_os_string()),
+        (_, Some(name)) => Ok(rename::import_name(name, None, number).into()),
+        (_, None) => Err(CmdError::expected("moveFailed")),
+    };
+    let new_path = move_to_free_name(
+        conn,
+        file_id,
+        &old_path,
+        &target_dir,
+        numbered,
+        sensitive_dirs,
+    )?;
 
-    if let Err(db_err) =
-        db::update_file_folder(conn, file_id, folder_id, &new_path.to_string_lossy())
-    {
+    let updated = (|| -> Result<(), DbError> {
+        let tx = conn.unchecked_transaction()?;
+        let path = new_path.to_string_lossy();
+        db::update_file_folder(&tx, file_id, folder_id, &path)?;
+        if let Some(new_name) = new_path.file_name().filter(|new| *new != name) {
+            db::rename_file(&tx, file_id, &new_name.to_string_lossy(), &path)?;
+        }
+        tx.commit()?;
+        Ok(())
+    })();
+    if let Err(db_err) = updated {
         // Undo the physical move so file system and DB don't drift apart. move_file
         // never overwrites anything.
         if let Err(rollback_err) = move_file(&new_path, &old_path) {

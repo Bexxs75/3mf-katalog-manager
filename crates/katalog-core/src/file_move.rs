@@ -172,9 +172,18 @@ pub fn move_file(
         if folder_id.is_some() && file.folder_id == folder_id {
             return Ok(MoveOutcome::AlreadyThere);
         }
-        // Importing the target's own contents only needs a catalog assignment.
-        db::update_file_folder(conn, file_id, folder_id, &new_path.to_string_lossy())
-            .map_err(|e| MoveRefusal::new("error", e.to_string()))?;
+        // An explicit unassignment leaves the file inside its old directory. Remember
+        // the choice so the next catalog open can distinguish it from an old import.
+        let assign = || -> Result<(), db::error::DbError> {
+            let tx = conn.unchecked_transaction()?;
+            db::update_file_folder(&tx, file_id, folder_id, &new_path.to_string_lossy())?;
+            if folder_id.is_none() {
+                db::printer_link::set_setting(&tx, &format!("no_folder:{file_id}"), "1")?;
+            }
+            tx.commit()?;
+            Ok(())
+        };
+        assign().map_err(|e| MoveRefusal::new("error", e.to_string()))?;
         return Ok(MoveOutcome::Moved {
             from_folder_id: file.folder_id,
             from_path: file.path,

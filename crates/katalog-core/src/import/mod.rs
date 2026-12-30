@@ -159,6 +159,9 @@ pub struct ImportedEntry {
     pub path: String,
     pub file_id: String,
     pub folder_id: Option<String>,
+    /// The numbered name the model got because its own was taken in the target folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_as: Option<String>,
 }
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

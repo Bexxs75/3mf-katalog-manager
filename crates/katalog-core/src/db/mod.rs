@@ -42,7 +42,8 @@ pub fn migrations_current_version() -> i64 {
     migrations::CURRENT_SCHEMA_VERSION
 }
 
-pub use repository::set_auto_tag_limit;
+pub(crate) use repository::FolderPaths;
+pub use repository::{repair_missing_folders, set_auto_tag_limit};
 pub use repository::{
     add_tag_to_file, attach_folder_to_parent_by_path, connect, connect_with_report,
     delete_filament_spool, delete_file, delete_print_log_entry, delete_unused_tags,

@@ -113,6 +113,18 @@ it('shows the archive failure in the finished row with zero imported models', ()
   expect(row.getByText('Schreibfehler', {selector: 'div.import-meta'})).toBeVisible();
 });
 
+it('names the models that got a numbered name', () => {
+  const result: ImportJobResult = {
+    ...importResult, counts: { imported: 2, importedNotPlaced: 0, skipped: 0, duplicate: 0, archive: 0, known: 2 },
+    groups: { importedNotPlaced: [], skipped: [], duplicate: [], archive: [], imported: [
+      { path: '/dl/a.3mf', fileId: '1', folderId: '1' }, { path: '/dl/b.3mf', fileId: '2', folderId: '1', savedAs: 'b (2).3mf' },
+    ] },
+  };
+  render(<LanguageProvider><ImportProgressRow progress={importProgress} meta={{jobId:'j1',source:'files'}}
+    result={result} queued={0} onCancel={vi.fn()} onDismiss={vi.fn()} /></LanguageProvider>);
+  expect(screen.getByText(/^1 davon unter neuem Namen.*b \(2\)\.3mf$/)).toBeVisible();
+});
+
 it('keeps the green done state and plain label when nothing was skipped or left unplaced', () => {
   renderFinished({skipped: 0, importedNotPlaced: 0, imported: 4});
   expect(screen.getByText('Fertig')).toBeVisible();

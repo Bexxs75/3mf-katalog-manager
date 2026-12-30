@@ -100,6 +100,28 @@ fn failing_start(db: &Path, extra: &[(&str, &str)]) -> String {
 }
 
 #[tokio::test]
+async fn writable_start_repairs_in_place_imports_before_listing() {
+    let dir = Directory::new();
+    let mut config = dir.config();
+    config.write = true;
+    config.allowed_hosts = Some(vec!["localhost:8080".into()]);
+    let conn = db::connect(&config.db_path).unwrap();
+    conn.execute_batch(
+        "INSERT INTO folders (id, name, path) VALUES (7, 'models', '/models');
+         INSERT INTO files (name, path, file_type, file_size_bytes, imported_at)
+         VALUES ('cube.stl', '/models/cube.stl', 'stl', 1, '2026-01-01T00:00:00Z');",
+    )
+    .unwrap();
+    drop(conn);
+    let _app = initialize(config.clone()).await.unwrap();
+    let conn = db::open_read_only(&config.db_path).unwrap();
+    let models = katalog_core::read::list_file_summaries(&conn).unwrap();
+    let folders = katalog_core::read::list_folders(&conn).unwrap();
+    assert_eq!(models[0].folder_id, "7");
+    assert_eq!(folders[0].count, 1);
+}
+
+#[tokio::test]
 async fn missing_catalog_is_created_complete_even_below_missing_folders() {
     let dir = Directory::new();
     let mut config = dir.config();

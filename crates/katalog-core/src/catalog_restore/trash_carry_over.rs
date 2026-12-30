@@ -454,9 +454,11 @@ mod tests {
 
         fn fail_restore(&self) {
             // Fail the folder update inside restore_model's transaction, after the move.
+            // Opening the catalog assigned the folder already; without it there is an update.
             self.conn
                 .execute_batch(
-                    "CREATE TEMP TRIGGER fail_restore BEFORE UPDATE OF folder_id ON files
+                    "UPDATE files SET folder_id = NULL;
+                CREATE TEMP TRIGGER fail_restore BEFORE UPDATE OF folder_id ON files
                 BEGIN SELECT RAISE(ABORT, 'folder unavailable'); END;",
                 )
                 .unwrap();

@@ -713,7 +713,7 @@ export interface ImportJobResult {
   archivesSkipped: number;
   placementRequired: boolean;
   groups: {
-    imported: { path: string; fileId: string; folderId: string | null }[];
+    imported: { path: string; fileId: string; folderId: string | null; savedAs?: string }[];
     importedNotPlaced: { path: string; fileId: string; reason: 'sourceUnreachable' | 'unsafe' | 'storageFull' | 'storageOffline' | 'cancelled' | 'targetMissing' | 'moveFailed' | 'protected' | 'jobFailed' }[];
     duplicate: { path: string; kind: 'path' | 'hash'; existingFileId?: string | null; existingFileName?: string | null }[];
     skipped: { path: string; reason: SkipReason | 'unsupported' | 'notStarted' | 'sourceMissing' | 'sourceUnreachable' | 'storageFull' | 'unsafe' | 'emptyFolder' }[];

@@ -509,6 +509,11 @@ fn build_app_with_writer(
         crate::fileops_startup::check_readonly(&config.config)?;
         None
     };
+    // Journal recovery compares whole file rows, including their old folder assignment.
+    if let Some(writer) = &writer {
+        let conn = writer.conn.lock().unwrap_or_else(|e| e.into_inner());
+        katalog_core::db::repair_missing_folders(&conn);
+    }
     uploads::reconcile(&config.config, uploads.as_ref())?;
     let fileops_safety = Mutex::new(crate::fileops_safety::FileOpsSafety::new(
         config.config.file_ops_daily_limit as usize,

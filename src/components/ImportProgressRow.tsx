@@ -37,6 +37,8 @@ export function ImportProgressRow({ progress: p, meta, result, queued, onCancel,
   // Skipped or unplaced files must not look like plain success; the chip text changes too so colour is not the only cue.
   const issue = result && firstImportIssue(result, t);
   const withIssues = state === 'finished' && (!!issue || counts.skipped > 0 || counts.importedNotPlaced > 0);
+  // Imported under a numbered name, because the folder already has a file of that name.
+  const savedAs = result?.groups.imported.flatMap(file => file.savedAs ?? []) ?? [];
   const status = t(withIssues ? 'impFinishedWithIssues' : ({ queued: 'impQueued', scanning: 'impScanning', importing: 'impImporting', placing: 'impPlacing', cancelling: 'impCancelling', finished: 'impFinished', cancelled: 'impCancelled', failed: 'impFailed' } as const)[state]);
   const title = state === 'scanning' ? t('impSearching') : state === 'placing' ? t('impMoving').replace('{name}', displayName(meta.targetName ?? '')) : state === 'finished' ? formatCount(t('impModelsImported'), importedTotal) : state === 'cancelled' ? formatCount(t(result?.scanComplete === false ? 'impSearchStopped' : 'impStopped'), result?.scanComplete === false ? counts.known : counts.known - (result?.groups.skipped.filter(s => s.reason === 'notStarted').length ?? 0)) : state === 'failed' ? displayName(result?.jobError?.message ?? '') : target;
   const fraction = t(state === 'placing' ? 'impPlaced' : 'impOf').replace('{done}', n(p.done)).replace('{total}', n(p.total ?? counts.known));
@@ -49,6 +51,7 @@ export function ImportProgressRow({ progress: p, meta, result, queued, onCancel,
       <div className={`import-bar ${state === 'scanning' || state === 'queued' ? 'indeterminate' : ''}`} role="progressbar" aria-label={status} aria-valuemin={0} aria-valuemax={p.total ?? counts.known} aria-valuenow={state === 'scanning' || state === 'queued' ? undefined : p.done}><i style={state === 'scanning' || state === 'queued' ? undefined : {width: `${Math.min(100, (state === 'finished' ? 1 : p.done / Math.max(1, p.total ?? counts.known)) * 100)}%`}} /></div>
       <div className="import-meta">{state === 'failed' && result?.scanComplete === false && <>{formatCount(t('impSearchStopped'), counts.known)} · </>}{message}</div>
       {issue && <div className="import-meta">{displayName(issue)}</div>}
+      {savedAs.length > 0 && <div className="import-meta">{formatCount(t('undoRestoreRenamed'), savedAs.length)} {displayName(savedAs.slice(0, 3).join(', '))}{savedAs.length > 3 && ' …'}</div>}
       {state === 'finished' && archivesSkipped > 0 && <div className="import-meta">{formatCount(t('impArchivesSkipped'), archivesSkipped).replace('{import}', t('import')).replace('{files}', t('importFilesOption'))}</div>}
       <div className="import-counts">{([[importedTotal, 'impImported'], [counts.duplicate, 'impDuplicate'], [counts.skipped, 'impSkipped'], [counts.importedNotPlaced, 'impOfWhichNotPlaced'], [p.inFlight, 'impInFlight']] as const).map(([value, key]) => (value > 0 || key === 'impImported') && <span key={key} className={key === 'impSkipped' ? 'crit' : key === 'impDuplicate' || key === 'impOfWhichNotPlaced' ? 'warn' : undefined}><b>{n(value)}</b> {t(key)}</span>)}</div>
     </section>

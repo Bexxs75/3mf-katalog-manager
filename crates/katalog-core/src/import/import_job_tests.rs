@@ -695,28 +695,17 @@ fn folder_contents_name_collision_preserves_both_files_and_catalog_paths() {
     finish_models(&service, &job, &mut conn, &[source]);
     let result = job.result().unwrap();
     assert_partition(&result, 2);
-    assert_eq!(result.counts.imported, 1);
-    assert_eq!(result.counts.imported_not_placed, 1);
-    let failed = &result.groups.imported_not_placed[0];
-    assert_eq!(failed.reason, "moveFailed");
+    assert_eq!(result.counts.imported, 2);
     let files = db::list_files(&conn).unwrap();
-    assert_eq!(files.len(), 2);
-    let retained = files
-        .iter()
-        .find(|file| file.id.to_string() == failed.file_id)
-        .unwrap();
-    assert_eq!(retained.path, failed.path);
-    let destination = target.join("model.stl");
-    for (path, bytes) in originals {
-        if path == Path::new(&failed.path) {
-            assert_eq!(std::fs::read(&path).unwrap(), bytes);
-        } else {
-            assert!(!path.exists());
-            assert_eq!(std::fs::read(&destination).unwrap(), bytes);
-            assert!(files
-                .iter()
-                .any(|file| Path::new(&file.path) == destination));
-        }
+    let mut names: Vec<_> = files.iter().map(|file| file.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["model (2).stl", "model.stl"]);
+    for (entry, (path, bytes)) in result.groups.imported.iter().zip(originals) {
+        assert_eq!(Path::new(&entry.path), path);
+        assert!(!path.exists());
+        let row = files.iter().find(|file| file.id.to_string() == entry.file_id).unwrap();
+        assert_eq!(row.folder_id, Some(target_id));
+        assert_eq!(std::fs::read(&row.path).unwrap(), bytes);
     }
 }
 
@@ -1270,7 +1259,7 @@ fn drop_target_missing_on_disk_or_protected_moves_nothing() {
 }
 
 #[test]
-fn drop_with_a_name_collision_in_the_target_keeps_the_source() {
+fn drop_with_a_name_collision_in_the_target_gets_a_numbered_name() {
     let fixture = Fixture::new();
     let path = fixture.stl(1);
     let target = fixture.0.join("target");
@@ -1283,8 +1272,8 @@ fn drop_with_a_name_collision_in_the_target_keeps_the_source() {
     let job = dropped_job(&service, Some(id));
     finish_models(&service, &job, &mut conn, std::slice::from_ref(&path));
     let result = job.result().unwrap();
-    assert_eq!(result.groups.imported_not_placed[0].reason, "moveFailed");
-    assert!(path.exists());
+    assert_eq!(result.groups.imported[0].saved_as.as_deref(), Some("model_1 (2).stl"));
+    assert!(!path.exists() && target.join("model_1 (2).stl").exists());
     assert_eq!(std::fs::read(target.join("model_1.stl")).unwrap(), b"other");
 }
 
@@ -1552,7 +1541,7 @@ fn losing_a_confined_root_during_placement_is_not_a_deletion() {
 }
 
 #[test]
-fn confined_sources_gone_at_placement_are_skipped_but_collisions_stay_imported() {
+fn confined_sources_gone_at_placement_are_skipped_but_collisions_are_placed() {
     struct ChangeSources(PathBuf, PathBuf);
     impl ImportEvents for ChangeSources {
         fn emit(&self, name: &str, payload: serde_json::Value) {
@@ -1599,11 +1588,12 @@ fn confined_sources_gone_at_placement_are_skipped_but_collisions_stay_imported()
             .iter()
             .any(|entry| entry.path == path.to_string_lossy() && entry.reason == "sourceMissing"));
     }
-    assert_eq!(result.groups.imported_not_placed[0].reason, "moveFailed");
+    assert_eq!(result.counts.imported, 1);
     let rows = db::list_files(&conn).unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].path, paths[2].to_string_lossy());
-    assert!(paths[2].exists() && paths[1].with_extension("renamed").exists());
+    assert_eq!(Path::new(&rows[0].path), target.join("model_3 (2).stl"));
+    assert!(!paths[2].exists() && paths[1].with_extension("renamed").exists());
+    assert_eq!(std::fs::read(target.join("model_3.stl")).unwrap(), b"existing");
     let legacy = job.take_legacy().unwrap();
     assert_eq!(legacy.imported.len(), 1);
     assert_eq!(legacy.imported[0].path, rows[0].path);
@@ -1655,4 +1645,238 @@ fn a_restored_row_whose_source_vanishes_stays_removed_instead_of_being_deleted()
 
     let row = db::get_file(&conn, file).unwrap().expect("metadata is kept");
     assert!(row.deleted_at.is_some());
+}
+
+#[test]
+fn catalog_parent_on_drop_and_reimport() {
+    let dir = Fixture::new();
+    let mut conn = db::connect_in_memory().unwrap();
+    let mut stored = dir.0.join(".").to_string_lossy().into_owned();
+    if crate::disk_sync::CASE_INSENSITIVE_PATHS {
+        stored = stored.to_uppercase();
+    }
+    if cfg!(windows) {
+        stored = stored.replace('\\', "/");
+    }
+    let folder = db::insert_folder_with_parent(&conn, "models", None, &stored).unwrap();
+    let path = dir.stl(1);
+    let import = |conn: &mut Connection, expected: Option<i64>| {
+        let service = ImportJobs::default();
+        let job = dropped_job(&service, None);
+        finish_models(&service, &job, conn, std::slice::from_ref(&path));
+        let result = job.result().unwrap();
+        assert_eq!(
+            result.groups.imported[0].folder_id,
+            expected.map(|id| id.to_string())
+        );
+        let row = db::list_files(conn).unwrap().pop().unwrap();
+        assert_eq!(row.folder_id, expected);
+        assert_eq!(Path::new(&row.path), path);
+        row.id
+    };
+    let id = import(&mut conn, Some(folder));
+    crate::catalog_removal::remove_files(&conn, &[id]).unwrap();
+    conn.execute("UPDATE files SET folder_id = NULL", [])
+        .unwrap();
+    assert_eq!(import(&mut conn, Some(folder)), id);
+    crate::file_move::move_file(
+        &crate::file_move::StdFileMoveFs,
+        &conn,
+        id,
+        None,
+        &[],
+        false,
+    )
+    .unwrap();
+    crate::catalog_removal::remove_files(&conn, &[id]).unwrap();
+    assert_eq!(import(&mut conn, None), id);
+}
+
+#[test]
+fn catalog_parent_repaired_on_open_except_explicit_no_folder() {
+    let dir = Fixture::new();
+    let database = dir.0.join("catalog.db");
+    let conn = db::connect(&database).unwrap();
+    let folder = db::ensure_folder_path(&conn, &dir.0, &dir.0).unwrap();
+    let other = db::insert_folder(&conn, "other").unwrap();
+    for (path, assigned) in [
+        (dir.stl(1), None),
+        (dir.stl(2), Some(folder)),
+        (dir.stl(3), Some(other)),
+        (dir.0.join("nested/a.stl"), None),
+        (dir.stl(5), None),
+    ] {
+        db::test_insert_minimal_file(&conn, path.to_str().unwrap(), assigned).unwrap();
+    }
+    crate::file_move::move_file(&crate::file_move::StdFileMoveFs, &conn, 2, None, &[], false)
+        .unwrap();
+    crate::catalog_removal::remove_files(&conn, &[5]).unwrap();
+    // A backup is a copy of the database; the choice travels with it.
+    let backup = dir.0.join("backup.db");
+    conn.backup(rusqlite::MAIN_DB, &backup, rusqlite::backup::NO_PROGRESS).unwrap();
+    drop(conn);
+    for database in [&database, &database, &backup] {
+        let conn = db::connect(database).unwrap();
+        let assigned = |id| db::get_file(&conn, id).unwrap().unwrap().folder_id;
+        assert_eq!(assigned(1), Some(folder));
+        assert_eq!(assigned(2), None);
+        assert_eq!(assigned(3), Some(other));
+        assert_eq!(assigned(4), None);
+        assert_eq!(assigned(5), None);
+    }
+}
+
+#[test]
+fn catalog_parent_placement_preserves_deleted_rows_and_both_files() {
+    for trash in [true, false] {
+        let dir = Fixture::new();
+        let incoming = Fixture::new();
+        let mut conn = db::connect_in_memory().unwrap();
+        let folder = db::ensure_folder_path(&conn, &dir.0, &dir.0).unwrap();
+        let original = dir.stl(1);
+        let mut file = files::read_model_file(&original, None).unwrap();
+        file.folder_id = Some(folder);
+        let id = db::insert_file_within_tx(&conn, &file).unwrap();
+        let old = std::fs::read(&original).unwrap();
+        if trash {
+            let saved = dir.0.join("trash.stl");
+            std::fs::rename(&original, &saved).unwrap();
+            db::soft_delete_file(&conn, id, saved.to_str(), "2026-01-01T00:00:00Z").unwrap();
+        } else {
+            crate::catalog_removal::remove_files(&conn, &[id]).unwrap();
+        }
+        let source = incoming.0.join("model_1.stl");
+        std::fs::rename(incoming.stl(2), &source).unwrap();
+        let bytes = std::fs::read(&source).unwrap();
+        let occupied = dir.0.join("model_1 (2).stl");
+        std::fs::write(&occupied, b"keep").unwrap();
+        let reserved = dir.0.join("model_1 (3).stl");
+        db::test_insert_minimal_file(&conn, reserved.to_str().unwrap(), Some(folder)).unwrap();
+        let service = ImportJobs::default();
+        let job = dropped_job(&service, Some(folder));
+        finish_models(&service, &job, &mut conn, std::slice::from_ref(&source));
+        let result = job.result().unwrap();
+        assert_eq!(result.counts.imported, 1);
+        let new_id = result.groups.imported[0].file_id.parse().unwrap();
+        let new = db::get_file(&conn, new_id).unwrap().unwrap();
+        assert_eq!(new.folder_id, Some(folder));
+        assert_eq!(new.name, "model_1 (4).stl");
+        assert!(!reserved.exists());
+        let removed = db::get_file(&conn, id).unwrap().unwrap();
+        assert!(removed.deleted_at.is_some());
+        crate::model_trash::restore_file(
+            &crate::model_trash::StdModelTrashFs,
+            &conn,
+            &removed,
+            id,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(original).unwrap(), old);
+        assert_eq!(std::fs::read(occupied).unwrap(), b"keep");
+        assert!(!source.exists(), "an import moves its source, numbered or not");
+        assert_eq!(std::fs::read(new.path).unwrap(), bytes);
+        assert_eq!(
+            result.groups.imported[0].saved_as.as_deref(),
+            Some("model_1 (4).stl")
+        );
+    }
+}
+
+/// The name is taken by a file the catalog does not know (disk sync not applied), or by the row of
+/// a model whose file is gone. Neither is touched, and the model still lands in the folder.
+#[test]
+fn catalog_parent_placement_numbers_a_taken_name() {
+    for on_disk in [true, false] {
+        let dir = Fixture::new();
+        let incoming = Fixture::new();
+        let mut conn = db::connect_in_memory().unwrap();
+        let folder = db::ensure_folder_path(&conn, &dir.0, &dir.0).unwrap();
+        let taken = dir.0.join("model_2.stl");
+        if on_disk {
+            std::fs::write(&taken, b"unknown").unwrap();
+        } else {
+            db::test_insert_minimal_file(&conn, taken.to_str().unwrap(), Some(folder)).unwrap();
+        }
+        let sources = [incoming.stl(2), incoming.stl(3)];
+        let bytes = std::fs::read(&sources[0]).unwrap();
+        let service = ImportJobs::default();
+        let job = dropped_job(&service, Some(folder));
+        finish_models(&service, &job, &mut conn, &sources);
+        let result = job.result().unwrap();
+        assert_eq!(result.state, ImportState::Finished);
+        assert_eq!(result.counts.imported, 2);
+        let saved_as: Vec<_> = result.groups.imported.iter().map(|f| f.saved_as.as_deref()).collect();
+        assert_eq!(saved_as, [Some("model_2 (2).stl"), None]);
+        let row = db::get_file(&conn, result.groups.imported[0].file_id.parse().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!((row.name.as_str(), row.folder_id), ("model_2 (2).stl", Some(folder)));
+        assert_eq!(std::fs::read(&row.path).unwrap(), bytes);
+        assert!(!sources[0].exists());
+        assert_eq!(std::fs::read(&taken).ok().as_deref(), on_disk.then_some(&b"unknown"[..]));
+    }
+}
+
+/// The dropped file is the one in the folder, reached by another spelling (link, mapped drive).
+#[cfg(unix)]
+#[test]
+fn catalog_parent_placement_keeps_the_name_of_a_file_already_there() {
+    let dir = Fixture::new();
+    let links = Fixture::new();
+    let alias = links.0.join("alias");
+    std::os::unix::fs::symlink(&dir.0, &alias).unwrap();
+    let mut conn = db::connect_in_memory().unwrap();
+    let folder = db::ensure_folder_path(&conn, &dir.0, &dir.0).unwrap();
+    let file = dir.stl(1);
+    let service = ImportJobs::default();
+    let job = dropped_job(&service, Some(folder));
+    finish_models(&service, &job, &mut conn, &[alias.join("model_1.stl")]);
+    assert_eq!(job.result().unwrap().counts.imported, 1);
+    let row = db::list_files(&conn).unwrap().pop().unwrap();
+    assert_eq!((Path::new(&row.path), row.folder_id), (file.as_path(), Some(folder)));
+    assert!(file.exists());
+}
+
+#[test]
+fn catalog_parent_placement_undoes_a_numbered_move_when_the_row_cannot_follow() {
+    let dir = Fixture::new();
+    let incoming = Fixture::new();
+    let conn = db::connect_in_memory().unwrap();
+    let folder = db::ensure_folder_path(&conn, &dir.0, &dir.0).unwrap();
+    std::fs::write(dir.0.join("model_1.stl"), b"unknown").unwrap();
+    let source = incoming.stl(1);
+    let id = db::test_insert_minimal_file(&conn, source.to_str().unwrap(), None).unwrap();
+    conn.execute_batch("CREATE TRIGGER no_name BEFORE UPDATE OF name ON files BEGIN SELECT RAISE(ABORT, 'injected'); END;").unwrap();
+    assert!(placement::move_file_to_folder_with_conn(&conn, id, Some(folder), &[]).is_err());
+    let row = db::get_file(&conn, id).unwrap().unwrap();
+    assert_eq!((Path::new(&row.path), row.folder_id), (source.as_path(), None));
+    assert!(source.exists());
+    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+}
+
+/// A repair that cannot run must not keep the catalog from opening.
+#[test]
+fn catalog_parent_repair_failure_does_not_block_the_catalog() {
+    let dir = Fixture::new();
+    let database = dir.0.join("catalog.db");
+    let conn = db::connect(&database).unwrap();
+    db::ensure_folder_path(&conn, &dir.0, &dir.0).unwrap();
+    db::test_insert_minimal_file(&conn, dir.stl(1).to_str().unwrap(), None).unwrap();
+    conn.execute_batch("CREATE TRIGGER no_repair BEFORE UPDATE OF folder_id ON files BEGIN SELECT RAISE(ABORT, 'injected'); END;").unwrap();
+    drop(conn);
+    let conn = db::connect(&database).unwrap();
+    assert_eq!(db::list_files(&conn).unwrap()[0].folder_id, None);
+}
+
+/// Catalogs from before folders had a path keep NULL there; importing and repairing skip them.
+#[test]
+fn catalog_parent_ignores_folders_without_a_path() {
+    let dir = Fixture::new();
+    let mut conn = db::connect_in_memory().unwrap();
+    conn.execute("INSERT INTO folders (name) VALUES ('old')", []).unwrap();
+    let service = ImportJobs::default();
+    let job = dropped_job(&service, None);
+    finish_models(&service, &job, &mut conn, &[dir.stl(1)]);
+    assert_eq!(job.result().unwrap().counts.imported, 1);
 }

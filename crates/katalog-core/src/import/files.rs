@@ -1018,6 +1018,27 @@ fn store_transaction_controlled(
                 row.id == folder.id && Path::new(&row.path) == folder.root);
             if !valid { return Err(CmdError::expected("targetMissing")); }
         }
+        let mut paths = None;
+        let import_folder = |item: &PendingImport, paths: &mut Option<db::FolderPaths>| -> Result<Option<i64>, DbError> {
+            if let Some(folder) = &options.fixed_folder {
+                return Ok(Some(folder.id));
+            }
+            if let Some((root, dir)) = item.folder_root.as_deref().zip(item.path.parent()) {
+                // A new import root belongs below its catalogued parent. Existing roots keep their place.
+                *paths = None;
+                let root_is_new = !db::folder_path_exists(&tx, root)?;
+                let id = db::ensure_folder_path(&tx, root, dir)?;
+                if root_is_new {
+                    db::attach_folder_to_parent_by_path(&tx, root)?;
+                }
+                return Ok(Some(id));
+            }
+            let folders = match paths {
+                Some(folders) => folders,
+                None => paths.insert(db::FolderPaths::load(&tx)?),
+            };
+            Ok(folders.parent_id(&item.path))
+        };
         for item in pending {
             // A model that was only removed from the catalog (no trash copy, its file stayed on disk)
             // and is added again comes back with everything it had instead of counting as a duplicate.
@@ -1035,20 +1056,15 @@ fn store_transaction_controlled(
                     // its folder rows are back (rebuilt from the remembered root like a restore), or once the
                     // caller named the folder explicitly or imported below a root of its own.
                     let from_folder_removal: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM folder_trash_origin WHERE file_id = ?1)", [id], |r| r.get(0))?;
-                    let folder_id = if let Some(folder) = &options.fixed_folder { Some(folder.id) } else { match item.folder_root.as_deref().zip(item.path.parent()) {
-                        Some((root, dir)) => {
-                            let root_is_new = !db::folder_path_exists(&tx, root)?;
-                            let folder = db::ensure_folder_path(&tx, root, dir)?;
-                            if root_is_new { db::attach_folder_to_parent_by_path(&tx, root)?; }
-                            Some(folder)
-                        }
-                        None => None,
-                    }};
+                    let keep_unassigned = options.fixed_folder.is_none() && item.folder_root.is_none()
+                        && db::printer_link::get_setting(&tx, &format!("no_folder:{id}"))?.is_some();
+                    let folder_id = if keep_unassigned { None } else { import_folder(item, &mut paths)? };
                     if let Some(folder_id) = folder_id {
                         tx.execute("UPDATE files SET folder_id = ?1 WHERE id = ?2", rusqlite::params![folder_id, id])?;
                         tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
                         crate::catalog_removal::clear_folder_removal_root(&tx, id)?;
                     } else if from_folder_removal {
+                        paths = None;
                         crate::model_trash::rebuild_folders_after_removal(&tx, id, Path::new(&item.new_file.path))?;
                     }
                     let file = db::get_file(&tx, id)?.ok_or_else(|| DbError::Other("restored file missing".into()))?;
@@ -1085,20 +1101,7 @@ fn store_transaction_controlled(
             }
             control(&tx, "SAVEPOINT import_file").map_err(database_error)?;
             let stored: Result<ModelFileDto, DbError> = (|| {
-                item.new_file.folder_id = if let Some(folder) = &options.fixed_folder { Some(folder.id) } else { match item.folder_root.as_deref().zip(item.path.parent()) {
-                    Some((root, dir)) => {
-                        // `ensure_folder_path` creates the import root without a parent. A root that
-                        // is new here is hung below its catalogued parent folder, as the archive
-                        // import does; a root that already exists keeps its place in the tree.
-                        let root_is_new = !db::folder_path_exists(&tx, root)?;
-                        let id = db::ensure_folder_path(&tx, root, dir)?;
-                        if root_is_new {
-                            db::attach_folder_to_parent_by_path(&tx, root)?;
-                        }
-                        Some(id)
-                    }
-                    None => None,
-                }};
+                item.new_file.folder_id = import_folder(item, &mut paths)?;
                 let id = db::insert_file_within_tx(&tx, &item.new_file)?;
                 let file = db::get_file(&tx, id)?.ok_or_else(|| DbError::Other("imported file missing".into()))?;
                 let spools = db::list_filament_spools_with_images(&tx, options.fixed_folder.is_none())?;
