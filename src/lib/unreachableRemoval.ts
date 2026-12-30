@@ -22,6 +22,7 @@ export interface UnreachableQuestion {
 }
 let question: UnreachableQuestion | null = null;
 let dialogs = 0;
+let running = false;
 const listeners = new Set<() => void>();
 const set = (next: UnreachableQuestion | null) => { question = next; listeners.forEach(listener => listener()); };
 
@@ -43,7 +44,13 @@ export function useUnreachableQuestion(): UnreachableQuestion | null {
  */
 export async function offerUnreachableRemoval(fileIds: string[], folder: string | null = null): Promise<string[]> {
   const ids = [...new Set(fileIds)];
-  if (!ids.length || dialogs === 0 || question) return [];
+  // One removal at a time, from the question to the end of its request: while a password is being
+  // checked no question is shown, and a second removal must not take the dialog in that gap.
+  if (!ids.length || dialogs === 0 || running) return [];
+  running = true;
+  try { return await askAndRemove(ids, folder); } finally { running = false; }
+}
+async function askAndRemove(ids: string[], folder: string | null): Promise<string[]> {
   const web = isReadOnly();
   let needsPassword = web && ids.length >= REMOVAL_PASSWORD_FROM;
   let error: string | null = null;
@@ -61,7 +68,8 @@ export async function offerUnreachableRemoval(fileIds: string[], folder: string 
     } catch (reason) {
       // A refused password changed nothing: the same question again, with the field and the reason.
       const kind = (reason as { kind?: unknown } | null)?.kind;
-      if (kind !== 'password_invalid' && kind !== 'password_required') throw reason;
+      // Nobody left to ask again (the dialog went away meanwhile): the refusal goes to the caller.
+      if ((kind !== 'password_invalid' && kind !== 'password_required') || dialogs === 0) throw reason;
       needsPassword = true; error = fileOpsMessage(kind);
     }
   }
