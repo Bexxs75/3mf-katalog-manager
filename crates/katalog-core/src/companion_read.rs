@@ -5,7 +5,7 @@
 //! A caller never passes a path: everything comes from the database row.
 
 use std::fs::File;
-use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -419,43 +419,144 @@ fn cad_entry(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Seeks can skip arbitrary model data but never replenish the read budget.
-struct CadReader<'a>(io::Take<&'a mut File>);
-
-impl Read for CadReader<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.0.limit() == 0 && !buf.is_empty() {
-            return Err(io::Error::other("CAD preview read limit exceeded"));
-        }
-        self.0.read(buf)
-    }
+fn le16(bytes: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(*bytes.get(at..)?.first_chunk()?))
 }
 
-impl Seek for CadReader<'_> {
-    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
-        self.0.get_mut().seek(pos)
+fn le32(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(*bytes.get(at..)?.first_chunk()?))
+}
+
+/// Only classic, single-disk ZIPs with absolute offsets. Never build an archive
+/// index or allocate from a ZIP64 count or extensible data sector.
+fn cad_directory(file: &mut File) -> Option<(Vec<u8>, u64, u16)> {
+    let len = file.seek(SeekFrom::End(0)).ok()?;
+    let mut tail = vec![0; len.min(65536 + 22) as usize];
+    let start = len - tail.len() as u64;
+    file.seek(SeekFrom::Start(start)).ok()?;
+    file.read_exact(&mut tail).ok()?;
+    let pos = tail
+        .windows(22)
+        .enumerate()
+        .rev()
+        .find_map(|(pos, record)| {
+            (record.starts_with(b"PK\x05\x06")
+                && pos + 22 + usize::from(le16(record, 20)?) == tail.len())
+            .then_some(pos)
+        })?;
+    let end = start + pos as u64;
+    // With a maximum-length comment the locator can precede the search window.
+    let mut signature = [0; 4];
+    file.seek(SeekFrom::Start(end.checked_sub(20)?)).ok()?;
+    file.read_exact(&mut signature).ok()?;
+    let record = tail.get(pos..)?;
+    let count = le16(record, 10)?;
+    let size = le32(record, 12)?;
+    let offset = le32(record, 16)?;
+    if signature == *b"PK\x06\x07"
+        || le32(record, 4)? != 0
+        || le16(record, 8)? != count
+        || usize::from(count) > crate::archive::MAX_ENTRIES
+        || size > 8 * 1024 * 1024
+        || offset == u32::MAX
+        || u64::from(offset) + u64::from(size) != end
+    {
+        return None;
     }
+    let mut directory = vec![0; size as usize];
+    file.seek(SeekFrom::Start(offset.into())).ok()?;
+    file.read_exact(&mut directory).ok()?;
+    Some((directory, offset.into(), count))
+}
+
+fn cad_thumbnail(file: &mut File, name: &[u8]) -> Option<Vec<u8>> {
+    const LIMIT: u32 = 1024 * 1024;
+    let (directory, directory_start, count) = cad_directory(file)?;
+    let mut rest = directory.as_slice();
+    let mut found = None;
+    for _ in 0..count {
+        let (header, fields) = rest.split_first_chunk::<46>()?;
+        if !header.starts_with(b"PK\x01\x02")
+            || le16(header, 34)? != 0
+            || le32(header, 20)? == u32::MAX
+            || le32(header, 24)? == u32::MAX
+            || le32(header, 42)? == u32::MAX
+        {
+            return None;
+        }
+        let n = usize::from(le16(header, 28)?);
+        let extra = usize::from(le16(header, 30)?);
+        let comment = usize::from(le16(header, 32)?);
+        rest = fields.get(n + extra + comment..)?;
+        if fields.get(..n)? == name {
+            found = Some(header);
+        }
+    }
+    if !rest.is_empty() {
+        return None;
+    }
+    let header = found?;
+    let flags = le16(header, 8)?;
+    let method = le16(header, 10)?;
+    let compressed = le32(header, 20)?;
+    let size = le32(header, 24)?;
+    let offset = u64::from(le32(header, 42)?);
+    if flags & 1 != 0 || !matches!(method, 0 | 8) || compressed > LIMIT || size > LIMIT {
+        return None;
+    }
+
+    let mut local = [0; 30];
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    file.read_exact(&mut local).ok()?;
+    let data = offset + 30 + name.len() as u64 + u64::from(le16(&local, 28)?);
+    if !local.starts_with(b"PK\x03\x04")
+        || le16(&local, 6)? != flags
+        || le16(&local, 8)? != method
+        || le32(&local, 18)? == u32::MAX
+        || le32(&local, 22)? == u32::MAX
+        // With a data descriptor, local sizes and CRC can be zero.
+        || (flags & 8 == 0 && local[14..26] != header[16..28])
+        || usize::from(le16(&local, 26)?) != name.len()
+        || data + u64::from(compressed) > directory_start
+    {
+        return None;
+    }
+    let mut local_name = vec![0; name.len()];
+    file.read_exact(&mut local_name).ok()?;
+    if local_name != name {
+        return None;
+    }
+    file.seek(SeekFrom::Start(data)).ok()?;
+    let mut bytes = vec![0; compressed as usize];
+    file.read_exact(&mut bytes).ok()?;
+    let png = if method == 8 {
+        let mut output = vec![0; size as usize];
+        let mut decoder = flate2::Decompress::new(false);
+        let status = decoder
+            .decompress(&bytes, &mut output, flate2::FlushDecompress::Finish)
+            .ok()?;
+        if status != flate2::Status::StreamEnd
+            || decoder.total_in() != u64::from(compressed)
+            || decoder.total_out() != u64::from(size)
+        {
+            return None;
+        }
+        output
+    } else {
+        bytes
+    };
+    let mut crc = flate2::Crc::new();
+    crc.update(&png);
+    (png.len() == size as usize && crc.sum() == le32(header, 16)?).then_some(png)
 }
 
 /// Read from the checked handle only. The webview decodes the PNG and falls back
 /// to the attachment icon if the pixel data is corrupt.
 fn cad_png(file: &mut File, entry: &str) -> Option<Vec<u8>> {
-    const LIMIT: u64 = 1024 * 1024;
-    const READ_BUDGET: u64 = 8 * 1024 * 1024;
-    if crate::archive::zip_declared_entries(file).ok()?? > crate::archive::MAX_ENTRIES as u64 {
-        return None;
-    }
-    // Even a few entries can have huge names, extra fields or comments.
-    let reader = BufReader::new(CadReader(file.take(READ_BUDGET)));
-    let mut archive = zip::ZipArchive::new(reader).ok()?;
-    let metadata = archive.metadata();
-    let info = metadata.entry(archive.index_for_name(entry)?).ok()?;
-    if info.compressed_size() > LIMIT || info.size() > LIMIT {
-        return None;
-    }
-    let png = crate::threemf::plate_overview::read_png(&mut archive, entry, LIMIT)?;
+    let png = cad_thumbnail(file, entry.as_bytes())?;
     // Signature, IHDR, at least one data chunk and IEND.
     if png.len() < 57
+        || !png.starts_with(b"\x89PNG\r\n\x1a\n")
         || png.get(8..16)? != b"\0\0\0\rIHDR"
         || !png.ends_with(b"\0\0\0\0IEND\xae\x42\x60\x82")
     {
@@ -524,18 +625,115 @@ mod tests {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
 
-    fn cad_preview(entries: usize, padding: usize, model_bytes: u64) -> Option<String> {
+    fn thumbnail_png() -> Vec<u8> {
         use base64::Engine;
+        base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+            .unwrap()
+    }
+
+    fn thumbnail_zip(method: zip::CompressionMethod, padding: usize) -> Vec<u8> {
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default().compression_method(method);
+        zip.start_file("cache/thumbnail.png", options).unwrap();
+        zip.write_all(&thumbnail_png()).unwrap();
+        zip.write_all(&vec![0; padding]).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    fn sc_preview(bytes: &[u8]) -> Option<String> {
+        use std::io::Write;
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(bytes).unwrap();
+        preview_data_uri(&mut file, Vec::new(), CompanionKind::Other, "part.sc").unwrap()
+    }
+
+    #[test]
+    fn cad_preview_reads_stored_and_deflated_with_comment() {
+        for method in [
+            zip::CompressionMethod::Stored,
+            zip::CompressionMethod::Deflated,
+        ] {
+            let mut bytes = thumbnail_zip(method, 0);
+            let comment = b"PK\x05\x06 followed by a false end record";
+            let n = bytes.len();
+            bytes[n - 2..].copy_from_slice(&(comment.len() as u16).to_le_bytes());
+            bytes.extend_from_slice(comment);
+            assert!(sc_preview(&bytes).is_some());
+        }
+    }
+
+    #[test]
+    fn cad_preview_rejects_locator_before_maximum_comment_window() {
+        let mut bytes = thumbnail_zip(zip::CompressionMethod::Stored, 0);
+        let end = bytes.len() - 22;
+        let central = le32(&bytes, end + 16).unwrap() as usize;
+        // Put the locator in an otherwise valid entry comment so offsets still agree.
+        bytes[central + 32..central + 34].copy_from_slice(&20u16.to_le_bytes());
+        let size = (end - central + 20) as u32;
+        bytes[end + 12..end + 16].copy_from_slice(&size.to_le_bytes());
+        bytes[end + 20..].copy_from_slice(&u16::MAX.to_le_bytes());
+        bytes.splice(end..end, [0; 20]);
+        bytes.resize(bytes.len() + usize::from(u16::MAX), 0);
+        assert!(sc_preview(&bytes).is_some());
+        bytes[end..end + 4].copy_from_slice(b"PK\x06\x07");
+        assert!(sc_preview(&bytes).is_none());
+    }
+
+    #[test]
+    fn cad_preview_rejects_zip64_and_invalid_ranges() {
+        let bytes = thumbnail_zip(zip::CompressionMethod::Stored, 0);
+        let end = bytes.len() - 22;
+        let central = le32(&bytes, end + 16).unwrap() as usize;
+        assert!(sc_preview(&bytes[..end + 21]).is_none());
+        for (at, patch) in [
+            (end + 8, &[0xff; 4][..]),
+            (end + 12, &[0xff; 4]),
+            (end + 16, &[0xff; 4]),
+            (end + 12, &[1; 4]),
+            (end + 16, &[0; 4]),
+            (central + 20, &[0xff; 4]),
+            (central + 24, &[0xff; 4]),
+            (central + 42, &[0xff; 4]),
+            (central + 28, &[0xff; 2]),
+            (central + 30, &[0xff; 2]),
+            (central + 32, &[0xff; 2]),
+            (central + 8, &[1]),
+            (central + 10, &[12]),
+            (26, &[0xff; 2]),
+            (28, &[0xff; 2]),
+            (30, &[0]),
+        ] {
+            let mut bad = bytes.clone();
+            bad[at..at + patch.len()].copy_from_slice(patch);
+            assert!(sc_preview(&bad).is_none(), "patch at {at}");
+        }
+    }
+
+    #[test]
+    fn cad_preview_rejects_deflate_bomb_with_forged_sizes() {
+        let mut bytes = thumbnail_zip(zip::CompressionMethod::Deflated, 2 * 1024 * 1024);
+        let central = le32(&bytes, bytes.len() - 6).unwrap() as usize;
+        // The declared prefix alone is a valid PNG, including its ZIP checksum.
+        let png = thumbnail_png();
+        let mut crc = flate2::Crc::new();
+        crc.update(&png);
+        for at in [14, central + 16] {
+            bytes[at..at + 4].copy_from_slice(&crc.sum().to_le_bytes());
+            bytes[at + 8..at + 12].copy_from_slice(&(png.len() as u32).to_le_bytes());
+        }
+        assert!(sc_preview(&bytes).is_none());
+    }
+
+    fn cad_preview(entries: usize, padding: usize, model_bytes: u64) -> Option<String> {
         use std::io::Write;
 
         let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored);
         zip.start_file("thumbnails/Thumbnail.png", options).unwrap();
-        let png = base64::engine::general_purpose::STANDARD
-            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
-            .unwrap();
-        zip.write_all(&png).unwrap();
+        zip.write_all(&thumbnail_png()).unwrap();
         let suffix = "x".repeat(padding);
         for i in 0..entries {
             zip.start_file(format!("{i}{suffix}"), options).unwrap();

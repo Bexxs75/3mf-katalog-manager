@@ -107,7 +107,7 @@ fn check_zip_method<R: std::io::Read>(
 /// `ZipArchive::new` parses the WHOLE central directory into memory before
 /// anything can be limited, so a crafted archive with millions of tiny entries
 /// has to be refused first.
-pub(crate) fn zip_declared_entries(file: &mut File) -> std::io::Result<Option<u64>> {
+fn zip_declared_entries(file: &mut File) -> std::io::Result<Option<u64>> {
     const EOCD_LEN: u64 = 22;
     let len = file.seek(SeekFrom::End(0))?;
     let tail_len = len.min(EOCD_LEN + 4 + (1 << 16));

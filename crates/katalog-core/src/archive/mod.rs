@@ -15,7 +15,6 @@ mod origin;
 mod paths;
 
 pub use extract::{extract_archive, extract_archive_with};
-pub(crate) use formats::zip_declared_entries;
 pub use paths::{safe_folder_name, safe_relative_path};
 
 use std::fmt;
