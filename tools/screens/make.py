@@ -215,7 +215,7 @@ def main() -> int:
         newfile = out / f"{e['id']}.{lang}.{fmt}"
         newfile.write_bytes(data)
         row["new"] = name
-        row["note"] = "; ".join(notes + ([f"unmocked commands: {unknown}"] if unknown and False else []))
+        row["note"] = "; ".join(notes + ([f"unmocked commands: {unknown}"] if unknown else []))
         if tgt.exists():
             from PIL import Image
             old = Image.open(tgt)
@@ -231,6 +231,9 @@ def main() -> int:
         row["fmt"] = fmt
         rows.append(row)
     report = write_report([{k: v for k, v in r.items() if k not in ("bytes",)} for r in rows], out, a.threshold)
+    unmocked = sorted({c for r in results.values() if not isinstance(r, str) for c in r[2]})
+    if unmocked:
+        print(f"unmocked commands: {', '.join(unmocked)}")
     stale = [r for r in rows if r["status"] != "ok"]
     print(f"\n{len(rows)} pictures in {time.time() - t0:.0f} s, {len(stale)} not ok, {failed} failed")
     for r in sorted(stale, key=lambda r: (r["score"] is None, r["score"] or 0)):

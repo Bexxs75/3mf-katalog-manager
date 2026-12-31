@@ -85,7 +85,8 @@ class Session:
         await p.send("Network.enable")
         await p.send("Network.setUserAgentOverride", userAgent=(await p.js("navigator.userAgent")), acceptLanguage=locale)
         await p.send("Page.addScriptToEvaluateOnNewDocument", source=mock)
-        await p.send("Page.navigate", url=self.url)
+        window = fx.get("__window")  # "settings": the page of the settings window
+        await p.send("Page.navigate", url=self.url + (f"?window={window}" if window else ""))
         await p.wait_for("document.readyState === 'complete' && document.body.innerText.length > 50")
         await asyncio.sleep(1.5)
         await p.js(HELPERS)

@@ -14,17 +14,17 @@ TX = {
                catalog="Katalog", info="Info", settings="EINSTELLUNGEN", import_="Importieren", files="Dateien...", archive="Archive entpacken", extract="Entpacken",
                list_btn="Liste", favorites="Favoriten", queue="Warteschlange", queue_last="Wabenregal.stl", review="Prüfen", new_prints="Neue Drucke", report="Fehler melden",
                log_yes="Ja, Logdatei anhängen", update_now="Jetzt aktualisieren", reset="Katalog zurücksetzen …", tags="TAGS",
-               remove_folder_item="entfernen"),
+               remove_folder_item="entfernen", remove_menu="Aus Katalog entfernen"),
     "en": dict(new_folder="New folder", haushalt="Household", collection="Christmas Market Project", rocket="Rocket.3mf", select=["Rocket.3mf", "Spinning Top.3mf", "Spiral Vase.3mf"],
                view3d="3D view", cost="Estimated material cost", printers="PRINTERS", add_spool="Add spool", resin="Resin",
                nav_filament="Material Manager", nav_settings="Settings", nav_trash="Trash", general="General", slicer="Slicers & services",
                catalog="Catalog", info="Info", settings="SETTINGS", import_="Import", files="Files...", archive="Extract archives", extract="Extract", new_prints="New prints",
                list_btn="List", favorites="Favorites", queue="Print Queue", queue_last="Honeycomb Shelf.stl", review="Review", report="Report a bug",
                log_yes="Yes, attach the log file", update_now="Update now", reset="Reset catalog …", tags="TAGS",
-               remove_folder_item="remove"),
+               remove_folder_item="remove", remove_menu="Remove from catalog"),
 }
-VERSION, NEXT = "0.16.0", "0.16.1"
-INFO_VERSION = "0.18.1"
+VERSION, NEXT = "0.21.2", "0.21.3"
+INFO_VERSION = "0.21.3"
 DOCS = {"de": "/home/tester/Dokumente", "en": "/home/tester/Documents"}
 
 
@@ -133,11 +133,7 @@ async def detail(s):
     await asyncio.sleep(3)
     assert await p.click_text(t["view3d"])
     await asyncio.sleep(4)
-    await p.js(f"""(() => {{ const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && (e.innerText || '').trim().startsWith({C(t['cost'])}));
-      if (!el) return; let sc = el.parentElement; while (sc && !(sc.scrollHeight > sc.clientHeight + 5 && getComputedStyle(sc).overflowY !== 'visible')) sc = sc.parentElement;
-      if (!sc) return; const card = el.closest('section, [class*=rounded]') || el; const r = card.getBoundingClientRect(), q = sc.getBoundingClientRect();
-      sc.scrollTop += (r.bottom - q.bottom) + 24; }})()""")
-    await asyncio.sleep(1.5)
+    await unfocus(p)
     return await s.capture(p)
 
 
@@ -202,39 +198,55 @@ async def archive(s):
     return await s.capture(p, {"dialog": "__panel(__starts(" + C(t["extract"]) + ", 'button'), 500)"})
 
 
+SETTING_ITEMS = {"general": "appearance", "catalog": "storage", "slicer": "slicers", "info": "version"}
+# start values of the settings window: what the main window reports, so nothing counts as changed
+BASELINE = {"theme": "dark", "density": "compact", "display": "thumbnail", "viewerColor": "file", "detail": "auto", "shortcuts": True, "view": "grid",
+            "sort": "name", "direction": "asc", "bundles": True, "subfolders": True, "printMethod": "both", "importRename": False, "sourceCheck": False, "syncStart": False,
+            "syncAdd": False, "autoTags": True, "dragOut": True, "close": "quit", "reports": False, "thingiverse": False, "channel": "stable", "verbose": False, "linuxMenu": False}
+
+
+async def open_settings_window(s: Session, item: str, fx: dict | None = None, prefs: dict | None = None):
+    """The settings window of the desktop app, showing the navigation entry `item`."""
+    fx = fx or s.fixture()
+    fx["__window"] = "settings"
+    version = fx["get_app_version"]
+    p = await s.open(fx, prefs, viewport=s.scene.viewport)
+    await asyncio.sleep(1.0)
+    state = {"modelCount": len(fx["list_files"]), "folderCount": len(fx["list_folders"]), "cleanupScanning": False, "cleanupError": None, "sort": "name",
+             "sortDirection": "asc", "importActive": False, "reread": {"state": "idle"},
+             "update": {"currentVersion": version, "info": fx.get("check_app_update"), "phase": "idle", "progress": None, "error": None, "notesError": None,
+                        "dismissed": False, "preview": False}, "baseline": list({**BASELINE, "language": s.lang}.items())}
+    await p.js(f"window.__demoEmit('settings-main-state', {json.dumps(state)})")
+    await asyncio.sleep(0.8)
+    await js(p, f"document.querySelector('[data-settings-nav-item=\"{item}\"]').click()", 1.5)
+    await p.js("document.activeElement && document.activeElement.blur()")
+    await p.send("Input.dispatchMouseEvent", type="mouseMoved", x=s.scene.viewport[0] - 5, y=s.scene.viewport[1] - 5)
+    await asyncio.sleep(0.4)
+    return p
+
+
+async def open_settings_panel(p, t: dict, item: str):
+    """The settings inside the main window (used where a dialog of the main window has to follow)."""
+    await js(p, f"__lbl({C(t['nav_settings'])}).click()", 1.2)
+    await p.wait_for(f"!!document.querySelector('[data-settings-nav-item=\\\"{item}\\\"]')", 15)
+    await js(p, f"document.querySelector('[data-settings-nav-item=\"{item}\"]').click()", 1.5)
+    # "advanced" sections are collapsed
+    await js(p, "document.querySelectorAll('details').forEach(d => { d.open = true; })", 0.8)
+
+
 @recipe("hb-settings")
 async def settings(s):
     """args: tab general|slicer|catalog|info."""
-    t = tx(s)
     fx, prefs = (v15_fixture(s, "info") if s.args.get("v15") else None), None
     if fx and s.args["tab"] == "info":
-        # the Info tab shows the version of the manual it belongs to, not the 0.16 one of the shared fixture
         fx["get_app_version"] = fx["check_app_update"]["currentVersion"] = fx["get_bug_report_info"]["version"] = INFO_VERSION
     if s.args["tab"] == "slicer":
         # a default slicer and a fourth entry, as the manual describes the tab
         fx = fx or s.fixture()
         fx["list_registered_slicers"] = fx["list_registered_slicers"] + [{"executablePath": "/usr/bin/creality-print", "id": "4", "name": "Creality Print"}]
         prefs = {"3mf-katalog-primary-slicer-id": "2"}
-    p = await s.open(fx, prefs)
-    await js(p, f"__lbl({C(t['nav_settings'])}).click()", 1.0)
-    await p.js(f"window.__GENERAL = {C(t['general'])}")
-    await js(p, f"__tab({C(t[s.args['tab']])}).click()", 1.5)
-    await p.js("document.activeElement && document.activeElement.blur()")
-    # Since 0.18 the settings are a docked side panel (.settings-panel) that scrolls inside: grow the window by what is
-    # hidden, so the picture shows the whole content, and crop to the panel.
-    SCROLLER = ("[...document.querySelector('.settings-panel').querySelectorAll('*')]"
-                ".find(x => /(auto|scroll)/.test(getComputedStyle(x).overflowY) && x.clientHeight > 300)")
-    extra = await p.js(f"(() => {{ const e = {SCROLLER}; return e ? Math.max(0, e.scrollHeight - e.clientHeight) : 0; }})()")
-    if extra:
-        w, h = s.scene.viewport
-        await p.viewport(w, h + int(extra) + 2, s.scene.dpr)
-    await asyncio.sleep(0.8)
-    # the panel is as high as the window: crop below its last content, as the old pictures did
-    return await s.capture(p, {"panel": f"""(() => {{ const e = document.querySelector('.settings-panel'); if (!e) return null;
-        const r = e.getBoundingClientRect(); const sc = {SCROLLER};
-        const kids = sc ? [...sc.querySelectorAll('*')].filter(k => k.getBoundingClientRect().height > 0) : [];
-        const bottom = kids.length ? Math.max(...kids.map(k => k.getBoundingClientRect().bottom)) + 16 : r.bottom;
-        const b = Math.min(r.bottom, bottom); return {{ getBoundingClientRect: () => ({{ x: r.x, y: r.y, width: r.width, height: b - r.y, right: r.right, bottom: b }}) }}; }})()"""})
+    p = await open_settings_window(s, SETTING_ITEMS[s.args["tab"]], fx, prefs)
+    return await s.capture(p)
 
 
 @recipe("hb-link-material")
@@ -258,8 +270,9 @@ def v15_fixture(s: Session, name: str, update=None) -> dict:
     parent = next(f for f in fx["list_folders"] if f["id"] == "2")
     fx["list_folders"] += [{"count": 2, "id": "7", "name": k, "parentId": "2", "path": parent["path"] + "/" + k},
                            {"count": 2, "id": "8", "name": b, "parentId": "2", "path": parent["path"] + "/" + b}]
+    current = VERSION if name == "update" else NEXT
     lines = [
-        (f"2026-10-03 10:00:00 INFO  [start] 3MF Katalog Manager {VERSION} (mit STEP) · Windows 11 · Schema 39 · 15 Modelle\n", None),
+        (f"2026-10-03 10:00:00 INFO  [start] 3MF Katalog Manager {current} (mit STEP) · Windows 11 · Schema 39 · 15 Modelle\n", None),
         ("2026-10-03 10:00:00 INFO  [start] Katalog: ", None), ("<katalog>", True), ("\n", None),
         ("2026-10-03 10:02:11 INFO  [import] 3 importiert, 1 Duplikate, 0 übersprungen, 0 Archive offen, 1.3 s\n", None),
         ("2026-10-03 10:05:42 INFO  [drucker] 1 Drucker abgefragt, 2 neue Drucke\n", None),
@@ -267,9 +280,9 @@ def v15_fixture(s: Session, name: str, update=None) -> dict:
         ("2026-10-03 10:07:30 INFO  [backup] Sicherung erstellt\n", None),
     ]
     fx.update({
-        "get_app_version": VERSION, "is_preview_build": False, "has_step_preview": False,
-        "check_app_update": {"currentVersion": VERSION, "availableVersion": update, "releaseUrl": None, "canInstall": True, "lastUpdate": None},
-        "get_verbose_logging": {"enabled": False, "untilMs": None}, "get_bug_report_info": {"version": VERSION, "os": "windows"},
+        "get_app_version": current, "is_preview_build": False, "has_step_preview": False,
+        "check_app_update": {"currentVersion": current, "availableVersion": update, "releaseUrl": None, "canInstall": True, "lastUpdate": None},
+        "get_verbose_logging": {"enabled": False, "untilMs": None}, "get_bug_report_info": {"version": current, "os": "windows"},
         "default_catalog_parent": DOCS[s.lang],
         "folder_removal_summary": {"name": parent["name"], "subfolderCount": 2, "modelCount": 4},
         "preview_log_export": {"id": 1, "segments": [{"text": x, "replaced": bool(r)} for x, r in lines],
@@ -290,15 +303,13 @@ async def update_notice(s):
 async def bug_report(s):
     t = tx(s)
     p = await s.open(v15_fixture(s, "fehler"))
-    await js(p, f"__lbl({C(t['nav_settings'])}).click()", 1.0)
-    await p.js(f"window.__GENERAL = {C(t['general'])}")
-    await js(p, f"__tab({C(t['info'])}).click()", 1.5)
+    await open_settings_panel(p, t, "help")
     await js(p, f"__txt({C(t['report'])}, 'button').click()", 1.2)
     await js(p, f"__txt({C(t['log_yes'])}).click()", 1.5)
     # long log lines wrap (for the picture only) so that nothing is cut off
     await p.js("""document.querySelectorAll('[role=dialog] *').forEach(e => { if (getComputedStyle(e).whiteSpace.startsWith('pre')) { e.style.whiteSpace = 'pre-wrap'; e.style.wordBreak = 'break-word'; } })""")
     await asyncio.sleep(0.5)
-    return await s.capture(p, {"dialog": "document.querySelector('[role=dialog]')"})
+    return await s.capture(p, {"dialog": f"__panel([...document.querySelectorAll('[role=dialog]')].filter(d => d.innerText.includes({C(t['report'])})).pop(), 200)"})
 
 
 @recipe("hb-remove-folder")
@@ -310,7 +321,7 @@ async def remove_folder(s):
       el.dispatchEvent(new MouseEvent('contextmenu', {{bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 8}})); return true; }})()""")
     assert ok
     await asyncio.sleep(0.8)
-    await p.js("[...document.querySelectorAll('[role=menuitem]')][0].click()")
+    await p.js(f"[...document.querySelectorAll('[role=menuitem]')].find(e => e.innerText.trim() === {C(t['remove_menu'])}).click()")
     await asyncio.sleep(1.5)
     return await s.capture(p, {"dialog": "document.querySelector('[role=dialog]')"})
 
@@ -319,13 +330,11 @@ async def remove_folder(s):
 async def reset_catalog(s):
     t = tx(s)
     p = await s.open(v15_fixture(s, "reset"))
-    await js(p, f"__lbl({C(t['nav_settings'])}).click()", 1.0)
-    await p.js(f"window.__GENERAL = {C(t['general'])}")
-    await js(p, f"__tab({C(t['catalog'])}).click()", 1.5)
+    await open_settings_panel(p, t, "reset")
     ok = await p.js(f"""(() => {{ const b = [...document.querySelectorAll('button')].find(b => (b.innerText || '').trim() === {C(t['reset'])}); if (!b) return false; b.scrollIntoView({{block: 'center'}}); b.click(); return true; }})()""")
     assert ok
     await asyncio.sleep(1.5)
-    return await s.capture(p, {"dialog": "document.querySelector('[role=dialog]')"})
+    return await s.capture(p, {"dialog": "__dialog()"})
 
 
 @recipe("hb-ordnername")
@@ -346,10 +355,10 @@ async def ordnername(s):
 # ---------- pictures new in the 0.16.0 manual ----------
 
 TX2 = {
-    "de": dict(refresh="Aktualisieren", cancel="Abbrechen", sovol="Sovol SV08", add_unit="Einheit hinzufügen", pm="Printer Manager", folder="Ordner...",
-               sort="Name", usage="Nutzung", rocket="Rakete.3mf", plate_model="Pflanztopf mit Untersetzer.3mf"),
-    "en": dict(refresh="Refresh", cancel="Cancel", sovol="Sovol SV08", add_unit="Add unit", pm="Printer Manager", folder="Folder...",
-               sort="Name", usage="Usage", rocket="Rocket.3mf", plate_model="Planter with Saucer.3mf"),
+    "de": dict(refresh="Mit Festplatte abgleichen", cancel="Abbrechen", sovol="Sovol SV08", add_unit="Einheit hinzufügen", pm="Printer Manager", folder="Ordner...",
+               sort="Name", usage="Nutzung", commercial="Kommerziell erlaubt", rocket="Rakete.3mf", plate_model="Pflanztopf mit Untersetzer.3mf"),
+    "en": dict(refresh="Sync with disk", cancel="Cancel", sovol="Sovol SV08", add_unit="Add unit", pm="Printer Manager", folder="Folder...",
+               sort="Name", usage="Usage", commercial="Commercial use allowed", rocket="Rocket.3mf", plate_model="Planter with Saucer.3mf"),
 }
 
 
@@ -370,7 +379,7 @@ async def sync(s):
     t = TX2[s.lang]
     p = await s.open(f"sync-{s.lang}")
     await to_catalog(s, p)
-    btn = f"__btn({C(t['refresh'])})"
+    btn = f"__starts({C(t['refresh'])})"
     if s.args["mode"] == "button":
         assert await p.js(f"!__mark([[() => {btn}, 0]]).length")
         await asyncio.sleep(0.3)
@@ -402,8 +411,8 @@ async def filter_sort(s):
     t = TX2[s.lang]
     p = await s.open(f"lic-{s.lang}")
     await to_catalog(s, p)
-    await p.js(f"""(() => {{ const sel = document.querySelector('select[aria-label={json.dumps(t['usage'])}]');
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'commercial'); sel.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()""")
+    await js(p, f"""[...document.querySelectorAll('[role=combobox]')].find(e => e.getAttribute('aria-label') === {C(t['usage'])}).click()""", 0.8)
+    await js(p, f"""[...document.querySelectorAll('[role=option]')].find(e => e.innerText.trim() === {C(t['commercial'])}).click()""", 0.5)
     await asyncio.sleep(1.2)
     await unfocus(p)
     top = await s.capture(p)

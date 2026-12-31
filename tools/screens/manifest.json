@@ -2342,23 +2342,19 @@
    },
    "theme": "dark",
    "viewport": [
-    1920,
-    1500
+    1100,
+    1200
    ],
-   "dpr": 1.5,
-   "crop": {
-    "rect": "panel",
-    "pad": 0
-   },
+   "dpr": 1,
    "format": "png",
    "sizes": {
     "de": [
-     720,
-     1342
+     1100,
+     1200
     ],
     "en": [
-     720,
-     1316
+     1100,
+     1200
     ]
    }
   },
@@ -2550,23 +2546,19 @@
    },
    "theme": "dark",
    "viewport": [
-    1920,
-    1500
+    1100,
+    1200
    ],
-   "dpr": 1.5,
-   "crop": {
-    "rect": "panel",
-    "pad": 0
-   },
+   "dpr": 1,
    "format": "png",
    "sizes": {
     "de": [
-     720,
-     1986
+     1100,
+     1200
     ],
     "en": [
-     720,
-     1958
+     1100,
+     1200
     ]
    }
   },
@@ -2583,23 +2575,19 @@
    },
    "theme": "dark",
    "viewport": [
-    1920,
-    1500
+    1100,
+    1200
    ],
-   "dpr": 1.5,
-   "crop": {
-    "rect": "panel",
-    "pad": 0
-   },
+   "dpr": 1,
    "format": "png",
    "sizes": {
     "de": [
-     720,
-     2371
+     1100,
+     1200
     ],
     "en": [
-     720,
-     2234
+     1100,
+     1200
     ]
    }
   },
@@ -2617,23 +2605,19 @@
    },
    "theme": "dark",
    "viewport": [
-    1920,
-    1500
+    1100,
+    1200
    ],
-   "dpr": 1.5,
-   "crop": {
-    "rect": "panel",
-    "pad": 0
-   },
+   "dpr": 1,
    "format": "png",
    "sizes": {
     "de": [
-     720,
-     1354
+     1100,
+     1200
     ],
     "en": [
-     720,
-     1354
+     1100,
+     1200
     ]
    }
   },
@@ -2813,11 +2797,11 @@
    "sizes": {
     "de": [
      1632,
-     563
+     718
     ],
     "en": [
      1632,
-     563
+     718
     ]
    }
   },
@@ -2906,11 +2890,11 @@
    "sizes": {
     "de": [
      882,
-     438
+     504
     ],
     "en": [
      882,
-     438
+     504
     ]
    }
   },
@@ -2937,11 +2921,11 @@
    "sizes": {
     "de": [
      882,
-     503
+     624
     ],
     "en": [
      882,
-     503
+     624
     ]
    }
   },
@@ -3001,11 +2985,11 @@
    "sizes": {
     "de": [
      882,
-     438
+     504
     ],
     "en": [
      882,
-     438
+     504
     ]
    }
   },
@@ -3056,24 +3040,20 @@
    },
    "theme": "dark",
    "viewport": [
-    1920,
-    1500
+    1100,
+    1200
    ],
-   "dpr": 1.5,
-   "crop": {
-    "rect": "panel",
-    "pad": 0
-   },
+   "dpr": 1,
    "format": "webp",
    "quality": 80,
    "sizes": {
     "de": [
-     720,
-     1986
+     1100,
+     1200
     ],
     "en": [
-     720,
-     1958
+     1100,
+     1200
     ]
    }
   },
@@ -3181,24 +3161,20 @@
    },
    "theme": "dark",
    "viewport": [
-    1920,
-    1500
+    1100,
+    1200
    ],
-   "dpr": 1.5,
-   "crop": {
-    "rect": "panel",
-    "pad": 0
-   },
+   "dpr": 1,
    "format": "webp",
    "quality": 80,
    "sizes": {
     "de": [
-     720,
-     1354
+     1100,
+     1200
     ],
     "en": [
-     720,
-     1354
+     1100,
+     1200
     ]
    }
   },
@@ -3215,24 +3191,20 @@
    },
    "theme": "dark",
    "viewport": [
-    1920,
-    1500
+    1100,
+    1200
    ],
-   "dpr": 1.5,
-   "crop": {
-    "rect": "panel",
-    "pad": 0
-   },
+   "dpr": 1,
    "format": "webp",
    "quality": 80,
    "sizes": {
     "de": [
-     720,
-     1342
+     1100,
+     1200
     ],
     "en": [
-     720,
-     1316
+     1100,
+     1200
     ]
    }
   },
@@ -3325,36 +3297,6 @@
    }
   },
   {
-   "id": "wiki-filament-spule-formular",
-   "root": "wiki",
-   "paths": {
-    "de": "src/assets/de/filament-spule-formular.webp",
-    "en": "src/assets/en/filament-spule-formular.webp"
-   },
-   "recipe": "hb-material",
-   "args": {
-    "view": "form"
-   },
-   "theme": "dark",
-   "viewport": [
-    1920,
-    1080
-   ],
-   "dpr": 1.5,
-   "format": "webp",
-   "quality": 80,
-   "sizes": {
-    "de": [
-     1600,
-     900
-    ],
-    "en": [
-     1600,
-     900
-    ]
-   }
-  },
-  {
    "id": "wiki-katalog-grid",
    "root": "wiki",
    "paths": {
@@ -3364,38 +3306,6 @@
    "recipe": "hb-catalog",
    "args": {
     "tags": "closed"
-   },
-   "theme": "dark",
-   "viewport": [
-    1920,
-    1080
-   ],
-   "dpr": 1.5,
-   "format": "webp",
-   "quality": 80,
-   "sizes": {
-    "de": [
-     1600,
-     900
-    ],
-    "en": [
-     1600,
-     900
-    ]
-   }
-  },
-  {
-   "id": "wiki-katalog-liste",
-   "root": "wiki",
-   "paths": {
-    "de": "src/assets/de/katalog-liste.webp",
-    "en": "src/assets/en/katalog-liste.webp"
-   },
-   "recipe": "hb-catalog",
-   "args": {
-    "tags": "closed",
-    "folder": "haushalt",
-    "view": "list"
    },
    "theme": "dark",
    "viewport": [
@@ -3440,39 +3350,11 @@
    "sizes": {
     "de": [
      882,
-     503
+     624
     ],
     "en": [
      882,
-     503
-    ]
-   }
-  },
-  {
-   "id": "wiki-modell-detailseite",
-   "root": "wiki",
-   "paths": {
-    "de": "src/assets/de/modell-detailseite.webp",
-    "en": "src/assets/en/modell-detailseite.webp"
-   },
-   "recipe": "hb-detail",
-   "args": {},
-   "theme": "dark",
-   "viewport": [
-    1920,
-    1080
-   ],
-   "dpr": 1.5,
-   "format": "webp",
-   "quality": 80,
-   "sizes": {
-    "de": [
-     1600,
-     900
-    ],
-    "en": [
-     1600,
-     900
+     624
     ]
    }
   },
@@ -3502,11 +3384,11 @@
    "sizes": {
     "de": [
      1632,
-     563
+     718
     ],
     "en": [
      1632,
-     563
+     718
     ]
    }
   },
@@ -3522,34 +3404,6 @@
     "tags": "closed",
     "view": "folder"
    },
-   "theme": "dark",
-   "viewport": [
-    1920,
-    1080
-   ],
-   "dpr": 1.5,
-   "format": "webp",
-   "quality": 80,
-   "sizes": {
-    "de": [
-     1600,
-     900
-    ],
-    "en": [
-     1600,
-     900
-    ]
-   }
-  },
-  {
-   "id": "wiki-papierkorb",
-   "root": "wiki",
-   "paths": {
-    "de": "src/assets/de/papierkorb.webp",
-    "en": "src/assets/en/papierkorb.webp"
-   },
-   "recipe": "hb-trash",
-   "args": {},
    "theme": "dark",
    "viewport": [
     1920,
@@ -3786,36 +3640,6 @@
     "en": [
      900,
      473
-    ]
-   }
-  },
-  {
-   "id": "web-detailseite",
-   "root": "website",
-   "paths": {
-    "de": "bilder/detailseite.webp",
-    "en": "bilder/en/detailseite.webp"
-   },
-   "recipe": "hb-plates",
-   "args": {
-    "plate": "all"
-   },
-   "theme": "dark",
-   "viewport": [
-    1920,
-    1080
-   ],
-   "dpr": 1.5,
-   "format": "webp",
-   "quality": 80,
-   "sizes": {
-    "de": [
-     1600,
-     900
-    ],
-    "en": [
-     1600,
-     900
     ]
    }
   },
@@ -4080,17 +3904,16 @@
     "rect": "dialog",
     "pad": 24
    },
-   "fit": "exact",
    "format": "webp",
    "quality": 80,
    "sizes": {
     "de": [
      1632,
-     563
+     718
     ],
     "en": [
      1632,
-     563
+     718
     ]
    }
   },
@@ -4427,11 +4250,11 @@
    "sizes": {
     "de": [
      912,
-     986
+     1146
     ],
     "en": [
      912,
-     986
+     1146
     ]
    }
   },
@@ -4516,11 +4339,11 @@
    "sizes": {
     "de": [
      510,
-     556
+     604
     ],
     "en": [
      510,
-     525
+     574
     ]
    }
   },
@@ -4644,40 +4467,6 @@
    "quality": 80
   },
   {
-   "id": "wiki-festplatten-abgleich-dialog",
-   "root": "wiki",
-   "paths": {
-    "de": "src/assets/de/festplatten-abgleich-dialog.webp",
-    "en": "src/assets/en/festplatten-abgleich-dialog.webp"
-   },
-   "recipe": "hb-sync",
-   "args": {
-    "mode": "dialog"
-   },
-   "theme": "dark",
-   "viewport": [
-    1920,
-    1080
-   ],
-   "dpr": 1.5,
-   "crop": {
-    "rect": "dialog",
-    "pad": 24
-   },
-   "format": "webp",
-   "sizes": {
-    "de": [
-     912,
-     986
-    ],
-    "en": [
-     912,
-     986
-    ]
-   },
-   "quality": 80
-  },
-  {
    "id": "wiki-lizenz",
    "root": "wiki",
    "paths": {
@@ -4706,38 +4495,6 @@
    "quality": 80
   },
   {
-   "id": "wiki-filter-sortierung",
-   "root": "wiki",
-   "paths": {
-    "de": "src/assets/de/filter-sortierung.webp",
-    "en": "src/assets/en/filter-sortierung.webp"
-   },
-   "recipe": "hb-filter-sort",
-   "args": {},
-   "theme": "dark",
-   "viewport": [
-    1920,
-    1080
-   ],
-   "dpr": 1.5,
-   "crop": {
-    "rect": "crop",
-    "pad": 0
-   },
-   "format": "webp",
-   "sizes": {
-    "de": [
-     1400,
-     553
-    ],
-    "en": [
-     1400,
-     553
-    ]
-   },
-   "quality": 80
-  },
-  {
    "id": "wiki-import-menue",
    "root": "wiki",
    "paths": {
@@ -4760,11 +4517,11 @@
    "sizes": {
     "de": [
      510,
-     556
+     604
     ],
     "en": [
      510,
-     525
+     574
     ]
    },
    "quality": 80
@@ -5143,6 +4900,76 @@
    "root": "app",
    "path": "docs/tests/bilder/en/drucker-verwalten.webp",
    "reason": "0.15 UI element (settings tab Drucker / panel Drucker verwalten) no longer exists in 0.16"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/de/filament-spule-formular.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/en/filament-spule-formular.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/de/katalog-liste.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/en/katalog-liste.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/de/modell-detailseite.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/en/modell-detailseite.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/de/papierkorb.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/en/papierkorb.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "website",
+   "path": "bilder/detailseite.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "website",
+   "path": "bilder/en/detailseite.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/de/festplatten-abgleich-dialog.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/en/festplatten-abgleich-dialog.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/de/filter-sortierung.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
+  },
+  {
+   "root": "wiki",
+   "path": "src/assets/en/filter-sortierung.webp",
+   "reason": "rendered with a richer scene outside the manifest (0.21.3); the manifest recipe shows less"
   }
  ]
 }

@@ -101,16 +101,19 @@ async def script(rec: Recorder, p) -> None:
     await rec.wait(1.2)
     await js('''(() => { const b = document.querySelector('button[title="Back to catalog"]'); if (b) b.click(); })()''')
     await rec.wait(0.8)
-    await js("[...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Clear all').click()")
+    await js("[...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Reset filters').click()")
     await rec.wait(1.0)
     await js("document.activeElement && document.activeElement.blur()")
     await p.send("Input.dispatchMouseEvent", type="mouseMoved", x=900, y=22)  # no hover/focus highlight on a card
     await rec.burst(0.5)
     await rec.snap(700)
-    await js("[...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Refresh').click()")
+    await js("[...document.querySelectorAll('button')].find(b => (b.textContent || '').trim().startsWith('Sync with disk')).click()")
     await rec.wait(0.4)
     await rec.burst(0.5)
     await rec.snap(2200)
+
+
+ROCKET_PRINT = {'printInfo': {'sliceState': 'sliced', 'settingsState': 'read', 'readerCurrent': True, 'readAt': '2026-11-05T10:00:00Z', 'printerModel': 'Bambu Lab X1C', 'bedType': 'Cool Plate', 'layerHeightMm': 0.2, 'nozzleMm': {'value': 0.4, 'mixed': False}, 'bedTempC': {'value': None, 'mixed': False}, 'nozzleTempC': {'value': None, 'mixed': False}, 'plates': [{'plateIndex': 1, 'name': None, 'printSeconds': 5040, 'firstLayerSeconds': 140, 'plateBedType': 'Cool Plate'}], 'filamentColors': ['#3c3f44', '#c0392b', '#f2f2f2']}, 'printDataState': 'sliced'}
 
 
 def encode(frames, out: Path) -> None:
@@ -127,6 +130,8 @@ async def main_async(a) -> None:
     render.load_recipes()
     fx = fixtures.load("pm-en")
     fx["scan_catalog_disk"] = fixtures.load("sync-en")["scan_catalog_disk"]
+    # the recorded model has its slicer data read, otherwise the page says so instead of showing it
+    fx["list_files"] = [{**f, **ROCKET_PRINT} if f["name"] == "Rocket.3mf" else f for f in fx["list_files"]]
     with Preview(Path(a.dist) if a.dist else None, rebuild=not a.dist) as pv, Browser() as browser:
         scene = engine.Scene("demo-gif", "en", "dark", VIEWPORT, 1.5, {})
         s = engine.Session(browser, pv.url, scene, {})

@@ -11,8 +11,8 @@ import json
 from engine import Session, recipe
 from recipes.common import C, HELPERS, js, union_expr
 
-VERSION = "0.16.0-1"
-NEXT = "0.16.0-2"
+VERSION = "0.21.2"
+NEXT = "0.21.3"
 
 T_ALL = {
     "de": dict(settings="Einstellungen", general="Allgemein", catalog="Katalog", printers="Drucker", info="Info",
@@ -649,4 +649,6 @@ async def platten_wiki(x, a):
     p = await cat_page(x)
     await view3d(x, p, x.L["pflanz"])
     viewer = "document.querySelector('[data-plate-selector]').parentElement"
-    return await x.shot(p, ["document.querySelector('h1')", viewer], pad=-15, name="platten-wiki")
+    # the metadata card beside the viewer, so that its values are not cut in half
+    meta = "document.querySelector('[data-tag-list]').closest('[class*=rounded]')"
+    return await x.shot(p, ["document.querySelector('h1')", viewer, meta], pad=-15, name="platten-wiki")
