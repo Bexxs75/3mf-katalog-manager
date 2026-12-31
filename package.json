@@ -19,7 +19,7 @@
   "dependencies": {
     "@fontsource/barlow": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",
-    "@tauri-apps/api": "~2.12.0",
+    "@tauri-apps/api": "~2.13.0",
     "@tauri-apps/plugin-log": "^2",
     "@types/three": "^0.188.0",
     "react": "^19.3.1",
@@ -27,7 +27,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.11.4",
+    "@tauri-apps/cli": "2.13.1",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.4",
