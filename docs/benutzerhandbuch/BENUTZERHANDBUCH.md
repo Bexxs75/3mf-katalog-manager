@@ -1735,7 +1735,7 @@ the printer area in the left rail. There is no separate Printers tab. The connec
 addresses and connection tests are in the selected printer's "Connection & network" section
 (see [Printer connection](#printer-connection)).
 
-![Settings → General with the hint "You can now find printers in Printer Manager in the left rail." and the link "Open Printer Manager"](bilder/en/28-einstellungen-drucker.png)
+![Settings section "Printers" with the link "Open Printer Manager"](bilder/en/28-einstellungen-drucker.png)
 
 ### Info
 
@@ -3816,7 +3816,7 @@ Druckerbereich in der linken Leiste. Einen eigenen Reiter Drucker gibt es nicht.
 Druckerliste. Adresse und Verbindungstest findest du beim gewählten Drucker unter
 "Anbindung & Netzwerk" (siehe [Druckeranbindung](#druckeranbindung)).
 
-![Einstellungen → Allgemein mit dem Hinweis „Drucker findest du jetzt im Printer Manager in der linken Leiste.“ und dem Link „Printer Manager öffnen“](bilder/28-einstellungen-drucker.png)
+![Einstellungen, Abschnitt „Drucker“ mit dem Link „Printer Manager öffnen“](bilder/28-einstellungen-drucker.png)
 
 ### Info
 
