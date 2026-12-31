@@ -5,7 +5,7 @@
 //! A caller never passes a path: everything comes from the database row.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -419,11 +419,35 @@ fn cad_entry(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Seeks can skip arbitrary model data but never replenish the read budget.
+struct CadReader<'a>(io::Take<&'a mut File>);
+
+impl Read for CadReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.0.limit() == 0 && !buf.is_empty() {
+            return Err(io::Error::other("CAD preview read limit exceeded"));
+        }
+        self.0.read(buf)
+    }
+}
+
+impl Seek for CadReader<'_> {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.0.get_mut().seek(pos)
+    }
+}
+
 /// Read from the checked handle only. The webview decodes the PNG and falls back
 /// to the attachment icon if the pixel data is corrupt.
 fn cad_png(file: &mut File, entry: &str) -> Option<Vec<u8>> {
     const LIMIT: u64 = 1024 * 1024;
-    let mut archive = zip::ZipArchive::new(file).ok()?;
+    const READ_BUDGET: u64 = 8 * 1024 * 1024;
+    if crate::archive::zip_declared_entries(file).ok()?? > crate::archive::MAX_ENTRIES as u64 {
+        return None;
+    }
+    // Even a few entries can have huge names, extra fields or comments.
+    let reader = BufReader::new(CadReader(file.take(READ_BUDGET)));
+    let mut archive = zip::ZipArchive::new(reader).ok()?;
     let metadata = archive.metadata();
     let info = metadata.entry(archive.index_for_name(entry)?).ok()?;
     if info.compressed_size() > LIMIT || info.size() > LIMIT {
@@ -499,6 +523,51 @@ mod tests {
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+
+    fn cad_preview(entries: usize, padding: usize, model_bytes: u64) -> Option<String> {
+        use base64::Engine;
+        use std::io::Write;
+
+        let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("thumbnails/Thumbnail.png", options).unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+            .unwrap();
+        zip.write_all(&png).unwrap();
+        let suffix = "x".repeat(padding);
+        for i in 0..entries {
+            zip.start_file(format!("{i}{suffix}"), options).unwrap();
+        }
+        std::io::copy(&mut std::io::repeat(0).take(model_bytes), &mut zip).unwrap();
+        let mut file = zip.finish().unwrap();
+        file.rewind().unwrap();
+        let head = read_head(&mut file).unwrap();
+        preview_data_uri(&mut file, head, CompanionKind::Other, "part.FCStd").unwrap()
+    }
+
+    #[test]
+    fn cad_preview_skips_too_many_entries() {
+        // The thumbnail itself adds one more entry.
+        assert!(cad_preview(crate::archive::MAX_ENTRIES, 0, 0).is_none());
+    }
+
+    #[test]
+    fn cad_preview_skips_a_huge_directory_with_few_entries() {
+        assert!(cad_preview(150, 60_000, 0).is_none());
+    }
+
+    #[test]
+    fn cad_preview_shows_for_a_large_assembly() {
+        // FreeCAD stores one entry per shape.
+        assert!(cad_preview(9_000, 40, 0).is_some());
+    }
+
+    #[test]
+    fn cad_preview_seeks_past_large_model_data() {
+        assert!(cad_preview(1, 0, 10 * 1024 * 1024).is_some());
+    }
 
     struct Fx {
         dir: PathBuf,
